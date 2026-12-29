@@ -1033,15 +1033,15 @@ public class PrSummaryGenerator {
   }
 
   private void appendPreviousFindings(StringBuilder sb, ReviewResult result) {
-    // The record constructor guarantees a non-null status list.
-    if (result.previousStatuses().isEmpty()) {
-      return;
-    }
     // #1319: the counts the delta section and the check run read, each defect once.
     var resolved = result.resolvedPreviousCount();
     var unresolved = result.unresolvedPreviousCount();
-    var justified = result.previousCount("justified");
+    var justified = result.justifiedPreviousCount();
     var superseded = result.supersededPreviousCount();
+    // Every row counts what this round did, so declines of earlier rounds alone leave nothing.
+    if (resolved + unresolved + justified + superseded == 0) {
+      return;
+    }
     sb.append("### Previous Findings Status\n");
     var counts = new StringBuilder("Earlier rounds: ");
     counts.append(resolved).append(" resolved · ").append(unresolved).append(" open");

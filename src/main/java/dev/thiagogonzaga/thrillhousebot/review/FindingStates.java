@@ -128,6 +128,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
                       ctx.priorAiResponses(),
                       List.of(),
                       ctx.priorRoundStarts(),
+                      ctx.priorRoundEnds(),
                       ctx.priorRoundIds()),
                   ctx.inlineComments(),
                   botIdentity),

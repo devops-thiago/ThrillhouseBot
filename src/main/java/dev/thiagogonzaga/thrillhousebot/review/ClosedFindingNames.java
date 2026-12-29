@@ -84,7 +84,8 @@ final class ClosedFindingNames {
   static final String SUPERSEDED = "superseded";
 
   /**
-   * The status a finding closes under when a reply, or the model's own call, explains it (#1410).
+   * The status a finding closes under when a maintainer declined it (#1410). The model's word alone
+   * closes none ({@link FollowUpAnalyzer#withoutUnconfirmedDeclines}).
    */
   static final String JUSTIFIED = "justified";
 
@@ -129,10 +130,10 @@ final class ClosedFindingNames {
   }
 
   /**
-   * The findings the round gave {@code closedAs} ({@link #RESOLVED} or {@link #SUPERSEDED}): the
-   * effective previous round's, by their id into {@code previousFindings}, then the earlier
-   * rounds', in status order. The summary leaves out a Description vs. Implementation bullet that
-   * restates a resolved one (#1387).
+   * The findings the round gave {@code closedAs} (a status above): the effective previous round's,
+   * by their id into {@code previousFindings}, then the earlier rounds', in status order. The
+   * summary leaves out a Description vs. Implementation bullet that restates a resolved one
+   * (#1387).
    */
   static List<ReviewResponse.Finding> closed(
       ReviewResult result, List<ReviewResponse.Finding> previousFindings, String closedAs) {
@@ -163,6 +164,11 @@ final class ClosedFindingNames {
     // An earlier round's finding carries itself, not an id into the previous round (#1066).
     for (var status : result.earlierRoundClosingStatuses(closedAs)) {
       closures.add(new Closure(status.earlierRound().finding(), status.note()));
+    }
+    if (JUSTIFIED.equalsIgnoreCase(closedAs)) {
+      for (var status : result.newlyDeclined()) {
+        closures.add(new Closure(status.earlierRound().finding(), status.note()));
+      }
     }
     return closures;
   }

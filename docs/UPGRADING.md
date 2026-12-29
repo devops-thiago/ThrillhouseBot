@@ -68,6 +68,11 @@ notes in the changelog say what else changed.
 - Give the container 45 seconds to stop. The bundled `docker-compose.yml` now
   sets `stop_grace_period: 45s`, enough for the default
   `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` of 30 seconds.
+- The bot stops waiting for PostgreSQL after 300 seconds without an answer, during
+  the migrations too. A migration that waits for a lock, held by a running
+  `pg_dump` or a long transaction, can reach that limit: let those finish before
+  you upgrade, or set `DATABASE_SOCKET_TIMEOUT` (a whole number of seconds) higher
+  first, as you may want to for a very large database.
 - Dashboard users are signed out once and sign in again.
 - Reviews a restart interrupts are run again, once each: the 20 newest of the
   last 24 hours, and no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`

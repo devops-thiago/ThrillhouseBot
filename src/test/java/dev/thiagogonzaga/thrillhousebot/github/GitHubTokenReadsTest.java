@@ -24,6 +24,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import jakarta.ws.rs.ProcessingException;
 import java.net.URI;
@@ -33,10 +34,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
 import org.jboss.resteasy.reactive.ClientWebApplicationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kohsuke.github.internal.EnumUtils;
 
 /**
  * The reads made with a caller's token, against a loopback GitHub: what is sent, to which address
@@ -224,7 +227,7 @@ class GitHubTokenReadsTest {
         List.of(
             new GitHubTokenReads.CommitRun(
                 7L,
-                "PULL_REQUEST",
+                "pull_request",
                 3,
                 101L,
                 true,
@@ -236,19 +239,110 @@ class GitHubTokenReadsTest {
         reads.commitWorkflowRuns(DEAD, "o", "r", "abc"));
   }
 
-  /** An event the client has no name for reads as "UNKNOWN", which groups with nothing. */
+  private List<String> eventsRead(String... runs) {
+    stub.on(REPOSITORY, json(200, REPOSITORY_BODY))
+        .on(RUNS, json(200, PullRequestTargetRunJson.listing(List.of(runs))));
+    return reads.commitWorkflowRuns(DEAD, "o", "r", "abc").stream()
+        .map(GitHubTokenReads.CommitRun::event)
+        .toList();
+  }
+
+  /**
+   * #1766: the client has no constant for {@code pull_request_target}, and asking it for the event
+   * logs a warning for each such run. The event is read by the name GitHub gives, with one listing.
+   */
   @Test
-  void anEventTheClientDoesNotKnowIsReadAsUnknown() {
-    givenRepositoryAndRuns(
-        "{\"id\":42,\"workflow_id\":7,\"event\":\"pull_request_target\",\"run_number\":3,"
-            + "\"status\":\"completed\",\"conclusion\":\"success\","
-            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/101\"}");
+  void aRunStartedByPullRequestTargetIsReadWithThatEventAndNoWarning() {
+    stub.on(REPOSITORY, json(200, REPOSITORY_BODY))
+        .on(
+            RUNS,
+            json(
+                200,
+                PullRequestTargetRunJson.listing(List.of(PullRequestTargetRunJson.asListed()))));
+
+    try (var log = CapturedLog.of(EnumUtils.class)) {
+      var runs = reads.commitWorkflowRuns(DEAD, "o", "r", "abc");
+
+      var started = Instant.parse("2026-12-26T10:00:00Z").toEpochMilli();
+      assertEquals(
+          List.of(
+              new GitHubTokenReads.CommitRun(
+                  7L,
+                  "pull_request_target",
+                  3,
+                  10L,
+                  true,
+                  true,
+                  "o/r",
+                  "feat/x",
+                  started,
+                  started)),
+          runs);
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+    assertEquals(2, stub.received().size());
+  }
+
+  /** An event GitHub adds later needs no change here: its name is all that is read of it. */
+  @Test
+  void anEventTheClientHasNeverHeardOfIsReadByItsNameWithoutAWarning() {
+    var run = PullRequestTargetRunJson.asListed();
+
+    try (var log = CapturedLog.of(EnumUtils.class)) {
+      assertEquals(
+          List.of("pull_request_of_tomorrow", "dynamic", "pull_request"),
+          eventsRead(
+              PullRequestTargetRunJson.with(run, "event", "\"pull_request_of_tomorrow\""),
+              PullRequestTargetRunJson.with(run, "event", "\"dynamic\""),
+              PullRequestTargetRunJson.with(run, "event", "\"pull_request\"")));
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+  }
+
+  @Test
+  void anEventGitHubDoesNotGiveIsReadAsUnknown() {
+    var run = PullRequestTargetRunJson.asListed();
 
     assertEquals(
-        List.of("UNKNOWN"),
-        reads.commitWorkflowRuns(DEAD, "o", "r", "abc").stream()
-            .map(GitHubTokenReads.CommitRun::event)
-            .toList());
+        List.of("UNKNOWN", "UNKNOWN", "UNKNOWN"),
+        eventsRead(
+            run.replace("  \"event\": \"pull_request_target\",\n", ""),
+            PullRequestTargetRunJson.with(run, "event", "null"),
+            PullRequestTargetRunJson.with(run, "event", "\" \"")));
+  }
+
+  /** The page after the first is never asked for: a full first page holds 100 runs. */
+  @Test
+  void onlyTheFirstPageOfACommitsRunsIsRead() {
+    stub.on(REPOSITORY, json(200, REPOSITORY_BODY))
+        .on(
+            RUNS,
+            json(
+                200,
+                PullRequestTargetRunJson.listing(List.of(PullRequestTargetRunJson.asListed())),
+                "Link",
+                nextLink("/api/v3/repos/o/r/actions/runs?page=2")));
+
+    var runs = reads.commitWorkflowRuns(DEAD, "o", "r", "abc");
+
+    assertEquals(
+        List.of("pull_request_target"),
+        runs.stream().map(GitHubTokenReads.CommitRun::event).toList());
+    assertEquals(2, stub.received().size());
+  }
+
+  @Test
+  void aRefusedRunListingOfACommitKeepsItsStatus() {
+    stub.on(REPOSITORY, json(200, REPOSITORY_BODY))
+        .on(RUNS, json(403, "{\"message\":\"Resource not accessible by integration\"}"));
+
+    var refused =
+        assertThrows(
+            ClientWebApplicationException.class,
+            () -> reads.commitWorkflowRuns(DEAD, "o", "r", "abc"));
+
+    assertEquals(403, refused.getResponse().getStatus());
+    assertEquals(2, stub.received().size());
   }
 
   /**
@@ -299,10 +393,10 @@ class GitHubTokenReadsTest {
     assertEquals(
         List.of(
             new GitHubTokenReads.CommitRun(
-                7L, "PULL_REQUEST", 3, 101L, true, false, "", "", 0L, 0L),
-            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 4, 102L, true, true, "", "", 0L, 0L),
-            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false, "", "", 0L, 0L),
-            new GitHubTokenReads.CommitRun(9L, "PUSH", 2, 104L, true, true, "", "", 0L, 0L)),
+                7L, "pull_request", 3, 101L, true, false, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(7L, "pull_request", 4, 102L, true, true, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(8L, "push", 1, 103L, false, false, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(9L, "push", 2, 104L, true, true, "", "", 0L, 0L)),
         runs);
     var runsQuery = sent().get(1);
     assertEquals(

@@ -137,6 +137,19 @@ This release needs no new GitHub App permission or webhook event.
 
 ### Fixed
 
+- **A database connection the network dropped no longer holds a worker thread forever** (#1794): the
+  PostgreSQL driver waited for an answer without a limit, and a query timeout covers neither a
+  half-open connection nor a commit. The bot now closes the connection and fails the statement after
+  300 seconds without an answer. `DATABASE_SOCKET_TIMEOUT` changes the limit, and `0` removes it. It
+  covers the migrations that run at start too; see `docs/UPGRADING.md` for one that waits for a lock.
+- **A check of a `pull_request_target` run that a newer run replaced no longer holds approval**
+  (#1766): the bot judges a cancelled or failed check by the newer run of the same workflow, event,
+  head repository and branch, but it read the event of a `pull_request_target` run as unknown, so
+  such a check always counted as reported. Each run listed that way also logged the warning
+  `Unknown value pull_request_target for enum class org.kohsuke.github.GHEvent`. The event is now
+  read by the name GitHub gives it, so these runs are judged like the others and nothing is logged.
+  The same goes for an event GitHub adds later. A run GitHub lists without an event is still judged
+  by no other run.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
@@ -194,9 +207,16 @@ This release needs no new GitHub App permission or webhook event.
   It was posted again, and the review after that closed it by the old comment and could approve with
   the defect still there. A `resolved` comment now closes only what was on the pull request when it
   was written, so a finding that came back stays open until it is fixed or cleared by a new comment.
-  That includes one posted after the comment by a review that was already running. Editing the old
+  That includes one posted after the comment by a review that was already running. For a finding
+  posted before this release, a comment written while a second review of the same commit ran still
+  counts when that review did not raise the finding again (#1916). Editing the old
   comment is not enough, since its date stays. A `declined` comment still covers the same finding
   when it is raised again later.
+- **A cleared finding is posted again after its file changed, also when two reviews could not be
+  stored** (#1915): when neither the review that raised a finding nor the one that closed it by a
+  `@thrillhousebot resolved` comment was stored, the next review closed it again and took the
+  comment for one about the file as it was by then. A later review that found the defect again on
+  the changed file left it out and approved.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of
@@ -291,7 +311,7 @@ This release needs no new GitHub App permission or webhook event.
   gone or the bot may not edit it), and the review of that round says the summary comment could
   not be updated for its head. Reads made while a webhook delivery is handled keep a single
   attempt.
-- **The delta comment counts and names the findings a round closed as justified** (#1410): a finding closed as justified left "Previous findings still open" with no line of its own, so the delta's counts stopped adding up to the findings carried in, on a large pull request by 7 in one round. The delta now has a "Previous findings justified" line with the count and the names, like resolved and superseded, and leaves it out when the round justified none. A round that only justified findings now posts the delta too, and a decline a maintainer made in an older round, which the approval backstop recomputes every round, is neither counted nor posted again. The other two parts of the issue, accepting a claimed maintainer decision only when a maintainer replied and labelling a model-only close, are not part of this change.
+- **The delta comment counts and names the findings a round closed as justified** (#1410): a finding closed as justified left "Previous findings still open" with no line of its own, so the delta's counts stopped adding up to the findings carried in, on a large pull request by 7 in one round. The delta now has a "Previous findings justified" line with the count and the names, like resolved and superseded, and leaves it out when the round justified none. A round that only justified findings now posts the delta too. A decline is counted and named in the review that records it, whichever earlier review raised the finding, and never again. The summary's "Previous Findings Status" table counts it the same way: it used to repeat every older decline in each review, beside resolved and superseded counts that cover one review only.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
@@ -518,6 +538,12 @@ This release needs no new GitHub App permission or webhook event.
   reads, gets the same help instead of a generated answer. A question that names open findings by
   `path:line` still gets one, which now sees those findings. When the stored findings cannot be
   read, the reply says so. What a comment clears or declines is unchanged.
+
+- **A walkthrough recovery that drops most file summaries records the shape that arrived** (#1769):
+  when `file_summaries` did not match the schema and only a few of its entries could be read, the
+  warning gave counts only. When more entries are dropped than kept, it now also names the node
+  type of the field and the node type and field names of the first dropped entry, as it already did
+  when nothing was recovered (#872). No value is logged, and what is recovered does not change.
 
 ### Security
 
