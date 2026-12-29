@@ -41,6 +41,7 @@ import org.jboss.logging.Logger;
  * @param raisedAgain as {@link ReviewContextLoader.ReviewContext#raisedAgain}
  * @param raisedHeads as {@link ReviewContextLoader.ReviewContext#raisedHeads}
  * @param raisedBefore as {@link ReviewContextLoader.ReviewContext#raisedBefore}
+ * @param firstClosedOn as {@link ReviewContextLoader.ReviewContext#firstClosedOn}
  */
 record EarlierRounds(
     PriorRounds rounds,
@@ -51,7 +52,8 @@ record EarlierRounds(
     boolean rowsRead,
     Map<String, Instant> raisedAgain,
     Map<String, String> raisedHeads,
-    Map<String, Instant> raisedBefore) {
+    Map<String, Instant> raisedBefore,
+    Map<String, String> firstClosedOn) {
 
   /**
    * The category of every line this class logs: {@link ReviewContextLoader}'s, which these lines
@@ -83,7 +85,7 @@ record EarlierRounds(
     var pr = req.prNumber();
     var storedJsons = sessions.findAllPriorAiResponseJsons(scope, pr, sessionId);
     // Each response is parsed once for the whole review: the context, the unresolved gate, the
-    // approve backstop and the thread matching all reuse these objects. The heads, starts and ids
+    // approve backstop and the thread matching all reuse these objects. The heads, times and ids
     // come from the same history in the same order; the supersede guard needs the head of the round
     // this review reports on (#932).
     var stored =
@@ -91,6 +93,7 @@ record EarlierRounds(
             analyzer.parsePreviousResponses(storedJsons),
             sessions.findAllPriorCommitShas(scope, pr, sessionId),
             sessions.findAllPriorStartTimes(scope, pr, sessionId),
+            sessions.findAllPriorEndTimes(scope, pr, sessionId),
             sessions.findAllPriorIds(scope, pr, sessionId));
     var rows = rowsToRead(states, req);
     var hasContext = !storedJsons.isEmpty() || rows.filter(read -> !read.isEmpty()).isPresent();
@@ -109,7 +112,8 @@ record EarlierRounds(
         rows.isPresent(),
         storedRounds.raisedAgain(known, sessions::findStartTime),
         storedRounds.raisedHeads(known),
-        storedRounds.raisedBefore(known, sessions::findStartTime));
+        storedRounds.raisedBefore(known, sessions::findStartTime),
+        storedRounds.firstClosedOn(known));
   }
 
   /** The stored text of the round at {@code index}; {@code null} when no round is stored. */

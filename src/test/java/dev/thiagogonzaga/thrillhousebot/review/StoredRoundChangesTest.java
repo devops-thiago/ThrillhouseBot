@@ -113,6 +113,37 @@ class StoredRoundChangesTest {
     assertEquals(FileChange.CHANGED, changes.since(1, "src/C.java"), "no blob stored");
   }
 
+  /** #1915: a commit an earlier review closed a finding on may be no prior round's head. */
+  @Test
+  void aCommitThatIsNoRoundsHeadIsAnsweredFromTheRowsAndThenTheFallback() {
+    var asked = new java.util.ArrayList<String>();
+    var fallback =
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public FileChange since(int round, String path) {
+            return FileChange.UNKNOWN;
+          }
+
+          @Override
+          public FileChange sinceHead(String head, String path) {
+            asked.add(head + " " + path);
+            return FileChange.CHANGED;
+          }
+        };
+    var changes =
+        new StoredRoundChanges(
+            List.of(row("k1", FILE, HEAD_1, "blob-1", null)),
+            List.of(),
+            Map.of(FILE, "blob-1", OTHER, "b"),
+            fallback);
+
+    assertEquals(FileChange.UNCHANGED, changes.sinceHead(HEAD_1, FILE));
+    assertEquals(List.of(), asked);
+    assertEquals(FileChange.CHANGED, changes.sinceHead(HEAD_1, OTHER));
+    assertEquals(FileChange.CHANGED, changes.sinceHead(HEAD_2, FILE));
+    assertEquals(List.of(HEAD_1 + " " + OTHER, HEAD_2 + " " + FILE), asked);
+  }
+
   @Test
   void theRowsTellHowEachFindingWasAnchoredWhenRaised() {
     var left = new RaisedAnchor(Side.LEFT, false);

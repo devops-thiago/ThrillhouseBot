@@ -502,6 +502,14 @@ also posts a finding through the publisher and finds its thread from the stored 
     comment has to be later than the bot's last output there from before the review that first
     listed the row (`ReviewContext.raisedBefore`), or than that review's start when the read was
     not full. A stored round whose response cannot be read counts as not stored in `StoredRounds`.
+    What a stored, readable round posted without raising the finding is left out (#1916): with a row
+    from before v0.11.0, a comment written while a second review of the head ran was otherwise lost.
+    A round's output is what the bot posted between its start and its end
+    (`ReviewContext.priorRoundEnds`, `ReviewSessionPersistence.findAllPriorEndTimes`), since a pull
+    request's rounds run one after the other. The end is the stored duration, taken after the review
+    was posted, and never later than the next session's start, stored or not: releases before
+    v0.10.0 stored the summed time of the model calls. A round with no known end, a lost one or one
+    that cannot be read leaves nothing out.
   - Known limit: a review that lost both its rows and its response leaves only its thread to tell
     that it raised a finding again. A "Things to double-check" item has none, so an old comment can
     still close the older copy of one.
@@ -509,6 +517,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     (`closedForUnstored`). `withoutConversationCleared` counts a comment for it only when that round
     recorded that a comment closed it: a round stores the closes of older findings among its
     statuses too, under id 0, with the key and the note (`ReviewResult.recordedResponse`).
+    When the review that closed it first was not stored either, that round only closed it again, on
+    files that may have been pushed since. The row still names the first close, so the files must be
+    unchanged since that head too (`StoredRounds.firstClosedOn`, #1915): the comment is about the
+    files before the push.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
   every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that
