@@ -63,12 +63,17 @@ public class PrSummaryGenerator {
 
   private final boolean deepLinksEnabled;
 
+  private final boolean contextSourcesEnabled;
+
   /**
    * The parts of the summary that each have their own switch: the walkthrough diagram, the large-PR
-   * note and the merge-risk section.
+   * note, the merge-risk section and the context-sources footer.
    */
   private record OptionalSections(
-      boolean diagramEnabled, LargePrNudge largePrNudge, MergeRiskSection mergeRisk) {}
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      MergeRiskSection mergeRisk,
+      boolean contextSourcesEnabled) {}
 
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
@@ -76,7 +81,9 @@ public class PrSummaryGenerator {
         new OptionalSections(
             config.review().diagram().enabled(),
             LargePrNudge.from(config.review().largePrNudge()),
-            MergeRiskSection.from(config.review().mergeRisk())),
+            MergeRiskSection.from(config.review().mergeRisk()),
+            config.review().summaryContextSources() != null
+                && config.review().summaryContextSources().enabled()),
         SummaryLayout.from(config.review().summaryCollapse()),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
@@ -100,7 +107,7 @@ public class PrSummaryGenerator {
    */
   PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
     this(
-        new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk),
+        new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk, false),
         new SummaryLayout(true, Set.of(), 0),
         new SummaryRibbon(true, false),
         BotIdentity.from(null),
@@ -176,7 +183,7 @@ public class PrSummaryGenerator {
       BrandChrome brand,
       boolean deepLinksEnabled) {
     this(
-        new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),
+        new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED, false),
         layout,
         ribbon,
         BotIdentity.from(null),
@@ -198,6 +205,7 @@ public class PrSummaryGenerator {
     this.botIdentity = botIdentity;
     this.brand = brand;
     this.mergeRisk = sections.mergeRisk();
+    this.contextSourcesEnabled = sections.contextSourcesEnabled();
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
@@ -677,6 +685,7 @@ public class PrSummaryGenerator {
    * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
    * @param reviewLanguage configured language for the review and summary prose
    * @param purposePaths all changed paths, including files omitted from the rendered rows
+   * @param contextSources what the context-sources footer lists (#1451), or {@code null} for none
    */
   public record SummaryInputs(
       DescriptionSources descriptionSources,
@@ -684,7 +693,8 @@ public class PrSummaryGenerator {
       String commitSha,
       String ciSentences,
       String reviewLanguage,
-      List<String> purposePaths) {
+      List<String> purposePaths,
+      ContextSourcesFooter.ContextSources contextSources) {
 
     public static final SummaryInputs NONE =
         new SummaryInputs(
@@ -695,6 +705,24 @@ public class PrSummaryGenerator {
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
       reviewLanguage = Objects.requireNonNullElse(reviewLanguage, ReviewLanguage.ENGLISH);
       purposePaths = purposePaths == null ? List.of() : List.copyOf(purposePaths);
+    }
+
+    /** Inputs with nothing for the context-sources footer to list. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences,
+        String reviewLanguage,
+        List<String> purposePaths) {
+      this(
+          descriptionSources,
+          sessionUrl,
+          commitSha,
+          ciSentences,
+          reviewLanguage,
+          purposePaths,
+          null);
     }
 
     /** Inputs with a configured prose language but no separate changed-path listing. */
@@ -890,6 +918,10 @@ public class PrSummaryGenerator {
 
     sb.append(ReadBackMarkers.FOOTER).append('\n');
     appendFooter(sb, effectiveInputs);
+    if (contextSourcesEnabled) {
+      ContextSourcesFooter.render(effectiveInputs.contextSources(), round)
+          .ifPresent(footer -> sb.append('\n').append(footer));
+    }
 
     return sb.toString();
   }

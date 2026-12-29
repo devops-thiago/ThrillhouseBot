@@ -21,6 +21,11 @@ Check these before you upgrade an existing installation:
 
 ### Added
 
+- **Collapsible Context sources footer in the PR summary** (#1451): on by default
+  (`REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED=false` leaves it out), the summary comment ends with a
+  collapsed list of what the round ran with: review mode and dimension routing, model name and batch
+  count, linked issues read, learnings replayed count, CI gating mode, and truncation or cap notices.
+  It makes no extra model call.
 - **A review a restart interrupted is run again after the next start** (#1879): a review that
   outlasted `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`, or that a crash or a kill cut off, left its pull request
   without a verdict until someone pushed or commented `/review`. The bot now runs each one again,

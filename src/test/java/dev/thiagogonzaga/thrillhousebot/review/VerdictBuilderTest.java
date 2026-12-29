@@ -1262,6 +1262,35 @@ class VerdictBuilderTest {
   }
 
   @Test
+  void roundSourcesRouteTheContextSourcesToTheSummary() {
+    when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+        .thenReturn("summary");
+    var sources =
+        new ContextSourcesFooter.ContextSources(
+            true, false, 10, 10, "gpt-4o", 1, List.of("#42"), 1, builder.ciGatingMode());
+
+    builder.build(
+        contextWithLineCapOmissions(0),
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build(),
+        new VerdictBuilder.RoundSources(
+            "claim",
+            CiFailureCitations.NONE,
+            new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+            VerdictBuilder.CheckedInputs.EMPTY,
+            null,
+            null,
+            "",
+            sources));
+
+    var inputs = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputs.capture());
+    assertEquals(sources, inputs.getValue().contextSources());
+  }
+
+  @Test
   void roundSourcesRouteSessionUrlAndCommitShaToTheSummary() {
     var ctx = contextWithLineCapOmissions(0);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
