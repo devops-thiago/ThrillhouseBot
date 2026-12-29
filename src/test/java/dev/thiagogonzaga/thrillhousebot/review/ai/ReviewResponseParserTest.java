@@ -23,8 +23,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.core.exc.StreamReadException;
 
 class ReviewResponseParserTest {
@@ -1605,5 +1609,28 @@ class ReviewResponseParserTest {
         List.of(
             new ReviewResponse.CriterionVerdict("Rejects big uploads", "unmet", "x", null, null)),
         verdicts);
+  }
+
+  /** Text past a limit of the JSON reader, whose failure names no place in it. */
+  static Stream<Arguments> answersPastALimitOfTheReader() {
+    return Stream.of(
+        Arguments.of("a name", "{\"" + "n".repeat(100_000) + "\": 1}"),
+        Arguments.of("a number", "{\"findings\": " + "1".repeat(5_000) + "}"),
+        Arguments.of("arrays", "{\"findings\": " + "[".repeat(5_000)),
+        Arguments.of("objects", "{\"a\":".repeat(5_000)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("answersPastALimitOfTheReader")
+  void anAnswerPastALimitOfTheReaderIsRefusedLikeAnyMalformedOne(String what, String answer) {
+    assertThrows(IllegalArgumentException.class, () -> parser.parse(answer), what);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("answersPastALimitOfTheReader")
+  void theAnswerAfterTextPastALimitOfTheReaderIsRead(String what, String excerpt) {
+    var parsed = parser.parse(excerpt + "\n\nThe review:\n{\"findings\": [], \"summary\": null}");
+
+    assertEquals(List.of(), parsed.findings(), what);
   }
 }
