@@ -267,6 +267,13 @@ class FindingLedgerTest {
         Map.of(whole.key(), reported, "other", reported),
         FindingLedger.underStoredKeys(
             Map.of(cut.key(), cut), Map.of(cut.subject().key(), reported, "other", reported)));
+    assertEquals(
+        Set.of(whole.key(), cut.subject().key()),
+        FindingLedger.openKeys(List.of(cut, whole.withStatus(FindingLedger.JUSTIFIED, "h", 2L))));
+    assertEquals(
+        Set.of(whole.key(), cut.subject().key()),
+        FindingLedger.declinedKeys(
+            List.of(cut.withStatus(FindingLedger.JUSTIFIED, "h", 2L), whole)));
   }
 
   @Test
