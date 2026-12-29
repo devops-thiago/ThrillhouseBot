@@ -501,6 +501,12 @@ Check these before you upgrade an existing installation:
   `path:line` still gets one, which now sees those findings. When the stored findings cannot be
   read, the reply says so. What a comment clears or declines is unchanged.
 
+- **A walkthrough recovery that drops most file summaries records the shape that arrived** (#1769):
+  when `file_summaries` did not match the schema and only a few of its entries could be read, the
+  warning gave counts only. When more entries are dropped than kept, it now also names the node
+  type of the field and the node type and field names of the first dropped entry, as it already did
+  when nothing was recovered (#872). No value is logged, and what is recovered does not change.
+
 ### Security
 
 - **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
