@@ -854,6 +854,90 @@ class OldResolvedDirectiveTest {
     assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
+  /**
+   * Neither the review that raised the finding nor the one that closed it by the comment was
+   * stored, so a third one reads the comment and closes it again, on a file pushed since. The
+   * comment is about the file as it was before the push (#1915).
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aFindingClearedBeforeItsFileChangedIsPostedAfterTwoReviewsThatWereNotStored(
+      String confidence, boolean unreadable) {
+    var finding = race(confidence);
+    clearedByReviewsThatWereNotStored(finding, unreadable);
+    pr.push(FILE);
+    raises();
+
+    assertCounts(raises(finding), finding);
+    assertCounts(raises(), finding);
+  }
+
+  /** As above, with the file as it was when the comment closed the finding. */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aFindingClearedOnAFileThatDidNotChangeSinceIsNotPostedAfterTwoReviewsThatWereNotStored(
+      String confidence, boolean unreadable) {
+    var finding = race(confidence);
+    clearedByReviewsThatWereNotStored(finding, unreadable);
+    pr.push("src/Unrelated.java");
+    raises();
+
+    assertEquals(List.of(), raises(finding).findings());
+  }
+
+  /** The finding's own file did not change since, and one its title names did (#1316). */
+  @Test
+  void aFindingClearedBeforeAFileItNamesChangedIsPostedAfterTwoReviewsThatWereNotStored() {
+    var finding = RACE.toBuilder().title("The order map races with Pool.java").build();
+    clearedByReviewsThatWereNotStored(finding, false);
+    pr.push(OTHER.file());
+    raises(OTHER);
+
+    assertCounts(raises(finding), finding, OTHER);
+  }
+
+  /** The file was pushed before the comment, and is what the comment is about since. */
+  @Test
+  void aFindingClearedAfterItsFileChangedIsNotPostedAfterTwoReviewsThatWereNotStored() {
+    pr.checksRounds = false;
+    pr.losesResponses = true;
+    raises(RACE);
+    pr.push(FILE);
+    say("resolved", RACE);
+    raises();
+    pr.losesResponses = false;
+    raises();
+
+    assertEquals(List.of(), raises(RACE).findings());
+  }
+
+  /** The third review closes a copy raised since and cleared anew, so its own head counts. */
+  @Test
+  void aFindingClearedAgainOnTheChangedFileIsNotPostedAgainThere() {
+    clearedByReviewsThatWereNotStored(RACE, false);
+    pr.push(FILE);
+    raises();
+    assertCounts(raises(RACE), RACE);
+    say("resolved", RACE);
+    raises();
+
+    assertEquals(List.of(), raises(RACE).findings());
+  }
+
+  /** A comment closes {@code finding}, in reviews whose results are lost or cannot be read. */
+  private void clearedByReviewsThatWereNotStored(
+      ReviewResponse.Finding finding, boolean unreadable) {
+    pr.checksRounds = false;
+    pr.storesUnreadable = unreadable;
+    pr.losesResponses = !unreadable;
+    raises(finding);
+    say("resolved", finding);
+    raises();
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(finding)));
+    pr.storesUnreadable = false;
+    pr.losesResponses = false;
+  }
+
   /** Nothing of the finding changes for a review that runs long after the comment. */
   @Test
   void aCommentStillClosesAFindingRaisedBeforeItManyReviewsLater() {

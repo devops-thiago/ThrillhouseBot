@@ -350,14 +350,22 @@ final class FollowUpRounds {
     var priorHeads = unrecorded.before(storedHeads, UnrecordedFindings.Round::head);
     var now = Map.copyOf(content);
     DiffLineResolver.RoundChanges unchanged =
-        (round, path) -> {
-          var then = round < 0 ? null : contentAt.get(priorHeads.get(round));
-          if (then == null) {
-            return FileChange.UNKNOWN;
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public FileChange since(int round, String path) {
+            return round < 0 ? FileChange.UNKNOWN : sinceHead(priorHeads.get(round), path);
           }
-          return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
-              ? FileChange.UNCHANGED
-              : FileChange.CHANGED;
+
+          @Override
+          public FileChange sinceHead(String base, String path) {
+            var then = contentAt.get(base);
+            if (then == null) {
+              return FileChange.UNKNOWN;
+            }
+            return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
+                ? FileChange.UNCHANGED
+                : FileChange.CHANGED;
+          }
         };
     return ReviewContextLoader.ReviewContext.builder(
             files,
@@ -377,6 +385,7 @@ final class FollowUpRounds {
         .raisedAgain(known.raisedAgain(rows, started::get))
         .raisedHeads(known.raisedHeads(rows))
         .raisedBefore(known.raisedBefore(rows, started::get))
+        .firstClosedOn(known.firstClosedOn(rows))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
