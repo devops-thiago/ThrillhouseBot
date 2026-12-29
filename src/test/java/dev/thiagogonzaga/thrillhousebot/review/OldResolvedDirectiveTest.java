@@ -601,6 +601,115 @@ class OldResolvedDirectiveTest {
   }
 
   /**
+   * The rows are from before they named a review, and a second review of the same head ran while
+   * the comment was written. That one is stored and did not raise the finding, so what it posted
+   * says nothing of a newer copy (#1916).
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aCommentWrittenWhileAReviewOfTheSameHeadRaisedSomethingElseClosesIt(
+      String confidence, boolean closedAtOnce) {
+    var finding = race(confidence);
+    reviewedAgainWhileTheCommentWasWritten(finding);
+
+    if (!closedAtOnce) {
+      var confirmed = pr.writers;
+      pr.writers = VerifiedWriters.none();
+      assertCounts(raises(), finding, OTHER);
+      pr.writers = confirmed;
+    }
+
+    assertCounts(raises(), OTHER);
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(finding)));
+  }
+
+  /** As above, with the result of the second review lost: it may have raised the finding again. */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aCommentWrittenWhileAReviewWhoseResultIsLostRanClosesNothing(
+      String confidence, boolean unreadable) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    pr.storesUnreadable = unreadable;
+    pr.losesResponses = !unreadable;
+    reviewedAgainWhileTheCommentWasWritten(finding);
+
+    assertCounts(raises(), finding, OTHER);
+
+    say("resolved", finding);
+    assertCounts(raises(), OTHER);
+  }
+
+  /** The review that raised the finding is the lost one, so only its old row tells of it. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aFindingOnlyAnOldRowTellsOfIsClosedThoughAStoredReviewOfItsHeadFollowed(String confidence) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    pr.losesResponses = true;
+    raises(finding);
+    pr.losesResponses = false;
+    pr.checkOut("H1");
+    raises(OTHER);
+    pr.sayWhileItRan(naming("resolved", finding));
+    pr.states.forgetRounds();
+    pr.checkOut("H1");
+
+    assertCounts(raises(), OTHER);
+  }
+
+  /**
+   * As above, with nothing telling when the second review ended: what it posted may be another's.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentWrittenWhileAReviewWithNoKnownEndRanClosesNothing(String confidence) {
+    var finding = race(confidence);
+    pr.knowsEnds = false;
+    reviewedAgainWhileTheCommentWasWritten(finding);
+
+    assertCounts(raises(), finding, OTHER);
+
+    say("resolved", finding);
+    assertCounts(raises(), OTHER);
+  }
+
+  /** The second review raised the finding again itself, after the comment was written. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentWrittenWhileAReviewRaisedTheFindingAgainClosesNothingForAnOldRow(String confidence) {
+    var finding = race(confidence);
+    clearedAndRaisedAgain(finding);
+    pr.sayWhileItRan(naming("resolved", finding));
+    pr.states.forgetRounds();
+
+    assertCounts(raises(), finding);
+  }
+
+  /**
+   * One head is reviewed twice by a release whose rows name no review: the first review raises
+   * {@code finding}, always stored, and a comment clears it while the second one raises another.
+   */
+  private void reviewedAgainWhileTheCommentWasWritten(ReviewResponse.Finding finding) {
+    var unreadable = pr.storesUnreadable;
+    var loses = pr.losesResponses;
+    pr.storesUnreadable = false;
+    pr.losesResponses = false;
+    pr.checkOut("H1");
+    raises(finding);
+    pr.storesUnreadable = unreadable;
+    pr.losesResponses = loses;
+    pr.checkOut("H1");
+    raises(OTHER);
+    pr.sayWhileItRan(naming("resolved", finding));
+    pr.storesUnreadable = false;
+    pr.losesResponses = false;
+    pr.states.forgetRounds();
+    pr.checkOut("H1");
+  }
+
+  /**
    * An old row gets its number from the first review that lists it. When that one is not stored, it
    * did not raise the finding again for that, and a comment from before it still closes the copy.
    */
