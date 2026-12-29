@@ -2772,6 +2772,20 @@ class PrSummaryGeneratorTest {
     assertTrue(two.contains("<summary>Earlier rounds: 1 resolved · 1 open</summary>"), two);
   }
 
+  /** #1410: an earlier round recorded the decline, so this one closed nothing. */
+  @Test
+  void leavesThePreviousFindingsOutWhenOnlyAnOlderDeclineStands() {
+    var declined =
+        ReviewResponse.Finding.builder().file("src/A.java").line(6).title("Declined").build();
+    var standing =
+        new ReviewResult.PreviousFindingStatus(
+            0, "justified", "settled", new ReviewResult.EarlierRound(declined, null));
+
+    var summary = generator.generate(1, 0, 0, List.of(), null, withStatuses(List.of(standing)));
+
+    assertFalse(summary.contains("Previous Findings Status"), summary);
+  }
+
   @Test
   void leavesEverySectionOpenWhenFoldingIsOff() {
     var open = new PrSummaryGenerator(false, LargePrNudge.DISABLED, false);

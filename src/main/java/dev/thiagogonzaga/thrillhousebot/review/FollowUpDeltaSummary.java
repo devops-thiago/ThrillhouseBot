@@ -31,12 +31,14 @@ import java.util.regex.Pattern;
  * <p>The section is separate from the persistent PR summary and carries no summary marker: that
  * marker would make {@code ReviewContextLoader} mistake it for the editable PR summary (#868). Its
  * counts come from the round's reconciled statuses, the same counts the summary's status table and
- * the check run read ({@link ReviewResult#previousCount}), with closed findings named by locator
- * and title through {@link ClosedFindingNames}. Declined and superseded statuses are not fixes; a
- * superseded finding is counted and named on its own line (#1318), and so is a justified one
- * (#1410), so resolved, superseded, justified and still open add up to the findings carried in less
- * the declined ones. An earlier-round close recorded on this round is counted and named once
- * (#1066).
+ * the check run read ({@link ReviewResult#resolvedPreviousCount}, {@link
+ * ReviewResult#supersededPreviousCount}, {@link ReviewResult#justifiedPreviousCount} and {@link
+ * ReviewResult#unresolvedPreviousCount}), with closed findings named by locator and title through
+ * {@link ClosedFindingNames}. Declined and superseded statuses are not fixes; a superseded finding
+ * is counted and named on its own line (#1318), and so is a justified one (#1410), in the round
+ * that records the decline and not again, so resolved, superseded, justified and still open add up
+ * to the findings carried in. An earlier-round close recorded on this round is counted and named
+ * once (#1066).
  *
  * <p>A thread this round posted for a finding that was only a "Things to double-check" item before
  * is counted under still open, as the item it carries (#969), so the section names it on a line of

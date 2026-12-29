@@ -95,8 +95,11 @@ final class OpenSetInvariants {
    * <ul>
    *   <li>Every entry the earlier round listed leaves this round with exactly one status.
    *   <li>The open total does not drop by more than the entries this round's statuses closed.
-   *   <li>Each displayed count (resolved, justified, superseded) is the number of statuses of that
-   *       kind.
+   *   <li>{@link ReviewResult#previousCount} is the number of statuses of the kind asked for
+   *       (resolved, justified, superseded), whichever round raised the finding.
+   *   <li>The displayed resolved, superseded, justified and still open counts cover the entries
+   *       carried in, and the justified one holds only declines of those entries, not the ones an
+   *       earlier round displayed (#1410).
    *   <li>With nothing closed, the verdict does not fall.
    * </ul>
    *
@@ -144,8 +147,21 @@ final class OpenSetInvariants {
       assertEquals(
           now.previousStatuses().stream().filter(s -> status.equals(s.status())).count(),
           now.previousCount(status),
-          at + ": the displayed " + status + " count is the number of " + status + " statuses");
+          at + ": the " + status + " count is the number of " + status + " statuses");
     }
+    assertTrue(
+        now.resolvedPreviousCount()
+                + now.supersededPreviousCount()
+                + now.justifiedPreviousCount()
+                + now.unresolvedPreviousCount()
+            >= carriedIn.size(),
+        at + ": the displayed counts cover what was carried in; " + now.previousStatuses());
+    assertEquals(
+        statusKeys(now, previous, Set.of("justified")).stream()
+            .filter(carriedIn::containsKey)
+            .count(),
+        now.justifiedPreviousCount(),
+        at + ": a decline is displayed when the finding was open; " + now.previousStatuses());
     if (closed == 0) {
       assertTrue(
           rank(now.reviewState()) >= rank(before.reviewState()),

@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -27,6 +28,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Works out a pull request's finding rows after a review round (#1319), without touching the
@@ -421,6 +424,26 @@ final class FindingLedger {
     var byKey = new LinkedHashMap<String, Reported>();
     statuses.forEach((key, reported) -> byKey.put(cut.getOrDefault(key, key), reported));
     return byKey;
+  }
+
+  /**
+   * The keys of the open findings among {@code rows}: each row's own, and the one its finding read
+   * back from it has, which differs once its title or file was cut to its column.
+   */
+  static Set<String> openKeys(Collection<Row> rows) {
+    return keysIn(OPEN, rows);
+  }
+
+  /** The keys of the findings a maintainer declined among {@code rows}, as {@link #openKeys}. */
+  static Set<String> declinedKeys(Collection<Row> rows) {
+    return keysIn(JUSTIFIED, rows);
+  }
+
+  private static Set<String> keysIn(String status, Collection<Row> rows) {
+    return rows.stream()
+        .filter(row -> status.equals(row.status().value()))
+        .flatMap(row -> Stream.of(row.key(), row.subject().key()))
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   private static void put(
