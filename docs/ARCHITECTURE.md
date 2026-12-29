@@ -948,8 +948,9 @@ authenticates with a single-use ticket in its query string: the page fetches it 
 `POST /api/auth/socket-ticket` with its session cookie just before connecting, the ticket expires
 after 30 seconds, and `onOpen` redeems it once. Check runs and comments link to
 `/session/<public id>`, a random id rather than the database id, so links cannot be enumerated
-(`SessionLinkResource`). It redirects a login that may read the session to the session page, and
-anyone else to the sessions list.
+(`SessionLinkResource`). The browser sends the session cookie to `/api` only, so that address
+redirects to `/api/dashboard/session-links/<public id>` (`SessionLinkTargetResource`), which sends a
+login that may read the session to the session page, and anyone else to the sessions list.
 
 Every endpoint and the WebSocket are scoped per repository (#1221). `DashboardAccessChecker`
 asks GitHub with the login's own GitHub App user token: `GET /user/installations` for the App's

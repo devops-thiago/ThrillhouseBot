@@ -26,18 +26,21 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * The short links posted on GitHub redirect to a session's numeric id only for a dashboard login
- * that may read it (#1220); everyone else gets the sessions list, exactly as for an unknown id.
+ * that may read it (#1220); everyone else gets the sessions list, exactly as for an unknown id. The
+ * login is read under {@code /api}, where the browser sends the session cookie (#330).
  */
 @QuarkusTest
 class SessionLinkResourceTest extends ReviewSessionTestSupport {
 
   private static final String COOKIE = "thrillhouse_session";
+  private static final String TARGET = "/api/dashboard/session-links/";
   private static final String READER = "reader-token";
   private static final String OUTSIDER = "outsider-token";
 
@@ -64,6 +67,25 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
     return session;
   }
 
+  /**
+   * The posted address answers the same whoever asks, so a known id cannot be told from another.
+   */
+  @Test
+  void thePostedLinkHandsEveryPublicIdToTheAddressThatReadsTheLogin() throws Exception {
+    var known = persistSession(TestScopes.scope("owner/repo")).getPublicId();
+
+    for (var publicId : List.of(known.toString(), UUID.randomUUID().toString())) {
+      given()
+          .redirects()
+          .follow(false)
+          .when()
+          .get("/session/" + publicId)
+          .then()
+          .statusCode(303)
+          .header("Location", endsWith(TARGET + publicId));
+    }
+  }
+
   @Test
   void shouldRedirectAReaderToTheSessionsPageWithTheNumericId() throws Exception {
     var session = persistSession(TestScopes.scope("owner/repo"));
@@ -74,7 +96,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
         .redirects()
         .follow(false)
         .when()
-        .get("/session/" + session.getPublicId())
+        .get(TARGET + session.getPublicId())
         .then()
         .statusCode(303)
         .header("Location", endsWith("/dashboard/sessions/?id=" + session.id));
@@ -88,7 +110,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
         .redirects()
         .follow(false)
         .when()
-        .get("/session/" + session.getPublicId())
+        .get(TARGET + session.getPublicId())
         .then()
         .statusCode(303)
         .header("Location", endsWith("/dashboard/sessions/"));
@@ -103,7 +125,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
         .redirects()
         .follow(false)
         .when()
-        .get("/session/" + session.getPublicId())
+        .get(TARGET + session.getPublicId())
         .then()
         .statusCode(303)
         .header("Location", endsWith("/dashboard/sessions/"));
@@ -119,7 +141,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
         .redirects()
         .follow(false)
         .when()
-        .get("/session/" + session.getPublicId())
+        .get(TARGET + session.getPublicId())
         .then()
         .statusCode(303)
         .header("Location", endsWith("/dashboard/sessions/"));
@@ -132,7 +154,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
         .redirects()
         .follow(false)
         .when()
-        .get("/session/" + UUID.randomUUID())
+        .get(TARGET + UUID.randomUUID())
         .then()
         .statusCode(303)
         .header("Location", endsWith("/dashboard/sessions/"));

@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
-import jakarta.ws.rs.CookieParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -24,12 +23,11 @@ import java.net.URI;
 import java.util.regex.Pattern;
 
 /**
- * Resolves the short session links posted on GitHub (check runs, comments) to the dashboard
- * sessions page. Links use the session's random public id — never the sequential database id — so
- * they cannot be enumerated; the dashboard is a static export, so dynamic paths need a server-side
- * redirect. The redirect reveals the session's database id, so it is given only to a dashboard
- * login that may read the session's repository (#1220). Anyone else, like an unknown or malformed
- * id, falls back to the sessions list, so the response does not tell whether the session exists.
+ * The short session links posted on GitHub (check runs, comments). Links use the session's random
+ * public id — never the sequential database id — so they cannot be enumerated. The browser sends
+ * the session cookie to {@code /api} only (#330), so this address reads no login: it hands every
+ * well-formed id to {@link SessionLinkTargetResource}, known or not, and anything else to the
+ * sessions list.
  */
 @Path("/session")
 public class SessionLinkResource {
@@ -37,34 +35,15 @@ public class SessionLinkResource {
   private static final Pattern PUBLIC_ID_PATTERN =
       Pattern.compile(
           "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-  private static final URI SESSIONS_PAGE = URI.create("/dashboard/sessions/");
-
-  private final ReviewSessionRepository reviewSessionRepository;
-  private final DashboardSessionValidator sessionValidator;
-
-  public SessionLinkResource(
-      ReviewSessionRepository reviewSessionRepository, DashboardSessionValidator sessionValidator) {
-    this.reviewSessionRepository = reviewSessionRepository;
-    this.sessionValidator = sessionValidator;
-  }
 
   @GET
   @Path("/{publicId}")
-  public Response redirectToSession(
-      @PathParam("publicId") String publicId,
-      @CookieParam("thrillhouse_session") String sessionToken) {
+  public Response redirectToTarget(@PathParam("publicId") String publicId) {
     // A matched path segment is never null.
-    if (!PUBLIC_ID_PATTERN.matcher(publicId).matches()
-        || !sessionValidator.isValidSession(sessionToken)) {
-      return Response.seeOther(SESSIONS_PAGE).build();
-    }
-    var scope = sessionValidator.repositoryScope(sessionToken);
-    return reviewSessionRepository
-        .find("publicId", publicId)
-        .firstResultOptional()
-        .filter(session -> scope.allows(session.getInstallationId(), session.getRepositoryId()))
-        .map(session -> Response.seeOther(URI.create("/dashboard/sessions/?id=" + session.id)))
-        .orElseGet(() -> Response.seeOther(SESSIONS_PAGE))
-        .build();
+    var target =
+        PUBLIC_ID_PATTERN.matcher(publicId).matches()
+            ? URI.create(SessionLinkTargetResource.PATH + "/" + publicId)
+            : SessionLinkTargetResource.SESSIONS_PAGE;
+    return Response.seeOther(target).build();
   }
 }

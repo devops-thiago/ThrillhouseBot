@@ -18,14 +18,19 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import jakarta.ws.rs.core.NewCookie;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -101,6 +106,53 @@ class AuthResourceCallbackTest {
             .orElseThrow();
     assertNotEquals("gho_test123", sessionCookie.getValue());
     assertTrue(fixtureContext.sessionStore.findSession(sessionCookie.getValue()).isPresent());
+  }
+
+  /**
+   * The cookie goes to the endpoints that read it only, and the one an earlier login left at the
+   * root is cleared: the browser would send both under one name (#330).
+   */
+  @Test
+  void callbackScopesTheSessionCookieToTheApiAndClearsTheOneAtTheRoot() throws Exception {
+    when(fixtureContext.httpClient.send(any(HttpRequest.class), any())).thenReturn(httpResponse);
+    when(httpResponse.statusCode()).thenReturn(200);
+    when(httpResponse.body())
+        .thenReturn("{\"access_token\":\"gho_test123\"}")
+        .thenReturn("{\"login\":\"testuser\",\"avatar_url\":\"https://a.co\",\"name\":\"Test\"}");
+
+    var response = resource.callback("valid-code", "test-state", "test-state");
+
+    var maxAges =
+        response.getHeaders().get("Set-Cookie").stream()
+            .map(NewCookie.class::cast)
+            .filter(c -> "thrillhouse_session".equals(c.getName()))
+            .collect(Collectors.toMap(NewCookie::getPath, NewCookie::getMaxAge));
+    assertEquals(
+        Map.of("/", 0, AuthResource.PATH_SESSION, DashboardSessionStore.SESSION_MAX_AGE_SECONDS),
+        maxAges);
+  }
+
+  /** The browser sends the cookie under one path, so an endpoint outside it would never get it. */
+  @Test
+  void everyEndpointThatReadsTheSessionCookieIsUnderItsPath() throws Exception {
+    var readers = new ArrayList<String>();
+    try (var sources = Files.walk(Path.of("src/main/java"))) {
+      for (var source : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
+        var code = Files.readString(source);
+        if (code.contains("@CookieParam(") && code.contains("\"thrillhouse_session\"")) {
+          readers.add(source.getFileName().toString().replace(".java", ""));
+        }
+      }
+    }
+
+    assertTrue(readers.contains("AuthResource"), readers.toString());
+    for (var reader : readers) {
+      var path =
+          Class.forName(AuthResource.class.getPackageName() + "." + reader)
+              .getAnnotation(jakarta.ws.rs.Path.class)
+              .value();
+      assertTrue(path.startsWith(AuthResource.PATH_SESSION + "/"), reader + " is at " + path);
+    }
   }
 
   @Test
