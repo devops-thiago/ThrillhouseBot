@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.jboss.logging.Logger;
 
@@ -42,6 +43,8 @@ import org.jboss.logging.Logger;
  * @param raisedHeads as {@link ReviewContextLoader.ReviewContext#raisedHeads}
  * @param raisedBefore as {@link ReviewContextLoader.ReviewContext#raisedBefore}
  * @param firstClosedOn as {@link ReviewContextLoader.ReviewContext#firstClosedOn}
+ * @param openBefore as {@link ReviewContextLoader.ReviewContext#openBefore}
+ * @param declinedBefore as {@link ReviewContextLoader.ReviewContext#declinedBefore}
  */
 record EarlierRounds(
     PriorRounds rounds,
@@ -53,7 +56,9 @@ record EarlierRounds(
     Map<String, Instant> raisedAgain,
     Map<String, String> raisedHeads,
     Map<String, Instant> raisedBefore,
-    Map<String, String> firstClosedOn) {
+    Map<String, String> firstClosedOn,
+    Set<String> openBefore,
+    Set<String> declinedBefore) {
 
   /**
    * The category of every line this class logs: {@link ReviewContextLoader}'s, which these lines
@@ -113,7 +118,9 @@ record EarlierRounds(
         storedRounds.raisedAgain(known, sessions::findStartTime),
         storedRounds.raisedHeads(known),
         storedRounds.raisedBefore(known, sessions::findStartTime),
-        storedRounds.firstClosedOn(known));
+        storedRounds.firstClosedOn(known),
+        FindingLedger.openKeys(known),
+        FindingLedger.declinedKeys(known));
   }
 
   /** The stored text of the round at {@code index}; {@code null} when no round is stored. */

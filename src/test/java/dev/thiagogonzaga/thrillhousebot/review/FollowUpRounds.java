@@ -386,6 +386,8 @@ final class FollowUpRounds {
         .raisedHeads(known.raisedHeads(rows))
         .raisedBefore(known.raisedBefore(rows, started::get))
         .firstClosedOn(known.firstClosedOn(rows))
+        .openBefore(FindingLedger.openKeys(rows))
+        .declinedBefore(FindingLedger.declinedKeys(rows))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())

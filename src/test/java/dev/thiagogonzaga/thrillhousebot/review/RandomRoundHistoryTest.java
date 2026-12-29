@@ -789,6 +789,14 @@ class RandomRoundHistoryTest {
             counted.containsAll(stillTold), "told open " + stillTold + ", counted " + counted);
       }
       if (losses == 0) {
+        assertEquals(
+            result.previousStatuses().stream()
+                .filter(status -> FindingLedger.JUSTIFIED.equals(status.status()))
+                .filter(status -> told.contains(key(subjectOf(status))))
+                .count(),
+            result.justifiedPreviousCount(),
+            "a decline is displayed once, by the round it closes the finding in (#1410): "
+                + result.previousStatuses());
         var known = new TreeSet<>(stillTold);
         known.addAll(raised);
         known.addAll(declined);

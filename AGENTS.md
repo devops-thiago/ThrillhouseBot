@@ -904,7 +904,16 @@ also posts a finding through the publisher and finds its thread from the stored 
   finding, so nothing keyed by id resolves or learns from it; the standing decline instead carries
   its finding and the root of its own thread, found by marker and content
   (`ReviewResult.EarlierRound`), which `ReviewPublisher.resolveAddressedThreads` resolves and
-  `FollowUpAnalyzer.survivingEarlierRoundDeclines` offers to the learnings capture (#958). An
+  `FollowUpAnalyzer.survivingEarlierRoundDeclines` offers to the learnings capture (#958). The
+  backstop works a standing decline out again every round, so only the round that records it counts
+  and names it: the one that loaded the finding's row open (`ReviewContext.openBefore`,
+  `PreviousFindingStatus.declinedSince`, #1410). The effective round's decline is kept once the
+  same way: a `justified` on a finding whose row already said so (`ReviewContext.declinedBefore`)
+  is dropped (`VerdictBuilder.withoutRepeatedDeclines`), since the model may report it again and
+  the same directive answers again. Every surface shows
+  `ReviewResult.justifiedPreviousCount`, never `previousCount("justified")`, so resolved,
+  superseded, justified and still open add up to the findings carried in (`OpenSetInvariants`);
+  with the rows unread, or no row, a decline is taken for an old one and not counted. An
   answered older finding about the PR description whose quoted claim the PR text no longer holds
   is numbered for the model (#1701, below), so its `resolved` closes the finding before the
   backstop records the reply as a decline; any other status leaves that standing decline. A
@@ -1558,7 +1567,8 @@ also posts a finding through the publisher and finds its thread from the stored 
 - **Every surface counts the previous findings from one place** (#1319). The summary's status
   table, the delta section, the review body's closed names and the check run read
   `ReviewResult.previousCount` (`resolvedPreviousCount`, `supersededPreviousCount`,
-  `unresolvedPreviousCount`), which counts the statuses: every finding that leaves the open set
+  `unresolvedPreviousCount`), which counts the statuses, and `justifiedPreviousCount`, which counts
+  a decline only in the round that records it (#1410): every finding that leaves the open set
   is counted, so the displayed counts are never short of what left.
   Superseded is its own count, never folded into resolved; the delta names it on its own line
   (`SUPERSEDED_COUNT`, only when non-zero, so a round without one renders as before) and

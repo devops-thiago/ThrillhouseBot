@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -2855,6 +2856,8 @@ class ReviewContextLoaderTest {
       assertEquals(2, held.priorAiResponses().size());
       assertEquals(Map.of(again.keySet().iterator().next(), started), held.raisedAgain());
       assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
+      assertEquals(again.keySet(), held.openBefore());
+      assertEquals(Set.of(), held.declinedBefore());
     }
 
     /** #1915: review 11 was not stored and closed the finding, and review 12 closed it again. */
