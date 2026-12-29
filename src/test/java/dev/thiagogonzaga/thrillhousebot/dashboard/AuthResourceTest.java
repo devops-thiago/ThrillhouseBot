@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.junit.QuarkusTest;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -148,12 +150,14 @@ class AuthResourceTest {
             .headers()
             .getValues("Set-Cookie");
 
-    assertEquals(2, cookies.size(), cookies.toString());
     assertTrue(cookies.stream().allMatch(c -> c.contains("Max-Age=0")), cookies.toString());
-    assertTrue(
-        cookies.stream().anyMatch(c -> c.matches(".*;\\s*Path=/api(;.*)?")), cookies.toString());
-    assertTrue(
-        cookies.stream().anyMatch(c -> c.matches(".*;\\s*Path=/(;.*)?")), cookies.toString());
+    var paths =
+        cookies.stream()
+            .flatMap(c -> Arrays.stream(c.split(";")))
+            .map(String::strip)
+            .filter(attribute -> attribute.startsWith("Path="))
+            .toList();
+    assertEquals(List.of("Path=/", "Path=/api"), paths, cookies.toString());
   }
 
   @Nested

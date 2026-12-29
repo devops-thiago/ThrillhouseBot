@@ -74,7 +74,7 @@ class SessionLinkResourceTest extends ReviewSessionTestSupport {
   void thePostedLinkHandsEveryPublicIdToTheAddressThatReadsTheLogin() throws Exception {
     var known = persistSession(TestScopes.scope("owner/repo")).getPublicId();
 
-    for (var publicId : List.of(known.toString(), UUID.randomUUID().toString())) {
+    for (var publicId : List.of(known, UUID.randomUUID().toString())) {
       given()
           .redirects()
           .follow(false)

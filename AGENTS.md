@@ -2937,7 +2937,7 @@ entry. Every database failure falls back to the memory verdict, and neither `isD
 
 The browser sends the dashboard session cookie to `/api` only (`AuthResource.PATH_SESSION`, #330), so
 an endpoint that reads it must be under that path
-(`everyEndpointThatReadsTheSessionCookieIsUnderItsPath`). A posted `/session/<public id>` link reads
+(`everyEndpointThatReadsACookieIsUnderTheSessionCookiesPath`). A posted `/session/<public id>` link reads
 no login and redirects to `/api/dashboard/session-links/`. A login and a logout also clear the cookie
 at `/`, where earlier versions set it: a browser sends both under one name.
 

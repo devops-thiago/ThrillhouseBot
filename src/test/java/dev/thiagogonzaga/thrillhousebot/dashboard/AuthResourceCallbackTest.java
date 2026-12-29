@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import jakarta.ws.rs.core.NewCookie;
+import java.io.File;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.net.http.HttpRequest;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -132,26 +134,32 @@ class AuthResourceCallbackTest {
         maxAges);
   }
 
-  /** The browser sends the cookie under one path, so an endpoint outside it would never get it. */
+  /**
+   * The browser sends the cookie under one path, so an endpoint outside it would never get it. Any
+   * way of reading a cookie counts, whatever its name is written as: the OAuth state cookie is read
+   * under the same path.
+   */
   @Test
-  void everyEndpointThatReadsTheSessionCookieIsUnderItsPath() throws Exception {
-    var readers = new ArrayList<String>();
-    try (var sources = Files.walk(Path.of("src/main/java"))) {
-      for (var source : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
-        var code = Files.readString(source);
-        if (code.contains("@CookieParam(") && code.contains("\"thrillhouse_session\"")) {
-          readers.add(source.getFileName().toString().replace(".java", ""));
+  void everyEndpointThatReadsACookieIsUnderTheSessionCookiesPath() throws Exception {
+    var sources = Path.of("src/main/java");
+    var readsCookies =
+        Pattern.compile(
+            "@CookieParam\\(|\\bgetCookies?\\(|\\bHttpHeaders\\.COOKIE\\b|(?i:\"cookie\")");
+    var readers = new ArrayList<Class<?>>();
+    try (var files = Files.walk(sources)) {
+      for (var file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+        if (readsCookies.matcher(Files.readString(file)).find()) {
+          var name = sources.relativize(file).toString().replace(File.separatorChar, '.');
+          readers.add(Class.forName(name.substring(0, name.length() - ".java".length())));
         }
       }
     }
 
-    assertTrue(readers.contains("AuthResource"), readers.toString());
+    assertTrue(readers.contains(SessionLinkTargetResource.class), readers.toString());
     for (var reader : readers) {
-      var path =
-          Class.forName(AuthResource.class.getPackageName() + "." + reader)
-              .getAnnotation(jakarta.ws.rs.Path.class)
-              .value();
-      assertTrue(path.startsWith(AuthResource.PATH_SESSION + "/"), reader + " is at " + path);
+      var path = reader.getAnnotation(jakarta.ws.rs.Path.class);
+      assertNotNull(path, reader + " reads a cookie and has no path of its own");
+      assertTrue(path.value().startsWith(AuthResource.PATH_SESSION + "/"), reader + " " + path);
     }
   }
 
