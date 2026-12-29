@@ -24,7 +24,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -756,12 +755,12 @@ public class ReviewResponseParser {
    * the description gaps with it. Normalize to the array-of-{path, summary} form so a recoverable
    * shape still fills the walkthrough, and log what could not be recovered (#536).
    *
-   * <p>When nothing is recovered the warning also carries the shape that arrived, because by then
-   * nothing else does: the session row stores the response after this rewrite, so its {@code
-   * file_summaries} reads {@code []} and a blank Changed Files table cannot be explained after the
-   * fact (#872). The node itself stays out of the row — it is the whole walkthrough's worth of
-   * model prose on a row already holding the response, for a question the node type and the first
-   * entry's field names answer.
+   * <p>When nothing is recovered, or more is dropped than recovered (#1769), the warning also
+   * carries the shape that arrived, because by then nothing else does: the session row stores the
+   * response after this rewrite, so its {@code file_summaries} holds only what was recovered and a
+   * blank Changed Files table cannot be explained after the fact (#872). The node itself stays out
+   * of the row — it is the whole walkthrough's worth of model prose on a row already holding the
+   * response, for a question the node type and the first dropped entry's field names answer.
    *
    * <p>A string that holds the array or object itself, quoted as one JSON string, is read as what
    * it holds (#1079): react ThrillhouseBot-test#273's walkthrough lost 19 of 20 rows to a field
@@ -784,28 +783,28 @@ public class ReviewResponseParser {
       return;
     }
     var normalized = mapper.createArrayNode();
-    var seen = 1;
+    var dropped = new ArrayList<JsonNode>();
     if (fileSummaries.isArray()) {
       if (conformsToFileSummarySchema(fileSummaries)) {
         // Already-conforming arrays stay untouched
         return;
       }
-      seen = fileSummaries.size();
       for (var entry : fileSummaries) {
-        addFileSummary(normalized, null, entry);
+        addFileSummary(normalized, dropped, null, entry);
       }
     } else if (looksLikeFileSummary(fileSummaries)) {
       // A single entry emitted where the array belongs
-      addFileSummary(normalized, null, fileSummaries);
+      addFileSummary(normalized, dropped, null, fileSummaries);
     } else if (fileSummaries.isObject()) {
       // The map form: each property is one path and its summary
-      seen = fileSummaries.size();
       for (var entry : fileSummaries.properties()) {
-        addFileSummary(normalized, entry.getKey(), entry.getValue());
+        addFileSummary(normalized, dropped, entry.getKey(), entry.getValue());
       }
+    } else {
+      // A scalar where the walkthrough belongs: no (path, summary) pair at all
+      dropped.add(fileSummaries);
     }
-    // Anything else is a scalar where the walkthrough belongs: no (path, summary) pair at all.
-    logUnrecovered(fileSummaries, normalized, seen);
+    logUnrecovered(fileSummaries, normalized.size(), dropped);
     summary.set(FILE_SUMMARIES, normalized);
   }
 
@@ -860,47 +859,38 @@ public class ReviewResponseParser {
   }
 
   /**
-   * What the recovery made of the {@code seen} entries it walked. A recovery that saved some of
-   * them logs the counts and no more: describing the miss would put a shape in the log of every
-   * review one stray entry appears in. A recovery that saved none describes what arrived, because
-   * by then this line is the only record of it (#872).
+   * What the recovery made of the entries it walked. A recovery that dropped no more than it saved
+   * logs the counts and no more: describing the miss would put a shape in the log of every review
+   * one stray entry appears in. One that saved none (#872), or dropped more than it saved (#1769),
+   * describes the first entry it dropped, because by then this line is the only record of it. A
+   * recovery whose entries name no changed file is not told apart here: the parser does not know
+   * the changed files, and {@code OverviewScreen} logs that case.
    */
-  private static void logUnrecovered(JsonNode fileSummaries, ArrayNode normalized, int seen) {
-    if (normalized.isEmpty()) {
+  private static void logUnrecovered(
+      JsonNode fileSummaries, int recovered, List<JsonNode> dropped) {
+    if (recovered == 0) {
       Log.warnf(
           "Review response file_summaries did not match the schema — recovered nothing from %d"
               + " entr%s, so the walkthrough renders with no summaries; it arrived as %s, first"
               + " entry %s",
-          seen,
-          seen == 1 ? "y" : "ies",
+          dropped.size(),
+          dropped.size() == 1 ? "y" : "ies",
           fileSummaries.getNodeType(),
-          describeEntry(firstEntry(fileSummaries)));
+          // An empty object walks no entry, so it is described itself.
+          describeEntry(dropped.isEmpty() ? fileSummaries : dropped.getFirst()));
       return;
     }
+    var shape =
+        dropped.size() > recovered
+            ? "; it arrived as "
+                + fileSummaries.getNodeType()
+                + ", first dropped entry "
+                + describeEntry(dropped.getFirst())
+            : "";
     Log.warnf(
         "Review response file_summaries did not match the schema — recovered %d entr%s and dropped"
-            + " %d; unrecovered entries render as blank walkthrough rows",
-        normalized.size(), normalized.size() == 1 ? "y" : "ies", seen - normalized.size());
-  }
-
-  /**
-   * The entry the drop diagnostic describes: element zero of an array, the first property's value
-   * of the map form, and the node itself for a single entry or for a scalar. It is read only when
-   * nothing was recovered, so whichever it returns is one of the dropped entries, and a
-   * non-conforming array always has the element zero it reads (a conforming one — an empty array
-   * among them — returns before this point).
-   */
-  private static JsonNode firstEntry(JsonNode fileSummaries) {
-    if (fileSummaries.isArray()) {
-      return fileSummaries.get(0);
-    }
-    if (looksLikeFileSummary(fileSummaries)) {
-      return fileSummaries;
-    }
-    return fileSummaries.properties().stream()
-        .findFirst()
-        .map(Map.Entry::getValue)
-        .orElse(fileSummaries);
+            + " %d; unrecovered entries render as blank walkthrough rows%s",
+        recovered, recovered == 1 ? "y" : "ies", dropped.size(), shape);
   }
 
   /**
@@ -966,10 +956,11 @@ public class ReviewResponseParser {
    * Appends one recovered {@code {path, summary}} entry. {@code key} is the property name when the
    * model emitted the map form (so the path lives in the key), else {@code null}. A textual value
    * without such a key is read as {@code "path: summary"}. An element carrying no usable path or no
-   * usable summary is dropped rather than mapped to a half-null entry the renderer would silently
-   * skip.
+   * usable summary goes to {@code dropped} rather than being mapped to a half-null entry the
+   * renderer would silently skip.
    */
-  private void addFileSummary(ArrayNode normalized, String key, JsonNode value) {
+  private void addFileSummary(
+      ArrayNode normalized, List<JsonNode> dropped, String key, JsonNode value) {
     var path = key;
     String summary = null;
     if (value.isObject()) {
@@ -987,6 +978,8 @@ public class ReviewResponseParser {
     if (usable(path) && usable(summary)) {
       normalized.add(
           mapper.createObjectNode().put(PATH, path.strip()).put(SUMMARY, summary.strip()));
+    } else {
+      dropped.add(value);
     }
   }
 
