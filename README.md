@@ -2533,6 +2533,12 @@ Prometheus endpoint on, served on `/metrics` too. Turn them off with
 `OTEL_JVM_METRICS_ENABLED=false` and
 `OTEL_HTTP_SERVER_METRICS_ENABLED=false`.
 
+Requests that reach the bot over HTTP/2 are missing from the traces and from
+`http.server.request.duration`
+([#1936](https://github.com/devops-thiago/ThrillhouseBot/issues/1936)). That
+concerns a bot that serves HTTPS itself, or a proxy that speaks HTTP/2 to it.
+`QUARKUS_HTTP_HTTP2=false` turns HTTP/2 off, and the requests are recorded again.
+
 Log records stay on the console. Set `OTEL_LOGS_ENABLED=true` to export them
 over OTLP to the same endpoint as well.
 

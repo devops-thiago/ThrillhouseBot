@@ -58,7 +58,7 @@ release. An older one keeps what it was registered with.
 Newest first. A version not listed needs no new setting or migration step; its
 notes in the changelog say what else changed.
 
-### The release after v0.10.0
+### v0.11.0
 
 - **Set `DASHBOARD_SESSION_KEY`** if `GITHUB_CLIENT_ID` and
   `GITHUB_CLIENT_SECRET` are both set. The bot does not start without it. Make
@@ -73,6 +73,9 @@ notes in the changelog say what else changed.
   `pg_dump` or a long transaction, can reach that limit: let those finish before
   you upgrade, or set `DATABASE_SOCKET_TIMEOUT` (a whole number of seconds) higher
   first, as you may want to for a very large database.
+- Requests that reach the bot over HTTP/2 are missing from the traces and from
+  `http.server.request.duration`. If the bot serves HTTPS itself, or your proxy
+  speaks HTTP/2 to it, set `QUARKUS_HTTP_HTTP2=false` to have them recorded.
 - Dashboard users are signed out once and sign in again.
 - Reviews a restart interrupts are run again, once each: the 20 newest of the
   last 24 hours, and no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`
