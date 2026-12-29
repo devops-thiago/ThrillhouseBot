@@ -98,7 +98,7 @@ class CiStatusEvaluatorTest {
               List.of(
                   new GitHubTokenReads.CommitRun(
                       1L,
-                      "PULL_REQUEST",
+                      "pull_request",
                       2,
                       20L,
                       true,
@@ -109,7 +109,7 @@ class CiStatusEvaluatorTest {
                       STARTED + 19 * 60_000),
                   new GitHubTokenReads.CommitRun(
                       1L,
-                      "PULL_REQUEST",
+                      "pull_request",
                       1,
                       10L,
                       true,

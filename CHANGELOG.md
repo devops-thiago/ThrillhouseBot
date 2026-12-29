@@ -123,6 +123,14 @@ Check these before you upgrade an existing installation:
   nothing and made again, and the review failed when every attempt met one. The frame is now
   skipped and the answer arrives whole. A frame with broken JSON or an error object still fails the
   attempt.
+- **A check of a `pull_request_target` run that a newer run replaced no longer holds approval**
+  (#1766): the bot judges a cancelled or failed check by the newer run of the same workflow, event,
+  head repository and branch, but it read the event of a `pull_request_target` run as unknown, so
+  such a check always counted as reported. Each run listed that way also logged the warning
+  `Unknown value pull_request_target for enum class org.kohsuke.github.GHEvent`. The event is now
+  read by the name GitHub gives it, so these runs are judged like the others and nothing is logged.
+  The same goes for an event GitHub adds later. A run GitHub lists without an event is still judged
+  by no other run.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
@@ -284,7 +292,7 @@ Check these before you upgrade an existing installation:
   gone or the bot may not edit it), and the review of that round says the summary comment could
   not be updated for its head. Reads made while a webhook delivery is handled keep a single
   attempt.
-- **The delta comment counts and names the findings a round closed as justified** (#1410): a finding closed as justified left "Previous findings still open" with no line of its own, so the delta's counts stopped adding up to the findings carried in, on a large pull request by 7 in one round. The delta now has a "Previous findings justified" line with the count and the names, like resolved and superseded, and leaves it out when the round justified none. A round that only justified findings now posts the delta too, and a decline a maintainer made in an older round, which the approval backstop recomputes every round, is neither counted nor posted again. The other two parts of the issue, accepting a claimed maintainer decision only when a maintainer replied and labelling a model-only close, are not part of this change.
+- **The delta comment counts and names the findings a round closed as justified** (#1410): a finding closed as justified left "Previous findings still open" with no line of its own, so the delta's counts stopped adding up to the findings carried in, on a large pull request by 7 in one round. The delta now has a "Previous findings justified" line with the count and the names, like resolved and superseded, and leaves it out when the round justified none. A round that only justified findings now posts the delta too. A decline is counted and named in the review that records it, whichever earlier review raised the finding, and never again. The summary's "Previous Findings Status" table counts it the same way: it used to repeat every older decline in each review, beside resolved and superseded counts that cover one review only.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it

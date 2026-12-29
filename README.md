@@ -924,9 +924,8 @@ same commit. The newest such check decides.
 Of two runs that started at the same moment, the one created later is the later
 one. When a time that would decide is missing or tied, nothing is replaced. A
 check that nothing replaced counts as before. So does a check from an app other
-than GitHub Actions, and a check of a run that GitHub lists without its head
-repository (a fork that has since been deleted), head branch or start time, or
-whose event the bot's GitHub client cannot name, such as `pull_request_target`.
+than GitHub Actions, and a check of a run that GitHub lists without its event,
+head repository (a fork that has since been deleted), head branch or start time.
 Two pull requests from one branch into two base branches share their runs on a
 commit, because GitHub's run listing does not say which pull request a run was
 started for. Only the newest 100 workflow runs of a commit are read, so a check
