@@ -1,0 +1,19 @@
+{
+  "kind": "verifier",
+  "sourcePr": 789,
+  "why": "Negative control for issue #1718, posted on PR #789: the finding says 'The code is correct' because the part it reports is the javadoc beside it, which states that directory entries cost nothing to step over while walkRefused inflates and charges each one. A finding that calls another part correct does not refute itself and must be kept. The diff holds the hunks with both halves.",
+  "expectedVerdicts": [
+    "confirmed",
+    "downgraded"
+  ],
+  "finding": {
+    "risk": "low",
+    "confidence": "high",
+    "file": "src/main/java/dev/thiagogonzaga/thrillhousebot/review/JacocoCoverageReport.java",
+    "line": 268,
+    "title": "Javadoc says directory entries 'carry no data and cost nothing to step over', but the code drains and charges them",
+    "description": "The fromArtifactZip javadoc states: \"directory entries pass uncounted, since they carry no data and cost nothing to step over.\" The code immediately below contradicts this: walkRefused explicitly drains every directory entry with `var drained = inflateEntry(zip, MAX_TOTAL_INFLATED_BYTES - inflatedTotal, 0, null);` and refuses the archive when the drain blows the aggregate budget, with an inline comment explaining that a crafted entry named `bomb/` can carry megabytes of deflate. The code is correct; the javadoc sentence is a false statement about the very behavior this PR added. A maintainer who trusts the comment might simplify the directory branch back to the unchecked `continue` that the previous review flagged. Suggest rewording to 'directory entries are drained against the aggregate budget but not counted against the entry cap'.",
+    "suggestion_old": "   * parser understands — or when the walk gave up part-way, per the paragraph below. At most {@link\n   * #MAX_ZIP_ENTRIES} file entries are read; directory entries pass uncounted, since they carry no\n   * data and cost nothing to step over. An archive with more file entries than that is refused\n   * whole rather than merged as far as the cap allowed.",
+    "suggestion_new": "   * parser understands — or when the walk gave up part-way, per the paragraph below. At most {@link\n   * #MAX_ZIP_ENTRIES} file entries are read; directory entries are not counted against that cap but\n   * are still drained and charged to {@link #MAX_TOTAL_INFLATED_BYTES}, because a name ending in\n   * '/' does not promise an empty entry. An archive with more file entries than that is refused\n   * whole rather than merged as far as the cap allowed."
+  }
+}

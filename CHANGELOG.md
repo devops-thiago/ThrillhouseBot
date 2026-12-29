@@ -115,6 +115,11 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A finding that ends on "the code is actually correct" is rejected by the second pass** (#1718):
+  a finding could work its own case through, conclude that the code is correct and only wish for a
+  comment, and still open a thread the author had to answer. The second pass is now told to reject a
+  finding whose own text reaches that conclusion about the code it flags. One that calls another
+  part correct, or names the case that fails, is judged on the defect it names.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens

@@ -158,6 +158,16 @@ public final class FindingVerifierPrompts {
               return/continue/throw, or a guard on a value derived from the flagged one — makes
               that line unreachable for the input. Reject it; a runtime-crash claim the diff
               refutes is a rejection, not a downgrade.
+            - The finding's own text concludes that the code it flags is correct: it works the case
+              through and ends there, whatever its title claims. Worked example: a finding titled
+              "position() may underflow when start < dropped" traces that start is raised to
+              dropped first, so the position is 0, and ends with "The code is actually correct but
+              the logic is subtle and could benefit from a comment." That is a refutation, and the
+              wish for a comment is not a defect — reject it. Do NOT reject on this ground a
+              finding that calls ANOTHER part correct beside the one it flags ("the code is
+              correct; the javadoc sentence is false", "the fix is correct, but its test never
+              reaches it"), or one that limits the word and names the case that fails ("correct in
+              the common case, but an empty list throws"). Judge those on the defect they name.
             - The finding repeats a previous-round finding that a maintainer already answered
               (see the previous findings section when present) while the relevant lines are
               unchanged — at any severity; restating it with a higher severity is still a

@@ -39,6 +39,32 @@ class FindingVerifierPromptsContentTest {
   }
 
   @Test
+  void verifierRejectsAFindingWhoseOwnTextConcludesTheCodeIsCorrect() {
+    String sys = FindingVerifierPrompts.CORE_HEAD;
+    assertContains(
+        sys,
+        "The finding's own text concludes that the code it flags is correct",
+        "a finding that refutes itself is to be rejected (#1718)");
+    assertContains(
+        sys,
+        "The code is actually correct but",
+        "the ground must show the shape that was posted (#1718)");
+  }
+
+  @Test
+  void selfRefutingGroundKeepsAFindingThatCallsAnotherPartCorrect() {
+    String sys = FindingVerifierPrompts.CORE_HEAD;
+    assertContains(
+        sys,
+        "calls ANOTHER part correct",
+        "a finding on a wrong comment beside correct code must stay confirmable (#1718)");
+    assertContains(
+        sys,
+        "names the case that fails",
+        "a finding that names the case that fails must stay confirmable (#1718)");
+  }
+
+  @Test
   void verifierCarvesOutADemonstratedInjectionSink() {
     String sys = FindingVerifierPrompts.CORE_INJECTION_SINK;
     assertContains(

@@ -1,0 +1,19 @@
+{
+  "kind": "verifier",
+  "sourcePr": 1069,
+  "why": "Negative control for issue #1718, posted on omatheusmesmo/Qlawkus pull request 1069 and fixed by its author as suggested: the description calls two of the three branches correct and then names the case that is not (one subsystem in total reads 'All 1 subsystems are OK'). 'Correct in the common case, but ...' is not a finding that refutes itself and must be kept.",
+  "expectedVerdicts": [
+    "confirmed",
+    "downgraded"
+  ],
+  "finding": {
+    "risk": "low",
+    "confidence": "high",
+    "file": "console/runtime/src/main/resources/templates/console/diagnostics-table.html",
+    "line": 2,
+    "title": "Title logic uses plural 'subsystems' for count 1 in else-if branch",
+    "description": "Line 2: `{#if snapshot.degradedCount == 0}All {snapshot.totalCount} subsystems are OK{#else if snapshot.degradedCount == 1}1 subsystem needs attention ({snapshot.totalCount} checked){#else}{snapshot.degradedCount} subsystems need attention ({snapshot.totalCount} checked){/if}`. The else-if branch for count==1 correctly uses singular 'subsystem', but the final else branch uses plural 'subsystems' which is correct for >1. However, the first branch (count==0) uses plural 'subsystems' even when totalCount could be 1. If totalCount==1 and degradedCount==0, it reads 'All 1 subsystems are OK' which is grammatically incorrect. This is a minor UI defect.",
+    "suggestion_old": "    {#if snapshot.degradedCount == 0}All {snapshot.totalCount} subsystems are OK{#else if snapshot.degradedCount == 1}1 subsystem needs attention ({snapshot.totalCount} checked){#else}{snapshot.degradedCount} subsystems need attention ({snapshot.totalCount} checked){/if}",
+    "suggestion_new": "    {#if snapshot.degradedCount == 0}All {snapshot.totalCount} subsystem{#if snapshot.totalCount != 1}s{/if} are OK{#else if snapshot.degradedCount == 1}1 subsystem needs attention ({snapshot.totalCount} checked){#else}{snapshot.degradedCount} subsystems need attention ({snapshot.totalCount} checked){/if}"
+  }
+}

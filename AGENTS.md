@@ -248,6 +248,11 @@ same diff.
   candidates. `FindingVerificationService.markUnscreened` caps them at medium confidence and
   appends the unverified note (#885), and `VerificationCoverage` discloses the round's coverage. Do
   not make a verifier failure drop findings or block a review.
+- **A finding whose own text concludes that its code is correct is the verifier's to reject**
+  (#1718, a ground in `FindingVerifierPrompts` with live cases on both sides). Do not drop one by a
+  screen over its text: "the code is correct" also ends findings about a wrong comment, javadoc or
+  test, and every closed form tried for it could still take a real defect named in an earlier
+  sentence.
 - **Scanner matching is bounded by compatible identities** (#1031). Model duplicates read only
   detections in the same file's three-line window, or identifiers their text names at a distant use
   site, never every detection in the file. Environment-key aliases belong only to the simple

@@ -1,0 +1,41 @@
+### console/runtime/src/main/resources/templates/console/diagnostics-table.html (added, +37 -0)
+```diff
+@@ -0,0 +1,37 @@
++<h2 class="panel-title">
++    {#if snapshot.degradedCount == 0}All {snapshot.totalCount} subsystems are OK{#else if snapshot.degradedCount == 1}1 subsystem needs attention ({snapshot.totalCount} checked){#else}{snapshot.degradedCount} subsystems need attention ({snapshot.totalCount} checked){/if}
++</h2>
++<table class="tbl tbl-stack">
++    <thead>
++    <tr>
++        <th>Subsystem</th>
++        <th>State</th>
++        <th>Summary</th>
++        <th>Action</th>
++    </tr>
++    </thead>
++    <tbody>
++    {#for row in snapshot.rows}
++        <tr data-subsystem="{row.subsystem}" data-degraded="{row.degraded}">
++            <td class="mono nowrap" data-label="Subsystem">{row.subsystem}</td>
++            <td class="nowrap" data-label="State">
++                <span class="dot {#if row.degraded}dot-down{#else}dot-up{/if}" aria-hidden="true"></span>
++                <span class="pill {#if row.degraded}pill-err{#else}pill-ok{/if}">{row.state}</span>
++            </td>
++            <td class="mono diag-summary" data-label="Summary">{row.summary}</td>
++            <td class="diag-action" data-label="Action">
++                {#if row.action}
++                    <span>{row.action}</span>
++                    {#if row.actionHref}
++                        <div><a class="crew-link" href="{row.actionHref}">{row.actionLabel}</a></div>
++                    {/if}
++                {#else}
++                    <span class="muted">-</span>
++                {/if}
++            </td>
++        </tr>
++    {#else}
++        <tr><td colspan="4" class="muted">No diagnostic contributors reported.</td></tr>
++    {/for}
++    </tbody>
++</table>
+```

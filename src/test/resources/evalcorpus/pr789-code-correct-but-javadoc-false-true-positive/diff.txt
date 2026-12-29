@@ -1,0 +1,270 @@
+### src/main/java/dev/thiagogonzaga/thrillhousebot/review/JacocoCoverageReport.java (modified, +217 -20)
+```diff
+@@ -140,44 +251,177 @@ private static String fileName(String path) {
+   // ---------------------------------------------------------------- parsing
+ 
+   /**
+-   * The coverage in a downloaded artifact archive: the first {@code .xml} entry that parses as a
+-   * JaCoCo report with at least one source file wins. {@link #EMPTY} when the bytes are not a
+-   * readable zip, hold no such entry, or hold nothing this parser understands.
++   * The coverage in a downloaded artifact archive: <em>every</em> {@code .xml} entry that parses as
++   * a JaCoCo report is merged, so a multi-module artifact carrying one report per module
++   * contributes all of them rather than only the first. The merged size is bounded by {@link
++   * #MAX_SOURCE_FILES} (and each file by {@link #MAX_LINES_PER_FILE}); a path two reports both
++   * describe keeps only what they agree on, for the reasons on {@link #mergeInto}, and a path they
++   * agree on nothing about is dropped outright rather than reaching callers as a file with an empty
++   * line set.
++   *
++   * <p>{@link #EMPTY} when the bytes are not a readable zip, hold no such entry, hold nothing this
++   * parser understands — or when the walk gave up part-way, per the paragraph below. At most {@link
++   * #MAX_ZIP_ENTRIES} file entries are read; directory entries pass uncounted, since they carry no
++   * data and cost nothing to step over. An archive with more file entries than that is refused
++   * whole rather than merged as far as the cap allowed.
++   *
++   * <p>Every entry — not only the {@code .xml} we want — is inflated through a counting copy
++   * bounded by {@link #MAX_TOTAL_INFLATED_BYTES}. Reading only the entries we care about is not
++   * enough: the next {@link ZipInputStream#getNextEntry()} implicitly inflates the whole of an
++   * unread entry to reach the following header, which is exactly the path a maximally-compressed
++   * archive takes to gigabytes. The moment that aggregate budget is blown — or the stream breaks
++   * mid-walk — the archive is abandoned and <em>everything</em> already merged is discarded for
++   * {@link #EMPTY}: the surviving prefix is chosen by whoever built the archive rather than by the
++   * build, so returning it would report as uncovered whatever the unread remainder covers. No
++   * partial answer leaves this method; the abort itself carries the full reasoning.
+    */
+   static JacocoCoverageReport fromArtifactZip(byte[] zipBytes) {
+     if (zipBytes == null || zipBytes.length == 0) {
+       return EMPTY;
+     }
++    var merged = new HashMap<String, NavigableSet<Integer>>();
++    var aborted = false;
+     try (var zip = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+-      var seen = 0;
+-      for (var entry = zip.getNextEntry();
+-          entry != null && seen < MAX_ZIP_ENTRIES;
+-          entry = zip.getNextEntry(), seen++) {
+-        if (!entry.isDirectory() && entry.getName().toLowerCase(Locale.ROOT).endsWith(".xml")) {
+-          // readNBytes bounds the decompressed size regardless of what the entry's header claims,
+-          // which is the only number a zip bomb cannot lie its way past.
+-          var report = parse(new ByteArrayInputStream(zip.readNBytes(MAX_ENTRY_BYTES)));
+-          if (!report.isEmpty()) {
+-            Log.infof("Read patch coverage from artifact entry %s", entry.getName());
+-            return report;
+-          }
+-        }
+-      }
++      aborted = walkRefused(zip, merged);
+     } catch (IOException | RuntimeException e) {
+       Log.debugf(e, "Could not read the coverage artifact archive");
++      aborted = true;
+     }
+-    return EMPTY;
++    // A walk that gave up carries no partial answer out. Whatever merged before the abort is a
++    // prefix chosen by the archive, not by the build: an attacker who appends a bomb entry after a
++    // benign report would otherwise decide which reports the merge sees, and the truncated result
++    // reads as complete coverage — lines the rest of the artifact covers come back "uncovered".
++    // The same holds for an IOException mid-walk, where the prefix is chosen by where the stream
++    // broke. This is what the class javadoc means by every failure yielding EMPTY.
++    if (aborted) {
++      return EMPTY;
++    }
++    // An intersection that emptied out says every report disagreed about that file, which is not
++    // coverage data; the rest of the class may assume a present path has at least one line.
++    merged.values().removeIf(NavigableSet::isEmpty);
++    return merged.isEmpty() ? EMPTY : new JacocoCoverageReport(merged);
++  }
++
++  /**
++   * Inflates one archive entry within {@code budgetLeft} and merges it into {@code merged} when it
++   * turns out to be a JaCoCo report, answering how many bytes it cost — or {@code -1} when the
++   * aggregate budget is gone and the archive must be abandoned.
++   *
++   * <p>Every entry is drained through the counting copy, a report to collect and anything else to
++   * discard, because leaving an entry partly read hands the implicit inflation back to the next
++   * {@code getNextEntry()}. Only the aggregate budget stops the drain.
++   */
++  private static long readEntryInto(
++      ZipInputStream zip,
++      ZipEntry entry,
++      long budgetLeft,
++      Map<String, NavigableSet<Integer>> merged)
++      throws IOException {
++    // Directories never reach here: walkRefused steps over them before charging the cap, so the
++    // only question left is whether this file entry is a report.
++    var isReport = entry.getName().toLowerCase(Locale.ROOT).endsWith(".xml");
++    var sink = isReport ? new ByteArrayOutputStream() : null;
++    var read = inflateEntry(zip, budgetLeft, MAX_ENTRY_BYTES, sink);
++    if (read < 0 || sink == null || sink.size() == 0) {
++      return read;
++    }
++    var one = parseToMap(new ByteArrayInputStream(sink.toByteArray()));
++    if (!one.isEmpty()) {
++      Log.infof("Read patch coverage from artifact entry %s", entry.getName());
++      mergeInto(merged, one);
++    }
++    return read;
++  }
++
++  /**
++   * Adds one report's uncovered lines to the accumulator, bounded by {@link #MAX_SOURCE_FILES} so a
++   * pathological multi-module artifact cannot grow the merged map without limit — each file's line
++   * list is already capped at {@link #MAX_LINES_PER_FILE} by the parse that produced it.
++   *
++   * <p>A report path <em>two</em> reports both describe keeps only the lines every one of them
++   * recorded as missed, never their union. Two reports claim one path when a same-named class
++   * exists in two modules, and when one class is measured twice — a per-module report sitting next
++   * to an aggregate report of the same build, which the {@code **}{@code /jacoco.xml} upload this
++   * merge exists for collects together. Unioning is wrong for both: it charges one module's misses
++   * to the other module's file, and it reports a line as never executed that the aggregate run did
++   * execute. Neither is something {@link #uncoveredLinesByPath} can catch afterwards — it sees one
++   * merged entry with one repository file matching it — so the disagreement has to be resolved
++   * here, at the only point that still knows two reports claimed the same path. Intersecting is
++   * sound whichever file the entry later matches: a line every report recorded as missed is missed
++   * in that file's own report too.
++   */
++  private static void mergeInto(
++      Map<String, NavigableSet<Integer>> merged, Map<String, NavigableSet<Integer>> one) {
++    for (var entry : one.entrySet()) {
++      var already = merged.get(entry.getKey());
++      if (already != null) {
++        Log.debugf(
++            "Two coverage reports describe %s; keeping only what they agree on", entry.getKey());
++        already.retainAll(entry.getValue());
++      } else if (merged.size() < MAX_SOURCE_FILES) {
++        // The cap bounds only how many NEW paths the accumulator takes on; a path already in it is
++        // always intersected above, so reaching the cap can never turn a disagreement into a
++        // union.
++        merged.put(entry.getKey(), entry.getValue());
++      }
++    }
++  }
++
++  /**
++   * Fully inflates the current zip entry, charging its bytes against {@code budgetLeft}. Returns
++   * the number of bytes inflated, or {@code -1} the moment that running aggregate budget is
++   * exceeded — the archive is then a decompression bomb and the caller must abandon it. The whole
++   * entry is always consumed (short of an abort) so the next {@code getNextEntry()} never has to
++   * inflate a remainder. When {@code sink} is non-null, up to {@code collectLimit} bytes are
++   * captured into it for parsing; a report larger than that captures nothing — a truncated report
++   * is not one — but is still drained so the walk can safely reach the next entry.
++   *
++   * <p>Package-private so a test can drive the two bounds directly: reaching either through {@link
++   * #fromArtifactZip} alone would mean building a 64&nbsp;MB XML entry.
++   */
++  static long inflateEntry(
++      ZipInputStream zip, long budgetLeft, int collectLimit, ByteArrayOutputStream sink)
++      throws IOException {
++    var buffer = new byte[8192];
++    var read = 0L;
++    var collecting = sink != null;
++    int n;
++    while ((n = zip.read(buffer)) != -1) {
++      read += n;
++      if (read > budgetLeft) {
++        return -1;
++      }
++      if (collecting) {
++        if (read > collectLimit) {
++          collecting = false;
++          sink.reset();
++        } else {
++          sink.write(buffer, 0, n);
++        }
++      }
++    }
++    return read;
+   }
+ 
+   /** Parses one JaCoCo XML document, or {@link #EMPTY} when it is not one / cannot be read. */
+   static JacocoCoverageReport parse(InputStream xml) {
++    var map = parseToMap(xml);
++    return map.isEmpty() ? EMPTY : new JacocoCoverageReport(map);
++  }
++
++  /**
++   * The raw uncovered-lines-per-report-path map of one JaCoCo XML document, or an empty map when it
++   * is not one / cannot be read. The archive walk merges these across entries before building a
++   * single report; {@link #parse} wraps one directly.
++   */
++  static Map<String, NavigableSet<Integer>> parseToMap(InputStream xml) {
+     XMLStreamReader reader = null;
+     try {
+       reader = secureInputFactory().createXMLStreamReader(xml);
+-      return new JacocoCoverageReport(readSourceFiles(reader));
++      return readSourceFiles(reader);
+     } catch (XMLStreamException | RuntimeException e) {
+       Log.debugf(e, "Could not parse the coverage report as JaCoCo XML");
+-      return EMPTY;
++      return Map.of();
+     } finally {
+       closeQuietly(reader);
+     }
+@@ -282,4 +526,68 @@ static void closeQuietly(XMLStreamReader reader) {
+       Log.debug("Failed to close the coverage report reader", e);
+     }
+   }
++
++  /**
++   * Walks the archive's entries into {@code merged}, and reports whether it gave up.
++   *
++   * <p>Each refusal leaves by returning rather than by breaking, which keeps the two limits reading
++   * as the two answers they are. It also matters mechanically: a {@code continue} here would run
++   * the loop's update expression, and {@code getNextEntry} inflates the remainder of the entry it
++   * is leaving — so skipping past a bomb entry would pay exactly the cost the aggregate budget
++   * exists to refuse.
++   *
++   * <p>The cap counts entries that could carry a report. Directories are walked past without
++   * charge, so a tree-shaped artifact is judged by how much content it holds rather than by how
++   * deeply it is nested.
++   *
++   * @return {@code true} when a limit stopped the walk, so whatever merged is a prefix the archive
++   *     chose and no report may be built from it
++   */
++  private static boolean walkRefused(ZipInputStream zip, Map<String, NavigableSet<Integer>> merged)
++      throws IOException {
++    var seen = 0;
++    var inflatedTotal = 0L;
++    for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
++      if (entry.isDirectory()) {
++        // A name ending in '/' is not a promise of zero data: nothing in the local-header format
++        // stops a crafted entry called bomb/ carrying megabytes of deflate. Leaving it to the
++        // loop's
++        // getNextEntry() would inflate that payload uncharged, since the stream must dispose of the
++        // current entry before it can reach the next header. So the entry is drained here, against
++        // the same aggregate budget as everything else, and refused the same way when it blows it.
++        // A real directory costs one immediate EOF read. It is still not charged to the entry cap:
++        // a coverage artifact is usually a whole target/ tree, and its directories alone can push
++        // a handful of jacoco.xml files past a cap that bounds how much content is read.
++        var drained = inflateEntry(zip, MAX_TOTAL_INFLATED_BYTES - inflatedTotal, 0, null);
++        if (drained < 0) {
++          Log.debugf(
++              "Coverage artifact inflates past the %d-byte aggregate cap inside a directory entry;"
++                  + " refusing it as a zip bomb",
++              MAX_TOTAL_INFLATED_BYTES);
++          return true;
++        }
++        inflatedTotal += drained;
++        continue;
++      }
++      if (seen++ >= MAX_ZIP_ENTRIES) {
++        // Padding an archive past the cap would otherwise let whoever built it decide which reports
++        // the merge saw, while the result still reads as this build's coverage: lines the unread
++        // reports cover come back uncovered, against a diff the model is told to treat as fact.
++        Log.debugf(
++            "Coverage artifact carries more than %d entries; refusing it rather than merging the"
++                + " prefix that fit",
++            MAX_ZIP_ENTRIES);
++        return true;
++      }
++      var read = readEntryInto(zip, entry, MAX_TOTAL_INFLATED_BYTES - inflatedTotal, merged);
++      if (read < 0) {
++        Log.debugf(
++            "Coverage artifact inflates past the %d-byte aggregate cap; refusing it as a zip bomb",
++            MAX_TOTAL_INFLATED_BYTES);
++        return true;
++      }
++      inflatedTotal += read;
++    }
++    return false;
++  }
+ }
+```
