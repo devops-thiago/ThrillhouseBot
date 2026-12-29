@@ -2935,6 +2935,12 @@ of two instances exactly one inserts). An id another process claimed is not kept
 entry. Every database failure falls back to the memory verdict, and neither `isDuplicate` nor
 `forget` throws. `DeliveryPurge` deletes expired rows at startup and hourly, in bounded batches.
 
+The browser sends the dashboard session cookie to `/api` only (`AuthResource.PATH_SESSION`, #330), so
+an endpoint that reads it must be under that path
+(`everyEndpointThatReadsACookieIsUnderTheSessionCookiesPath`). A posted `/session/<public id>` link reads
+no login and redirects to `/api/dashboard/session-links/`. A login and a logout also clear the cookie
+at `/`, where earlier versions set it: a browser sends both under one name.
+
 The dashboard login tables (#23) are not scoped by installation either: a row is one login or one
 WebSocket ticket, not review data. `dashboard_session` is keyed by the SHA-256 of the opaque
 session id — the raw id is never stored in the clear — and holds the login's GitHub token AES-256-GCM encrypted

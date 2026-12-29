@@ -113,6 +113,11 @@ Check these before you upgrade an existing installation:
   changed by default: JSON is written with properties in declaration order and read as leniently
   as before, telemetry is still exported over OTLP gRPC, and every review still keeps its trace.
 
+- **The dashboard session cookie is sent to `/api` only** (#330): it had the path `/`, so the browser
+  also sent it with the static pages, the install page and the health and metrics endpoints, which
+  do not use it. The `/session/<id>` links the bot posts keep working. Nobody is signed out: a
+  cookie an earlier version set works until it expires, and the next login or logout clears it.
+
 ### Fixed
 
 - **A keep-alive frame from the model provider no longer fails the answer** (#1935): while a model

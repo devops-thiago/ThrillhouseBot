@@ -238,7 +238,11 @@ function privateKey() {
   return pem;
 }
 
-const cookieOf = (response, name) => response.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).find((cookie) => cookie.startsWith(`${name}=`));
+// A cookie set with Max-Age=0 is one the browser drops: a login also clears the session cookie an
+// earlier version left at another path, under the same name.
+const cookieOf = (response, name) => response.headers.getSetCookie()
+  .filter((cookie) => !/;\s*max-age=0\s*(?:;|$)/i.test(cookie))
+  .map((cookie) => cookie.split(';')[0]).find((cookie) => cookie.startsWith(`${name}=`));
 
 /** Signs in to the dashboard and returns a reader of its API. */
 async function signIn(address) {

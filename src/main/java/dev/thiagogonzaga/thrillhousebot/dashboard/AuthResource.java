@@ -53,6 +53,12 @@ public class AuthResource {
   private static final String COOKIE_SESSION = "thrillhouse_session";
   private static final String PATH_AUTH = "/api/auth";
 
+  /** Where the browser sends the session cookie: every endpoint that reads it is under it. */
+  static final String PATH_SESSION = "/api";
+
+  /** Where a login made before the cookie was scoped to {@link #PATH_SESSION} holds it (#330). */
+  private static final String PATH_SESSION_BEFORE = "/";
+
   // Header name constants
   private static final String HEADER_ACCEPT = "Accept";
   private static final String HEADER_AUTHORIZATION = "Authorization";
@@ -271,18 +277,10 @@ public class AuthResource {
       String displayName = nameValue instanceof String name && !name.isBlank() ? name : login;
       var sessionId = sessionStore.createSession(login, accessToken, avatarUrl, displayName);
 
-      var cookie =
-          new NewCookie.Builder(COOKIE_SESSION)
-              .value(sessionId)
-              .path("/")
-              .httpOnly(true)
-              .secure(true)
-              .sameSite(NewCookie.SameSite.LAX)
-              .maxAge(DashboardSessionStore.SESSION_MAX_AGE_SECONDS)
-              .build();
-
       return Response.seeOther(URI.create("/dashboard/overview/"))
-          .cookie(cookie)
+          .cookie(
+              clearedSessionCookie(PATH_SESSION_BEFORE),
+              sessionCookie(sessionId, PATH_SESSION, DashboardSessionStore.SESSION_MAX_AGE_SECONDS))
           .cookie(clearedStateCookie)
           .build();
     } catch (InterruptedException e) {
@@ -452,10 +450,10 @@ public class AuthResource {
       }
       log.debug("Logout could not reach the dashboard session store.", storeFailure);
       return DashboardSessionStoreExceptionMapper.serviceUnavailable()
-          .cookie(clearedSessionCookie())
+          .cookie(clearedSessionCookies())
           .build();
     }
-    return Response.noContent().cookie(clearedSessionCookie()).build();
+    return Response.noContent().cookie(clearedSessionCookies()).build();
   }
 
   /**
@@ -510,14 +508,28 @@ public class AuthResource {
     return urlEncode(name) + "=" + urlEncode(value);
   }
 
-  private NewCookie clearedSessionCookie() {
+  /**
+   * What makes the browser forget the session cookie. A browser keeps one cookie per path, and
+   * sends both when both match, so the one an earlier login holds is cleared with the current one.
+   */
+  private static NewCookie[] clearedSessionCookies() {
+    return new NewCookie[] {
+      clearedSessionCookie(PATH_SESSION_BEFORE), clearedSessionCookie(PATH_SESSION)
+    };
+  }
+
+  private static NewCookie clearedSessionCookie(String path) {
+    return sessionCookie("", path, 0);
+  }
+
+  private static NewCookie sessionCookie(String value, String path, int maxAge) {
     return new NewCookie.Builder(COOKIE_SESSION)
-        .value("")
-        .path("/")
+        .value(value)
+        .path(path)
         .httpOnly(true)
         .secure(true)
         .sameSite(NewCookie.SameSite.LAX)
-        .maxAge(0)
+        .maxAge(maxAge)
         .build();
   }
 

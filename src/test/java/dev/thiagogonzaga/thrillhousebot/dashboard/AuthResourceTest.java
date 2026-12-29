@@ -19,9 +19,12 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.junit.QuarkusTest;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -131,6 +134,30 @@ class AuthResourceTest {
         .then()
         .statusCode(204)
         .header("Set-Cookie", containsString("thrillhouse_session="));
+  }
+
+  /** A login made before the cookie was scoped holds it at the root (#330). */
+  @Test
+  void logoutShouldClearTheCookieAtItsPathAndAtTheRoot() {
+    var cookies =
+        given()
+            .cookie("thrillhouse_session", "valid-token")
+            .when()
+            .post("/logout")
+            .then()
+            .statusCode(204)
+            .extract()
+            .headers()
+            .getValues("Set-Cookie");
+
+    assertTrue(cookies.stream().allMatch(c -> c.contains("Max-Age=0")), cookies.toString());
+    var paths =
+        cookies.stream()
+            .flatMap(c -> Arrays.stream(c.split(";")))
+            .map(String::strip)
+            .filter(attribute -> attribute.startsWith("Path="))
+            .toList();
+    assertEquals(List.of("Path=/", "Path=/api"), paths, cookies.toString());
   }
 
   @Nested
