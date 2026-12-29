@@ -162,6 +162,11 @@ public class ReviewContextLoader {
    *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
    * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order;
    *     {@code null} when not known
+   * @param priorRoundEnds when each of {@code priorAiResponses} ended, in the same order: what the
+   *     bot posted between its start and then is that round's; {@code null} when not known
+   * @param firstClosedOn the head a finding was first closed on, by its key, where the round of
+   *     {@code priorAiResponses} that closed it only did so again ({@link
+   *     StoredRounds#firstClosedOn})
    * @param raisedHeads the head an open finding was last raised on, by its key, where its stored
    *     row may tell of a newer copy than {@code priorAiResponses} has ({@link
    *     StoredRounds#raisedHeads})
@@ -209,7 +214,9 @@ public class ReviewContextLoader {
       Map<String, Instant> raisedAgain,
       List<String> priorRoundHeads,
       Map<String, String> raisedHeads,
-      Map<String, Instant> raisedBefore) {
+      Map<String, Instant> raisedBefore,
+      List<Instant> priorRoundEnds,
+      Map<String, String> firstClosedOn) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -227,6 +234,8 @@ public class ReviewContextLoader {
       priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
       raisedHeads = Map.copyOf(raisedHeads);
       raisedBefore = Map.copyOf(raisedBefore);
+      priorRoundEnds = Collections.unmodifiableList(new ArrayList<>(priorRoundEnds));
+      firstClosedOn = Map.copyOf(firstClosedOn);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -306,7 +315,9 @@ public class ReviewContextLoader {
           .raisedAgain(raisedAgain)
           .priorRoundHeads(priorRoundHeads)
           .raisedHeads(raisedHeads)
-          .raisedBefore(raisedBefore);
+          .raisedBefore(raisedBefore)
+          .priorRoundEnds(priorRoundEnds)
+          .firstClosedOn(firstClosedOn);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -348,6 +359,8 @@ public class ReviewContextLoader {
       private List<String> priorRoundHeads = List.of();
       private Map<String, String> raisedHeads = Map.of();
       private Map<String, Instant> raisedBefore = Map.of();
+      private List<Instant> priorRoundEnds = List.of();
+      private Map<String, String> firstClosedOn = Map.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -584,6 +597,17 @@ public class ReviewContextLoader {
         return this;
       }
 
+      /** A round whose end is not known holds a null here. */
+      public Builder priorRoundEnds(List<Instant> priorRoundEnds) {
+        this.priorRoundEnds = Collections.unmodifiableList(new ArrayList<>(priorRoundEnds));
+        return this;
+      }
+
+      public Builder firstClosedOn(Map<String, String> firstClosedOn) {
+        this.firstClosedOn = Map.copyOf(firstClosedOn);
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -626,7 +650,9 @@ public class ReviewContextLoader {
             raisedAgain,
             priorRoundHeads,
             raisedHeads,
-            raisedBefore);
+            raisedBefore,
+            priorRoundEnds,
+            firstClosedOn);
       }
     }
 
@@ -940,6 +966,8 @@ public class ReviewContextLoader {
             .raisedAgain(earlier.raisedAgain())
             .raisedHeads(earlier.raisedHeads())
             .raisedBefore(earlier.raisedBefore())
+            .priorRoundEnds(earlier.rounds().ends())
+            .firstClosedOn(earlier.firstClosedOn())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)

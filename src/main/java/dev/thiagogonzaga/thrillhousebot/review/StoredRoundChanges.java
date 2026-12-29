@@ -74,12 +74,22 @@ final class StoredRoundChanges implements DiffLineResolver.RoundChanges {
   @Override
   public FileChange since(int round, String path) {
     var head = round >= 0 && round < roundHeads.size() ? roundHeads.get(round) : null;
+    return byBlob(head, path).orElseGet(() -> fallback.since(round, path));
+  }
+
+  @Override
+  public FileChange sinceHead(String head, String path) {
+    return byBlob(head, path).orElseGet(() -> fallback.sinceHead(head, path));
+  }
+
+  /** What the blobs say of {@code path} since {@code head}; empty when they do not know. */
+  private Optional<FileChange> byBlob(String head, String path) {
     var then = head == null || path == null ? null : blobsAtRaise.get(at(head, path));
     var now = path == null ? null : headBlobs.get(path);
     if (then == null || now == null) {
-      return fallback.since(round, path);
+      return Optional.empty();
     }
-    return then.equalsIgnoreCase(now) ? FileChange.UNCHANGED : FileChange.CHANGED;
+    return Optional.of(then.equalsIgnoreCase(now) ? FileChange.UNCHANGED : FileChange.CHANGED);
   }
 
   /**
