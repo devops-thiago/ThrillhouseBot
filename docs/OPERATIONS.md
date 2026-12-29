@@ -121,6 +121,7 @@ instead of holding a review.
 | A coverage artifact or job log download | 30 seconds to the response headers, then two minutes for the body |
 | A notification to your webhook receiver | `NOTIFICATIONS_WEBHOOK_TIMEOUT` for each attempt, from sending it to the last byte of the answer |
 | A model call | `AI_TIMEOUT` |
+| A PostgreSQL statement or commit | `DATABASE_SOCKET_TIMEOUT` (default `300` seconds) without a byte from the server |
 
 `quarkus.rest-client.read-timeout` is a Quarkus setting, in milliseconds, with a
 default of `30000`; set it as the environment variable
@@ -132,6 +133,21 @@ per-client value longer than the global one is cut at the global one.
 `HTTP_CONNECT_TIMEOUT` and `HTTP_REQUEST_TIMEOUT` must be above zero, and
 `quarkus.rest-client.read-timeout` a whole number of milliseconds from 1 to
 2147483647. The bot does not start otherwise, and its log names the setting.
+
+`DATABASE_SOCKET_TIMEOUT` ends the wait on a database connection the network
+dropped, which would otherwise hold a worker thread and a pool connection until
+the bot restarts. It is a whole number of seconds, and `0` waits forever. Unlike
+`AI_TIMEOUT` it takes no unit: with `30s`, or with an empty value, the bot does
+not start, and the log says `socketTimeout parameter value must be an integer` or
+names `quarkus.datasource.jdbc.additional-jdbc-properties.socketTimeout`, not the
+variable. Leave the variable out for the default. A `socketTimeout` in
+`DATABASE_URL` wins over it.
+
+The limit applies to the migrations that run at start too: one statement that
+waits longer for PostgreSQL fails the start. That is more likely while a running
+`pg_dump` or a long transaction holds a lock the migration needs than because the
+database is large, so let those finish first, or raise the limit for that start.
+PostgreSQL may still have applied a commit whose answer never arrived.
 
 A notification receiver that answers with a 2xx status and then never finishes
 the response counts as a timeout. It is sent again, up to

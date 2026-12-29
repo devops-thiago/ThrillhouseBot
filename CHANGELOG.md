@@ -115,6 +115,11 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A database connection the network dropped no longer holds a worker thread forever** (#1794): the
+  PostgreSQL driver waited for an answer without a limit, and a query timeout covers neither a
+  half-open connection nor a commit. The bot now closes the connection and fails the statement after
+  300 seconds without an answer. `DATABASE_SOCKET_TIMEOUT` changes the limit, and `0` removes it. It
+  covers the migrations that run at start too; see `docs/UPGRADING.md` for one that waits for a lock.
 - **A check of a `pull_request_target` run that a newer run replaced no longer holds approval**
   (#1766): the bot judges a cancelled or failed check by the newer run of the same workflow, event,
   head repository and branch, but it read the event of a `pull_request_target` run as unknown, so
