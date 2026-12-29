@@ -115,6 +115,14 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A keep-alive frame from the model provider no longer fails the answer** (#1935): while a model
+  reasons, some providers hold the stream open with frames that carry nothing: a comment
+  (`: ping`, `: OPENROUTER PROCESSING`), a bare `data:` or a stray blank line. Since v0.7.1 the
+  first such frame ended the stream of a review or summary call, so the log showed `AI review
+  attempt 1/3 failed` with `No content to map due to end-of-input`, the attempt was billed for
+  nothing and made again, and the review failed when every attempt met one. The frame is now
+  skipped and the answer arrives whole. A frame with broken JSON or an error object still fails the
+  attempt.
 - **A database connection the network dropped no longer holds a worker thread forever** (#1794): the
   PostgreSQL driver waited for an answer without a limit, and a query timeout covers neither a
   half-open connection nor a commit. The bot now closes the connection and fails the statement after
