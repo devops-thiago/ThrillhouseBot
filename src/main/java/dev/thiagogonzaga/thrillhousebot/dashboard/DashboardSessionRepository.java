@@ -35,8 +35,8 @@ import org.hibernate.jpa.SpecHints;
  *
  * <p>Every read, delete and insert is built with the {@link #QUERY_TIMEOUT_MS} timeout. The timeout
  * is a client-side timer that cancels the statement: it bounds a slow or locked database, not a
- * dropped network connection, which only a JDBC socket timeout bounds and which is not set here —
- * the commit itself is not bounded by it either.
+ * dropped network connection or the commit itself, which only the datasource's much longer JDBC
+ * socket timeout ends ({@code DATABASE_SOCKET_TIMEOUT}, #1794).
  */
 @ApplicationScoped
 public class DashboardSessionRepository
