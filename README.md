@@ -930,7 +930,9 @@ head repository (a fork that has since been deleted), head branch or start time.
 Two pull requests from one branch into two base branches share their runs on a
 commit, because GitHub's run listing does not say which pull request a run was
 started for. Only the newest 100 workflow runs of a commit are read, so a check
-replaced further back than that counts as before too.
+replaced further back than that counts as before too. The same goes for a check
+of a run that GitHub starts itself, such as CodeQL default setup or a Dependabot
+update: its event is always `dynamic`, which hides what really started it.
 
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.

@@ -30,7 +30,8 @@ public final class TestMappers {
    * mapper also finds a field its fixture misspells.
    */
   public static JsonMapper strict() {
-    return JsonMappers.configure(JsonMapper.builder())
+    return JsonMappers.create()
+        .rebuild()
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
         .build();
   }
