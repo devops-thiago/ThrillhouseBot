@@ -565,6 +565,9 @@ public class VerdictBuilder {
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());
+    // #1410: the model may report a finding an earlier round recorded declined, and the directive
+    // that declined it then answers again. That is the decline already counted, not a new one.
+    effectiveStatuses = withoutRepeatedDeclines(ctx, effectiveStatuses);
     // "Still present" counts these statuses and the summary lists one finding per id, so an id
     // reported unresolved twice, or one naming no finding, must not be counted either (#934).
     effectiveStatuses =
@@ -626,7 +629,8 @@ public class VerdictBuilder {
                 .filter(Objects::nonNull)
                 .toList()
             : List.<FollowUpAnalyzer.HeldPrevious>of();
-    var backstopStatuses = held.stream().map(FollowUpAnalyzer.HeldPrevious::status).toList();
+    var backstopStatuses =
+        held.stream().map(hold -> hold.status().declinedSince(ctx.openBefore())).toList();
     // The summary is edited in place every round (#868), so it must describe the pull request as
     // it stands, not only this round: every earlier finding still open, beside the new ones (#917).
     // Taken from the same statuses and holds the gate and the "Still present" count use, one entry
@@ -703,6 +707,30 @@ public class VerdictBuilder {
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
+  }
+
+  /**
+   * {@code statuses} without a {@code justified} on a finding of the effective previous round whose
+   * row said a maintainer declined it before this round started (#1410): what the round has when
+   * the model says nothing of a settled finding. One reopened since is open in its row and keeps
+   * its status, and so does every one when the rows could not be read.
+   */
+  private static List<ReviewResponse.PreviousFindingStatus> withoutRepeatedDeclines(
+      ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.PreviousFindingStatus> statuses) {
+    var previous = ctx.previousFindingsList();
+    var declinedBefore = new HashSet<Integer>();
+    for (var i = 0; i < previous.size(); i++) {
+      var key = FindingLedger.Subject.of(previous.get(i)).key();
+      if (ctx.declinedBefore().contains(key) && !ctx.openBefore().contains(key)) {
+        declinedBefore.add(i + 1);
+      }
+    }
+    return statuses.stream()
+        .filter(
+            status ->
+                !ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(status.status())
+                    || !declinedBefore.contains(status.id()))
+        .toList();
   }
 
   private PrSummaryGenerator.CheckedScope checkedScope(

@@ -44,6 +44,7 @@ import dev.thiagogonzaga.thrillhousebot.webhook.ManualReviewAuthorizer;
 import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -171,8 +172,8 @@ class ThreadDeclineAcrossRoundsTest {
   }
 
   /**
-   * A decline that stands takes the finding off the list. On an older round's finding the review
-   * neither counts nor names it, so the answer promises no word of it.
+   * A decline that stands takes the finding off the list, and the review that records it counts it
+   * once, on an older round's finding too (#1410). The answer promises no word of it.
    */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -189,7 +190,17 @@ class ThreadDeclineAcrossRoundsTest {
     var next = pr.round(List.of());
     assertFalse(openTitles().contains(FINDING.title()), next.previousStatuses().toString());
     assertEquals(1, next.previousCount("justified"), next.previousStatuses().toString());
-    assertEquals(older ? 0 : 1, next.justifiedPreviousCount());
+    assertEquals(1, next.justifiedPreviousCount());
+    var delta =
+        FollowUpDeltaSummary.render(next, pr.lastPrevious, Finding::postsInline).orElseThrow();
+    assertTrue(
+        delta.contains(
+            """
+            - **Previous findings justified:** 1
+              - `src/Sync.java:10` — Race condition on the cache
+            """),
+        delta);
+    assertEquals(0, pr.round(List.of()).justifiedPreviousCount());
   }
 
   /** The conversation form the answer shows is applied to the finding's status. */
@@ -213,6 +224,53 @@ class ThreadDeclineAcrossRoundsTest {
         FollowUpAnalyzer.conversationDeclinedNote(FollowUpRounds.BOT),
         next.previousStatuses().get(0).note());
     assertTrue(openTitles().isEmpty());
+  }
+
+  /**
+   * A decline recorded while the model said nothing of the finding is in its row alone, so the next
+   * round lists the finding to the model again: no new decline to count (#1410).
+   */
+  @Test
+  void aDeclineAlreadyRecordedIsNotCountedAgainWhenTheModelReportsItsFinding() {
+    raised(false);
+    pr.say(
+        "@thrillhousebot declined src/Sync.java:10 — "
+            + FINDING.title()
+            + "\nAccepted for this release.");
+    pr.modelReports = false;
+    assertEquals(1, pr.round(List.of()).justifiedPreviousCount());
+
+    pr.modelReports = true;
+    var next = pr.round(List.of());
+
+    assertEquals(0, next.justifiedPreviousCount(), next.previousStatuses().toString());
+    assertEquals(0, next.unresolvedPreviousCount(), next.previousStatuses().toString());
+    assertTrue(openTitles().isEmpty());
+  }
+
+  /**
+   * Two rows can answer to one finding's key, once a title is cut to its column. While one of them
+   * is open, the decline of that finding is still to be counted (#1410).
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDeclineIsCountedWhileARowOfItsFindingIsOpen(boolean open) {
+    raised(false);
+    pr.say(
+        "@thrillhousebot declined src/Sync.java:10 — "
+            + FINDING.title()
+            + "\nAccepted for this release.");
+    var key = Set.of(FollowUpRounds.key(FINDING));
+    var ctx =
+        pr.context(List.of()).toBuilder()
+            .openBefore(open ? key : Set.of())
+            .declinedBefore(key)
+            .build();
+
+    var result = pr.build(ctx, pr.guarded(ctx, List.of()));
+
+    assertEquals(open ? 1 : 0, result.justifiedPreviousCount(), result.toString());
+    assertEquals(0, result.unresolvedPreviousCount(), result.toString());
   }
 
   /** "Unless the reviewed code contradicts that reason": the diff has the concurrent call. */
