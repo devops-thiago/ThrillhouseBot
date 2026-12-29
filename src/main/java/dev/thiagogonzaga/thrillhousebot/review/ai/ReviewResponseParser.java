@@ -1406,11 +1406,19 @@ public class ReviewResponseParser {
 
   /**
    * Where a failed parse that began at {@code start} stopped, as an index into the body; {@code
-   * start} itself when the failure carries no location, which only a non-parse failure lacks.
+   * start} itself when the failure names no place.
    */
   static int failureOffset(JacksonException failure, int start) {
-    var offset = failure.getLocation().getCharOffset();
-    return offset < 0 ? start : start + (int) offset;
+    return start + (int) Math.max(0, charOffset(failure));
+  }
+
+  /**
+   * The character a parse failed at, or -1 when the failure names no place: one that is no parse
+   * failure, and one of text past a limit of the reader (a name, a number or a nesting too long),
+   * which has no location at all.
+   */
+  private static long charOffset(JacksonException failure) {
+    return failure.getLocation() == null ? -1 : failure.getLocation().getCharOffset();
   }
 
   /**
@@ -1423,7 +1431,7 @@ public class ReviewResponseParser {
    * a cut; the probe's input is an in-memory array, so no other failure is expected.
    */
   static boolean endsAtTheCut(JacksonException failure, char[] chars, int start) {
-    if (failure.getLocation().getCharOffset() < 0) {
+    if (charOffset(failure) < 0) {
       return false;
     }
     var at = failureOffset(failure, start);
