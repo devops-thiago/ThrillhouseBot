@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -2861,6 +2863,49 @@ class PrSummaryGeneratorTest {
         countOccurrences(doubleCheck, "<details>"),
         countOccurrences(doubleCheck, "</details>"),
         doubleCheck);
+  }
+
+  /** The list's room is what the summary assembled before it leaves, not a whole comment. */
+  @Test
+  void theNestedDoubleCheckListIsSizedAgainstTheSummaryAboveIt() {
+    var files =
+        IntStream.range(0, 400)
+            .mapToObj(i -> new PrSummaryGenerator.ChangedFile("src/File" + i + ".java", "modified"))
+            .toList();
+    var findings =
+        IntStream.range(0, 60)
+            .mapToObj(
+                i ->
+                    new Finding(
+                        RiskLevel.MEDIUM,
+                        Confidence.LOW,
+                        "src/B.java",
+                        i + 1,
+                        "Possible NPE " + i,
+                        "why ".repeat(300),
+                        null,
+                        null))
+            .toList();
+    var result =
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(60)
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
+    var nested =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 0, true));
+
+    var summary = nested.generate(400, 10, 2, files, null, result);
+
+    var note = " (omitted to fit GitHub's comment size limit)._\n";
+    var end = summary.indexOf(note) + note.length();
+    var limit = CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE;
+    assertTrue(summary.indexOf("### Things to double-check") > 1_500, summary);
+    assertTrue(end > note.length() && end <= limit, "the list ends at " + end + " of " + limit);
+    assertTrue(end > limit - 1_500, "the list uses the room it has, up to " + end);
+    assertTrue(summary.length() <= CommentBodyLimit.MAX_LENGTH, "length: " + summary.length());
+    assertEquals(
+        countOccurrences(summary, "<details>"), countOccurrences(summary, "</details>"), summary);
   }
 
   @Test
