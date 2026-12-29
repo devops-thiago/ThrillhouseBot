@@ -17,10 +17,13 @@ package dev.thiagogonzaga.thrillhousebot.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,5 +63,20 @@ class JsonMappersCustomizerTest {
   @Test
   void theInjectedMapperReadsANullPrimitiveAndIgnoresTrailingText() {
     assertEquals(new Count(0), mapper.readValue("{\"value\":null} trailing", Count.class));
+  }
+
+  @Test
+  void everyMapperReadsAndWritesAThousandLevelsOfNestingAndReadsNoMore() {
+    for (var reader : List.of(mapper, JsonMappers.create())) {
+      var deepest = nested(1_000);
+      assertEquals(deepest, reader.writeValueAsString(reader.readTree(deepest)));
+
+      var tooDeep = nested(1_001);
+      assertThrows(StreamConstraintsException.class, () -> reader.readTree(tooDeep));
+    }
+  }
+
+  private static String nested(int levels) {
+    return "[".repeat(levels) + "]".repeat(levels);
   }
 }

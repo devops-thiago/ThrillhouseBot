@@ -537,6 +537,52 @@ class ReviewResponseParserTest {
   }
 
   @Test
+  void shouldNameTheFieldWhoseNumberIsOutOfRange() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                parser.parse(
+                    """
+                    {"findings": [{"risk": "low", "file": "f", "line": 99999999999,
+                      "title": "t", "description": "d"}]}
+                    """));
+
+    assertEquals(
+        "Model response was valid JSON but did not match the review schema at "
+            + ReviewResponse.class.getName()
+            + "[\"findings\"]->java.util.ArrayList[0]->"
+            + ReviewResponse.Finding.class.getName()
+            + "[\"line\"]",
+        ex.getMessage());
+  }
+
+  @Test
+  void shouldReadAnAnswerNestedAThousandLevelsDeep() {
+    // The root object is the first level. Prose ahead of the answer sends it through the probe.
+    var deep = "[".repeat(999) + "]".repeat(999);
+
+    var parsed =
+        parser.parse(
+            "The review:\n{\"findings\": [], \"linked_issue_criteria\": "
+                + deep
+                + ", \"summary\": null}\nDone.");
+
+    assertEquals(List.of(), parsed.findings());
+  }
+
+  @Test
+  void shouldWriteADeeplyNestedGapBackAsItsJsonText() {
+    // The root, the summary and the gap list are the first three levels.
+    var gap = "[".repeat(997) + "]".repeat(997);
+
+    var parsed =
+        parser.parse("{\"findings\": [], \"summary\": {\"description_gaps\": [" + gap + "]}}");
+
+    assertEquals(List.of(gap), parsed.summary().descriptionGaps());
+  }
+
+  @Test
   void shouldNotSalvageWhenFailureIsOutsideSummaryEvenIfSummaryPresent() {
     // Findings themselves are broken: dropping the summary cannot save the mapping, so the
     // original schema-mismatch error must surface instead of a silently degraded response.

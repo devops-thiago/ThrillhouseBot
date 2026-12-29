@@ -42,7 +42,9 @@ import java.util.stream.Stream;
  *   <li><b>The group.</b> Runs of the same workflow, event, head repository and head branch. A run
  *       the listing gave no event name, head repository, head branch or start time for belongs to
  *       no group; a run from a fork that has since been deleted is one, since GitHub then gives no
- *       head repository. A check is never judged by another check of its own run.
+ *       head repository. A run GitHub starts itself (CodeQL default setup, Dependabot updates)
+ *       belongs to none either: its event is always {@code dynamic}, which hides whether a push or
+ *       a schedule was behind it. A check is never judged by another check of its own run.
  *   <li><b>Which run is later.</b> The one that last started later; of two that started at the same
  *       moment, the one created later; with that missing or tied too, neither.
  *   <li><b>A check that failed</b> has its real start time, and only a check of its name that
@@ -90,16 +92,21 @@ final class SupersededCheckRuns {
    * pull request on the same commit apart, as far as the listing tells ({@link CommitRun}).
    */
   private record Trigger(long workflowId, String event, String headRepository, String headBranch) {
+    /** GitHub's event for a run it starts itself; hub4j's name for it is in upper case. */
+    private static final String DYNAMIC_EVENT = "dynamic";
+
     static Trigger of(CommitRun run) {
       return new Trigger(run.workflowId(), run.event(), run.headRepository(), run.headBranch());
     }
 
     /**
      * Whether the listing told enough of {@code run} to place it: its event, its head repository
-     * and branch, and when it started. A run it left any of these out for belongs to no group.
+     * and branch, and when it started. A run it left any of these out for belongs to no group, and
+     * neither does one whose event hides what started it.
      */
     static boolean known(CommitRun run) {
       return !CommitRun.UNKNOWN_EVENT.equals(run.event())
+          && !DYNAMIC_EVENT.equalsIgnoreCase(run.event())
           && !run.headRepository().isBlank()
           && !run.headBranch().isBlank()
           && run.startedAt() > 0;
