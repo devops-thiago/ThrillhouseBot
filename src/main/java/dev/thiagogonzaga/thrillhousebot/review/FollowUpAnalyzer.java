@@ -1145,7 +1145,8 @@ public class FollowUpAnalyzer {
                               namedByClearDirective(
                                   prior, conversation.all(), botIdentity, writers))
                       .filter(prior -> unchangedSinceFirstClose(prior, conversation, lineResolver)))
-              // The file comparisons come last: they are the checks that can call GitHub.
+              // The file comparisons come last, like the one that ends the closed findings above:
+              // they are the checks that can call GitHub.
               .filter(prior -> unchangedSince(position, prior, lineResolver))
               .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
               .findFirst();
