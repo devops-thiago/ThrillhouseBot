@@ -80,7 +80,6 @@ class DatabaseSocketTimeoutTest {
   @ParameterizedTest
   @ValueSource(strings = {"dev", "test"})
   void h2ProfilesGetNoDriverProperty(String profile) throws Exception {
-    // H2 refuses a connection property it does not know, so the variable must not reach it.
     assertTrue(driverProperties(profile, Map.of(VARIABLE, "45")).isEmpty());
   }
 
@@ -127,14 +126,11 @@ class DatabaseSocketTimeoutTest {
     try {
       return assertTimeoutPreemptively(
           NEVER_GAVE_UP,
-          () ->
-              assertThrows(
-                  SQLException.class,
-                  () -> {
-                    try (var statement = connection.createStatement()) {
-                      statement.execute("SELECT 1");
-                    }
-                  }),
+          () -> {
+            try (var statement = connection.createStatement()) {
+              return assertThrows(SQLException.class, () -> statement.execute("SELECT 1"));
+            }
+          },
           "the read waited on a silent server with no limit");
     } catch (AssertionError stillWaiting) {
       // Ends the abandoned read, which holds the connection's lock and would block its close.
@@ -257,8 +253,8 @@ class DatabaseSocketTimeoutTest {
         out.write(SERVER_VERSION);
         out.write(READY);
         out.flush();
-        while (true) {
-          int type = in.readUnsignedByte();
+        int type;
+        while ((type = in.read()) != -1) {
           String text = new String(in.readNBytes(in.readInt() - 4), US_ASCII).trim();
           if (type == QUERY && (text.isEmpty() || text.startsWith("SET "))) {
             out.write(text.isEmpty() ? EMPTY_QUERY : SET_DONE);

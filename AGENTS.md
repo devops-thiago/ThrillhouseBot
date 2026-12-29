@@ -2873,8 +2873,8 @@ without, also goes into the next release's part of `docs/UPGRADING.md`; such a s
 stored row at start-up on purpose, `CHANGES` in `scripts/upgrade/upgrade.mjs` says so.
 
 Every read from PostgreSQL is bounded by the driver's `socketTimeout`
-(`DATABASE_SOCKET_TIMEOUT_SECONDS`, default 300 seconds, `%prod` only: H2 refuses a connection
-property it does not know). Flyway migrates over the same pool, so one migration statement that
+(`DATABASE_SOCKET_TIMEOUT_SECONDS`, default 300 seconds, `%prod` only: the property is the
+PostgreSQL driver's, and dev and test run on H2). Flyway migrates over the same pool, so one migration statement that
 sends nothing for longer than that is cut off and the bot does not start: keep each statement of a
 migration far below it, and do not add a statement that waits on purpose (a blocking advisory
 lock, a `pg_sleep`, a lock wait with no `lock_timeout`). The timed-out connection leaves the pool

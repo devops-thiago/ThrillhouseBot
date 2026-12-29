@@ -141,17 +141,18 @@ then fails the call after that time with `An I/O error occurred while sending to
 the backend` instead of holding a thread and a connection of the pool for good.
 The pool discards the connection and opens a new one for the next caller.
 
-- It is a whole number of seconds, at most 2147483. `0` waits with no limit, as
-  releases up to v0.10.0 did. A value that is not a whole number, `30s` for
+- It is a whole number of seconds from `0` to `2147483`. `0` waits with no limit,
+  as releases up to v0.10.0 did. A value that is not a whole number, `30s` for
   example, stops the start, and the log says `socketTimeout parameter value must
-  be an integer`.
+  be an integer`. An empty value stops it too: leave the line out for the default.
 - It limits one wait, not a whole statement, but a statement that sends nothing
   until it is done, such as an index build, a wait for a lock or a `COMMIT`, is
   one wait. The default is far above what the bot's own statements and
   migrations take: building an index over two million rows took under a second
   in a test.
 - The statement is not stopped on the server. PostgreSQL finishes it, finds the
-  connection gone and rolls the transaction back.
+  connection gone and rolls the transaction back. A `COMMIT` that timed out may
+  still have been carried out: the bot cannot tell.
 - A `socketTimeout` in `DATABASE_URL` (`...?socketTimeout=60`) takes precedence
   over the variable.
 
