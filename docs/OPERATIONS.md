@@ -121,6 +121,7 @@ instead of holding a review.
 | A coverage artifact or job log download | 30 seconds to the response headers, then two minutes for the body |
 | A notification to your webhook receiver | `NOTIFICATIONS_WEBHOOK_TIMEOUT` for each attempt, from sending it to the last byte of the answer |
 | A model call | `AI_TIMEOUT` |
+| A read from PostgreSQL | `DATABASE_SOCKET_TIMEOUT_SECONDS` (default `300`) for each wait on the server's answer |
 
 `quarkus.rest-client.read-timeout` is a Quarkus setting, in milliseconds, with a
 default of `30000`; set it as the environment variable
@@ -132,6 +133,27 @@ per-client value longer than the global one is cut at the global one.
 `HTTP_CONNECT_TIMEOUT` and `HTTP_REQUEST_TIMEOUT` must be above zero, and
 `quarkus.rest-client.read-timeout` a whole number of milliseconds from 1 to
 2147483647. The bot does not start otherwise, and its log names the setting.
+
+`DATABASE_SOCKET_TIMEOUT_SECONDS` is the PostgreSQL driver's `socketTimeout`: the
+longest the bot waits for the server to answer one read, a `COMMIT` included. A
+connection that was dropped without notice, or a server that stopped answering,
+then fails the call after that time with `An I/O error occurred while sending to
+the backend` instead of holding a thread and a connection of the pool for good.
+The pool discards the connection and opens a new one for the next caller.
+
+- It is a whole number of seconds, at most 2147483. `0` waits with no limit, as
+  releases up to v0.10.0 did. A value that is not a whole number, `30s` for
+  example, stops the start, and the log says `socketTimeout parameter value must
+  be an integer`.
+- It limits one wait, not a whole statement, but a statement that sends nothing
+  until it is done, such as an index build, a wait for a lock or a `COMMIT`, is
+  one wait. The default is far above what the bot's own statements and
+  migrations take: building an index over two million rows took under a second
+  in a test.
+- The statement is not stopped on the server. PostgreSQL finishes it, finds the
+  connection gone and rolls the transaction back.
+- A `socketTimeout` in `DATABASE_URL` (`...?socketTimeout=60`) takes precedence
+  over the variable.
 
 A notification receiver that answers with a 2xx status and then never finishes
 the response counts as a timeout. It is sent again, up to
@@ -405,6 +427,15 @@ the schema matches what the release expects, and the start fails with a
 start refused over a missing setting may already have migrated the database.
 [Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md)
 lists the settings, App permissions and migrations of each version.
+
+Flyway uses the bot's database connections, so `DATABASE_SOCKET_TIMEOUT_SECONDS`
+(default `300`) also limits each migration statement. One cut off by it fails
+the start with `Failed to execute script` and SQL state `08006`; the migration
+is rolled back, and the next start fails the same way. Before a start whose
+migration can take longer than that (a very large table, or a change that has
+to wait for a lock a backup or a long transaction holds), set
+`DATABASE_SOCKET_TIMEOUT_SECONDS=0` or a value long enough, start the bot, and
+set it back once the migration is recorded in `flyway_schema_history`.
 
 A database created before v0.9.0 has the tables but no history table. On its
 first start Flyway records it as version 1, the v0.8.0 schema

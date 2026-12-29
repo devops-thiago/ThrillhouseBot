@@ -2872,6 +2872,16 @@ without, also goes into the next release's part of `docs/UPGRADING.md`; such a s
 `adds` in `scripts/upgrade/baselines.mjs` too, or the upgrade test fails. When the bot changes a
 stored row at start-up on purpose, `CHANGES` in `scripts/upgrade/upgrade.mjs` says so.
 
+Every read from PostgreSQL is bounded by the driver's `socketTimeout`
+(`DATABASE_SOCKET_TIMEOUT_SECONDS`, default 300 seconds, `%prod` only: H2 refuses a connection
+property it does not know). Flyway migrates over the same pool, so one migration statement that
+sends nothing for longer than that is cut off and the bot does not start: keep each statement of a
+migration far below it, and do not add a statement that waits on purpose (a blocking advisory
+lock, a `pg_sleep`, a lock wait with no `lock_timeout`). The timed-out connection leaves the pool
+because Quarkus gives the PostgreSQL pool an exception sorter for SQL state class `08`; that needs
+no validation setting. `DatabaseSocketTimeoutTest` covers the setting, the driver and the pool
+against a socket that stops answering; the suite has no PostgreSQL server.
+
 `webhook_delivery` and the dashboard login tables (below) are the tables not
 scoped by installation and repository; every other stored row is scoped by
 installation id and numeric repository id (`github/RepoScope`,

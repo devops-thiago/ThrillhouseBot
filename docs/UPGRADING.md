@@ -69,6 +69,11 @@ notes in the changelog say what else changed.
   sets `stop_grace_period: 45s`, enough for the default
   `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` of 30 seconds.
 - Dashboard users are signed out once and sign in again.
+- A read from PostgreSQL now fails after 300 seconds without an answer
+  (`DATABASE_SOCKET_TIMEOUT_SECONDS`); it waited with no limit before. This
+  covers the migrations at start too. Nothing the bot runs comes near it, but if
+  your database can make one statement wait longer, raise it or set `0` for that
+  start. A `socketTimeout` already in `DATABASE_URL` still applies.
 - Reviews a restart interrupts are run again, once each: the 20 newest of the
   last 24 hours, and no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`
   before you upgrade if you do not want that. Of the reviews this upgrade itself

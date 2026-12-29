@@ -115,6 +115,12 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A read from PostgreSQL that is never answered fails after five minutes** (#1794): the driver
+  waited with no limit, so a connection dropped without notice, or a `COMMIT` the server never
+  answered, held a thread and a connection of the pool until the bot was restarted. A read now
+  fails after `DATABASE_SOCKET_TIMEOUT_SECONDS` (default `300`, `0` for no limit) and the pool
+  replaces the connection. The limit covers the migrations at start as well; see "Upgrades and
+  database changes" in `docs/OPERATIONS.md` before one that runs longer.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
