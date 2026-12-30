@@ -68,7 +68,18 @@ This release needs no new GitHub App permission or webhook event.
   note that `/metrics` is unauthenticated) and explain why self-hosted instances need their own
   GitHub App.
 
-- **Stable review outcomes, failure categories, and degradation reasons across sessions, metrics, and notifications** (#1372): `ReviewSession` (`V7__review_session_classification.sql` adding `failurecategory` and `degradedreasons`), `thrillhouse.reviews.total` (with `outcome` and bounded `category` attributes plus `thrillhouse.review.degradations`), and outgoing webhook notifications now share one taxonomy (`ReviewTerminalOutcome`, `FailureCategory`, `DegradationReason`). Completed reviews with verifier fail-open, degraded/counts-only summary, response truncation, batch call failures, or spend-ceiling skips are recorded as `completed_degraded` with their reasons while staying in completed cost/token aggregates and follow-up history; `FailureCategory` distinguishes `provider_key_rejected`, `provider_unavailable`, `interrupted_shutdown`, `superseded`, and `budget_skipped` alongside existing categories; superseded and pre-publish label-gated runs record `superseded`/`skipped` instead of `failed`; and the dashboard session list, detail drawer, overview, and live activity views surface categories and degradation reasons.
+- **Review outcomes, failure categories and degradation reasons have the same names in the
+  dashboard, the metrics and the outgoing webhook** (#1372): a review that was posted with a
+  disclosed gap (a verifier that failed open, a reduced summary, a cut-off model answer, a failed
+  batch call or a spending limit reached) is recorded as `completed_degraded` with its reasons. It
+  still counts in the completed cost and token totals and in the history later reviews read. A
+  review a newer head replaced is recorded as `superseded`, and one a label filter stopped before it
+  posted as `skipped`; both were `failed` before. A failure is told apart by category, with
+  `provider_key_rejected`, `provider_unavailable` and `interrupted_shutdown` new.
+  `thrillhouse.reviews.total` carries `outcome` and `category`, the new
+  `thrillhouse.review.degradations` counts the reasons, and the webhook payload gains `outcome`,
+  `review.degraded` and `review.degraded_reasons`. The dashboard shows all of these in the session
+  list, the session detail, the overview and the live feed.
 
 - **A rate-limited GitHub read is repeated instead of failing the review** (#25): calls made through
   `GitHubTokenRefresh` (the pull request, its files, comparison, contents and tree, the
@@ -77,7 +88,7 @@ This release needs no new GitHub App permission or webhook event.
   is now repeated up to three more times. A wait GitHub names with `Retry-After`, or with the reset
   of a spent `x-ratelimit-remaining: 0` window, is honoured when it is 30 seconds or less and fails
   the call at once when longer. Up to 20 percent of the wait, and at most one second, is added to
-  it, so reviews given the same wait do not all come back together (#1848). Otherwise the repeat
+  it, so reviews given the same wait do not all come back together. Otherwise the repeat
   backs off for one, two and four seconds plus jitter, and no wait is shorter than one second. The
   waits count against the review's `GITHUB_WRITE_RETRY_BUDGET` together with its writes.
   A review that GitHub's rate limit stops
@@ -85,7 +96,7 @@ This release needs no new GitHub App permission or webhook event.
   library (`GitHubClientProvider`) are not repeated. A repeat of the installation repository or
   repository label listing asks only for the page that failed, and the three repeats are for
   the whole listing, not for each page; in the label listing, a repeat after a server error (#1799)
-  starts that count over (#1849).
+  starts that count over.
 - **`REVIEW_SHUTDOWN_DRAIN_TIMEOUT`** (#26): how long a graceful shutdown waits for running
   reviews before interrupting them (default `30s`).
 
@@ -93,12 +104,12 @@ This release needs no new GitHub App permission or webhook event.
   choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
   pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
   open finding whose confidence-weighted grade reaches `MEDIUM` or higher (see
-  `REVIEW_BLOCKING_STRICTNESS`), an unknown-risk finding, or a status-only unresolved finding from
-  an earlier round; `any` = any open finding or a status-only unresolved finding from an earlier
-  round). Non-default thresholds are named in the check title. Findings still open from earlier
-  rounds count the same as new ones, the PR review event itself (`COMMENT` / `APPROVE` /
-  `REQUEST_CHANGES`) does not change, and reviews with no open findings or unresolved statuses
-  (including those held by CI gating) stay as before. Repositories can also override this in
+  `REVIEW_BLOCKING_STRICTNESS`), a finding of unknown risk, or an earlier finding that is still
+  unresolved but that the bot has no record of to list; `any` = any open finding, or such an
+  unresolved one). Non-default thresholds are named in the check title. Findings still open from
+  earlier rounds count the same as new ones, the PR review event itself (`COMMENT` / `APPROVE` /
+  `REQUEST_CHANGES`) does not change, and a review with nothing open or unresolved does not fail the
+  check, even when CI gating holds its approval. Repositories can also override this in
   `.github/thrillhousebot.yml` under `review.check-fail-on` (read from the default branch so a PR
   cannot loosen it for itself).
 
@@ -115,11 +126,10 @@ This release needs no new GitHub App permission or webhook event.
   5 seconds, and a re-check that has not answered for 30 seconds stops them until it does; the
   events sent during the pause are not replayed, so reload the page to see them. A row whose value
   cannot be decrypted (wrong or rotated key) reads as signed out until it expires; rotate the key on
-  every replica together. Every store statement — reads, deletes and inserts — carries a 5-second
-  client-side timeout, which bounds a slow or locked database; the commit itself and a dropped
-  network connection are bounded only by a JDBC socket timeout, which is not set. WebSocket tickets
-  are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
-  replica is still not supported (the other state stays in memory).
+  every replica together. Every read, delete and insert has a 5-second timeout, which bounds a slow
+  or locked database; `DATABASE_SOCKET_TIMEOUT` (#1794) bounds the commit and a dropped network
+  connection. WebSocket tickets are single-use across replicas. Expired rows are purged every 15
+  minutes. Running more than one replica is still not supported (the other state stays in memory).
 
 - **A startup warning when the input budget is too small for the review prompt** (#1852): a model
   with a 128k input window, `REVIEW_OUTPUT_BUFFER_TOKENS=96000` and the default safety margin keeps
@@ -131,7 +141,7 @@ This release needs no new GitHub App permission or webhook event.
 
 ### Changed
 
-- **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40 to 4.0.2, with Quarkus
+- **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40.1.2 to 4.0.2.1, with Quarkus
   LangChain4j 2.0.0 and the Quarkiverse GitHub App extension 3.0.0. That brings Jackson 3,
   Vert.x 5, Hibernate ORM 8 and OpenTelemetry 1.67, so the dependency overrides for the
   OpenTelemetry, Jackson and Guava advisories are gone (#1289). The bot keeps what Quarkus 4
@@ -160,7 +170,8 @@ This release needs no new GitHub App permission or webhook event.
   `Unknown value pull_request_target for enum class org.kohsuke.github.GHEvent`. The event is now
   read by the name GitHub gives it, so these runs are judged like the others and nothing is logged.
   The same goes for an event GitHub adds later. A run GitHub lists without an event is still judged
-  by no other run.
+  by no other run, and so is a run GitHub starts itself, such as CodeQL default setup or a
+  Dependabot update: its event is always `dynamic`, which does not say what started it.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
@@ -223,11 +234,6 @@ This release needs no new GitHub App permission or webhook event.
   counts when that review did not raise the finding again (#1916). Editing the old
   comment is not enough, since its date stays. A `declined` comment still covers the same finding
   when it is raised again later.
-- **A cleared finding is posted again after its file changed, also when two reviews could not be
-  stored** (#1915): when neither the review that raised a finding nor the one that closed it by a
-  `@thrillhousebot resolved` comment was stored, the next review closed it again and took the
-  comment for one about the file as it was by then. A later review that found the defect again on
-  the changed file left it out and approved.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of
@@ -247,17 +253,6 @@ This release needs no new GitHub App permission or webhook event.
   suggested one had no effect. A variable in the wrong form could also go unreported, such as the
   double-underscore form for `deepseek-v4-pro`. The check now follows how the key is written, and
   the README's per-model section states the rule.
-- **Directive acknowledgements now list named findings that are no longer open** (#1760): a
-  `resolved` or `declined` directive naming a stored finding whose status is no longer `open`
-  (`resolved`, `justified`, `superseded`, `replaced`) was silently left out of the acknowledgement,
-  or fell back to the generic reply when no open finding remained. `DirectiveFeedback.ack` now
-  matches non-open findings per directive through `ConversationDirectives` (with separate headings
-  for `resolved` and `declined`, capped at 20 items per group, still excluding findings that share
-  a posted locator, keeping the `path:line`-only hint for sibling open findings intact, and
-  skipping a non-open title contained in an open finding matched at the same locator under the same
-  verb), and when no open finding remains, answers comments that name only closed findings with
-  those lists instead of the generic text; `OutdatedOutputHider` recognizes and minimizes both new
-  openings too.
 - **A carried linked-issue gap stays while its issue is linked but could not be read** (#1846): a
   `Linked issue #N:` gap from the previous summary was dropped when reading issue #N failed that
   round (a 404, a 410, an outage) and another linked issue was read, so an open requirement left
@@ -539,8 +534,8 @@ This release needs no new GitHub App permission or webhook event.
   raised again on a newer thread, it says to reply there. How a review weighs the reply is
   unchanged.
 - **The reply to a `resolved` or `declined` comment answers every directive in it** (#1652, #1714,
-  #1724): one that matched no open finding was left out of the reply, or got a line that did not say
-  why. The reply now says whether the title is not the one on record, the finding is no longer open
+  #1724, #1760): one that matched no open finding was left out of the reply, or got a line that did
+  not say why. The reply now says whether the title is not the one on record, the finding is no longer open
   (fixed or cleared, declined, its code left the diff), only the file is known, or nothing is on
   record there. It shows the directive to paste for each finding at the `path:line` named, with the
   title on record and a line for the reason. When a directive names nothing that is open, it lists
@@ -559,46 +554,21 @@ This release needs no new GitHub App permission or webhook event.
 - **"What this PR does" no longer claims the change delivers what the description states while the
   same summary lists the mismatch** (#1629): a purpose sentence such as "…, the features the PR
   description states" or "…, as issue #N asks" was posted directly above a Description vs.
-  Implementation section saying the change does the opposite, with open threads reporting it. The
-  paragraph is now screened when the summary is rendered, with no extra model call, while the
-  section lists a gap or an unmet linked-issue line. Closing claims, including `claims` and
-  `claimed`, are cut at clause level only when their facts stand on their own (an unclosed
-  parenthesis takes the whole sentence). Restrictive relatives keep their concrete noun phrase
-  after connectors such as `such as`, `as well as`, `including`, `except`, `besides` and `like`,
-  even for example nouns without an article; a source-relative claim inside those facts does not
-  invalidate them. With `review.language: pt-BR`,
-  common Portuguese active and passive source claims and free-relative forms are screened too,
-  while sentences that merely report what a source says stay. Free-relative claims, including
-  `what was asked in issue #N` and `everything/whatever the issue requires`, are cut; relative
-  clauses selecting people with `who`, `whoever` or Portuguese `quem` remain as behavior
-  statements. A relative clause on a generic head ("the features the PR description states",
-  "the requirements the issue lists", Portuguese "os recursos que a descrição do PR afirma") is
-  a claim like a free relative, from a closed list of heads, so "Adds the endpoints the issue
-  requires" and a partitive such as "none of the features the issue lists" stay (#1845). In a
-  pt-BR review `conforme` and `como` open the claim's clause when they lead straight into it, including the verb-first "como pede a issue #N", while "como
-  parâmetro" and "conforme o RFC 7231" open nothing and the article `as` is no longer read as a
-  clause break. Long candidate noun phrases are scanned without recursive regex repetition. A
-  capitalized one-letter label such as `module A` is not a dangling article. A cut that would leave
-  facts ending on a relative pronoun such as `that` drops the sentence instead of posting a fragment.
-  Bare `body`, `title` and `description` are sources only directly after `the` or `its`, unless
-  PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
-  final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
-  and `contrary to` negate only within their own clause; a negation immediately before an `as`-lead
-  claim, a contracted `n't` included, optionally followed by one or two degree words (an adverb in
-  `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
-  `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
-  not; a cut that would leave facts ending on such a negation and degree word, as in
-  "…, not just.", drops the sentence instead (#1842). A claim softened right before its lead word
-  ("almost as the issue asks", "quase como a issue pede") stays too, since it does not claim the
-  whole is met (#1864). So does a sentence saying the change differs from the source ("which
-  differs from what the PR description states", "o oposto do que a issue pede"), from a closed list
-  of markers whose direct object is the claim (#1843). Claim and clause matching treats
-  non-breaking spaces as whitespace, including between `as` and a participle or before the
-  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes. A removed
-  opening sentence is replaced by one computed from every changed path, including files omitted from
-  the walkthrough, also when nothing else of the paragraph is left (#1844).
-  Only the claim is read, never the behaviour, so a sentence saying what the change does is still
-  never cut, and a purpose that names an issue as its source ("from issue #N") stays.
+  Implementation section saying the change does the opposite, with open threads reporting it. While
+  that section lists a gap or an unmet linked-issue line, the paragraph is now checked when the
+  summary is rendered, with no extra model call. A claim that closes its sentence is cut, and the
+  facts before it are kept when they stand on their own. Otherwise the whole sentence goes, or stays
+  as written when the cut would leave a denial the author did not write. A first sentence that goes
+  is replaced by one computed from the changed paths. With `review.language: pt-BR` the common
+  Portuguese forms are checked too. Kept as written: a sentence that reports what a source says or
+  names an issue as its source ("from issue #N"), a clause on a concrete noun ("Adds the endpoints
+  the issue requires"), a negated or softened claim ("almost as the issue asks"), and a sentence
+  saying the change differs from the source. Only the claim is read, never the behaviour, so a
+  sentence saying what the change does is never cut.
+
+- **A settings or instructions file over 1 MB is skipped and the next file name is tried**: GitHub
+  returns such a file without its content, so 0.10.0 read it as an empty file and tried no other
+  name. The bot now logs that the file is ignored for its size and reads the next name.
 
 ### Security
 
@@ -625,6 +595,32 @@ This release needs no new GitHub App permission or webhook event.
 - **OpenTelemetry moves from 1.62.0 to 1.67.0** (#1289) with Quarkus 4, which fixes
   GHSA-ccrj-gw8r-854m (CVE-2026-118259): a request with a crafted `tracestate` header could take a
   long time to parse. 0.10.0 shipped the affected version.
+- Bumped `next` to 16.5.3 in `frontend/` (#1910) for GHSA-4f2j-f7g9-g3gf, GHSA-7v27-pfr2-q832,
+  GHSA-8887-pcm3-cj28, GHSA-88fg-wmqf-r2vf, GHSA-ccxq-p9j9-rxm5, GHSA-rq6j-fh97-5944,
+  GHSA-v3w4-h9c5-whmh and GHSA-v7pf-f7p7-pj9g. The dashboard is exported as static files, so the bot
+  image runs no Next.js server.
+- Bumped `domutils` to 4.1.2 and `parse5` to 8.1.1 in `website/` (#1893) for GHSA-67qx-9g9r-35qr,
+  GHSA-42h4-gpjh-8xhf and GHSA-wp8c-jm64-5g84, among others, and `postcss-selector-parser` to 7.2.1
+  (#1884) for GHSA-67xj-gfww-g738. They build the documentation site and are not in the bot image.
+
+### Dependencies
+
+- Bumped Quarkus 3.40.1.2 to 4.0.2.1, `quarkus-langchain4j` 1.15.1 to 2.0.0, `quarkus-github-app`
+  2.16.0 to 3.0.0 and OpenTelemetry 1.62.0 to 1.67.0 (#1826), `maven-surefire-plugin` 3.6.1 to 3.7.0
+  and Maven 3.10.2 to 3.10.3 (#1839), and the Maven wrapper 3.3.4 to 3.4.0 (#1917).
+  `prometheus-metrics` goes from 1.10.0 to 1.8.0, and its newer releases are held back.
+- Bumped the dashboard's `next` 16.4.6 to 16.5.3, `react-chartjs-2` 6.0.0 to 6.0.2, `chart.js` 4.6.2
+  to 4.6.3, `typescript` 7.0.2 to 7.1.2, `jsdom` 31.0.1 to 31.3.0, `@testing-library/user-event`
+  14.6.13 to 14.6.15, `@types/node` 26.6.11 to 26.6.12, `@types/react` 19.3.3 to 19.3.4 and `semver`
+  7.8.5 to 7.8.6 (#1819, #1823, #1910).
+- Bumped the documentation site's `astro` 7.4.14 to 7.5.3, `@astrojs/markdown-remark` 7.3.10 to
+  7.4.0, `@astrojs/starlight` 0.43.2 to 0.43.4, `astro-mermaid` 2.2.1 to 2.2.2, `mermaid` 12.4.1 to
+  13.0.0, `starlight-links-validator` 0.27.1 to 0.27.2, `postcss-selector-parser` 7.1.6 to 7.2.1,
+  `css-select` 6.0.0 to 7.0.0, `css-what` 7.0.0 to 8.1.0, `domutils` 3.2.2 to 4.1.2 and `parse5`
+  7.3.0 to 8.1.1 (#1800, #1801, #1817, #1884, #1893, #1911, #1913). None of these is in the bot
+  image.
+- Bumped the CI actions: `github/codeql-action` 4.39.5 to 4.39.7, `actions/setup-node` 7.1.0 to
+  7.2.0 and `actions/upload-pages-artifact` 5.0.0 to 5.0.1 (#1821, #1914).
 
 ### Errata
 

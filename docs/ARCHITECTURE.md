@@ -469,63 +469,60 @@ again.
 4. An `unresolved` id that is repeated or names no finding is dropped, so nothing is counted twice.
 5. A "Things to double-check" item (a low-confidence medium or low finding, listed in the summary
    without a thread) is replaced when this round or a later one raises the same defect and either
-   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
-   has to be on the pull request: a copy whose thread was refused or fell past the comment cap
-   leaves the item listed. The round that raises the copy goes by what it is set to post (rated
-   for a thread, on a changed file, within the comment cap). A thread also replaces an item some
-   lines away in the same file, under a reworded title, when one of the two cites a range of up to
-   nine lines the other is on in a sentence that states the defect there and names its own subject,
-   and their titles and descriptions agree (findings in English only). Only this replacement uses
-   that rule, since a finding also cites lines to compare another place. A comparison can still pass:
-   any sentence of either finding that says what is wrong at the other place and names the citing
-   finding's subject. The item is then no longer counted, and the review can approve once the thread
-   closes. An item and a thread raised in one round both stay listed. The open-thread guard drops a new
-   finding only when it is certainly a repeat of an open thread at no higher severity, and the
-   test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
-   (the same words in the same order, whatever the case and punctuation) within three lines in the
-   same file; or a finding the MEDIUM rule below already takes for the open one, within nine
-   lines, that also quotes the same line of code under a title that agrees. A quoted line is
-   never enough alone (two findings on one line always quote the same code), and resemblance is
-   never enough alone, because two blocking defects can differ by one word of their titles. A
-   MEDIUM or LOW finding is a repeat on a similar title within three lines, or on shared content
-   within nine lines, in the same file, and further away only when it is also the same defect by
-   the test below. The nine lines are a judgement, not a measured value. The cost is accepted: a
-   blocking defect the model raises again in new words gets a thread for every wording (six
-   wordings, six threads; ten, ten) and, after a maintainer declined it, comes back under the new
-   title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
-   duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
-   lists the open threads as not to be raised again, which is what keeps the model from rewording
-   one. A repeat is dropped only when this round counts its defect as open, in the finding it
-   repeats or in the copy that replaced it, or when a maintainer answered it. A repeat of a
-   finding that is closed, or that this round closes or records as declined, is otherwise
-   posted and counted. Raised again under its own file, line and title, the answer to that
-   finding or to the copy that replaced it is enough; any other repeat needs an answer to each
-   finding it repeats, those already closed included. One finding can report two defects, and
-   an answer to one of them does not settle the other, provided an earlier round raised that
-   other one on its own. Such a finding, raised again under its
-   own name, stays out once the copy that replaced it for one of the two was answered. A
-   `declined` directive, on the conversation or on the copy's thread, holds whatever is pushed, and
-   so does a decline an earlier round recorded; a `resolved` directive holds while the file of the
-   cleared copy and the repeat's own file are unchanged, and one on the conversation covers no copy
-   that appeared after it was written. A plain reply on a thread that has since closed counts only
-   when a round recorded it as a decline. An answer covers its own finding at any severity, and
-   another copy only while that copy is not posted as a thread at a higher one. An item declined on
-   the conversation and raised again as a thread is posted all the same, since an item is no
-   duplicate of a finding that gets a thread.
-   Same defect means, in the same file, the same title, a similar title within
-   three lines, the same line with shared title words or a common identifier, or titles that restate
-   each other; in any file, both titles naming the same key or symbol plus another shared word or
-   defect class (a restatement on the paired doc or code file), or one finding citing the other's
-   `file:line` and code under a title that shares more with it than one key's own words. In those
-   two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts
-   only when both titles deny it ("is not documented", "has no docs"); findings that do not read as
-   English are compared on all the words of their titles. So a gap that one title puts another way ("README
-   does not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place
-   ("has no unit in the docs", "has no default in the docs") are still taken for one. Two titles
-   that name different identifiers, or different defect classes (a race and an off-by-one), are
-   never the same defect. The summary's "Same issue as" note on a double-check item uses the same
-   test, and so does the check whether a finding carried over from a superseded run was raised
-   again.
+   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread has
+   to be on the pull request: a copy whose thread was refused or fell past the comment cap leaves
+   the item listed. The round that raises the copy goes by what it is set to post (rated for a
+   thread, on a changed file, within the comment cap). A thread also replaces an item some lines
+   away in the same file, under a reworded title, when their titles and descriptions agree and one
+   of the two cites a range of up to nine lines that holds the other, in a sentence that states the
+   defect there and names its own subject (findings in English only). No other repeat check uses
+   that rule, since a finding can also cite lines only to compare them. A comparison that says what
+   is wrong at the other place and names the citing finding's subject still replaces the item by
+   mistake. The item is then no longer counted, and the review can approve once the thread closes.
+   An item and a thread raised in one round both stay listed. The open-thread guard drops a new
+   finding only when it is certainly a repeat of an open thread at no higher severity, and the test
+   differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title (the
+   same words in the same order, whatever the case and punctuation) within three lines in the same
+   file; or a finding the MEDIUM rule below already takes for the open one, within nine lines, that
+   also quotes the same line of code under a title that agrees. A quoted line is never enough alone
+   (two findings on one line always quote the same code), and resemblance is never enough alone,
+   because two blocking defects can differ by one word of their titles. A MEDIUM or LOW finding is a
+   repeat on a similar title within three lines, or on shared content within nine lines, in the same
+   file, and further away only when it is also the same defect by the test below. The nine lines are
+   a judgement, not a measured value. The cost is accepted: a blocking defect the model raises again
+   in new words gets a thread for every wording (six wordings, six threads; ten, ten) and, after a
+   maintainer declined it, comes back under the new title to be answered again. Six wordings of a
+   MEDIUM one end as two or three threads. A duplicate thread can be seen and answered; a dropped
+   blocking finding is neither. The prompt lists the open threads as not to be raised again, which
+   is what keeps the model from rewording one. A repeat is dropped only when this round counts its
+   defect as open, in the finding it repeats or in the copy that replaced it, or when a maintainer
+   answered it. A repeat of a finding that is closed, or that this round closes or records as
+   declined, is otherwise posted and counted. Raised again under its own file, line and title, the
+   answer to that finding or to the copy that replaced it is enough; any other repeat needs an
+   answer to each finding it repeats, those already closed included. One finding can report two
+   defects, and an answer to one of them does not settle the other, provided an earlier round raised
+   that other one on its own. Such a finding, raised again under its own name, stays out once the
+   copy that replaced it for one of the two was answered. A `declined` directive, on the
+   conversation or on the copy's thread, holds whatever is pushed, and so does a decline an earlier
+   round recorded; a `resolved` directive holds while the file of the cleared copy and the repeat's
+   own file are unchanged, and one on the conversation covers no copy that appeared after it was
+   written. A plain reply on a thread that has since closed counts only when a round recorded it as
+   a decline. An answer covers its own finding at any severity, and another copy only while that
+   copy is not posted as a thread at a higher one. An item declined on the conversation and raised
+   again as a thread is posted all the same, since an item is no duplicate of a finding that gets a
+   thread. Same defect means, in the same file, the same title, a similar title within three lines,
+   the same line with shared title words or a common identifier, or titles that restate each other;
+   in any file, both titles naming the same key or symbol plus another shared word or defect class
+   (a restatement on the paired doc or code file), or one finding citing the other's `file:line` and
+   code under a title that shares more with it than one key's own words. In those two cases a word
+   that says where the key appears ("documented", "docs", "parsed", "read") counts only when both
+   titles deny it ("is not documented", "has no docs"); findings that do not read as English are
+   compared on all the words of their titles. So a gap that one title puts another way ("README does
+   not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place ("has
+   no unit in the docs", "has no default in the docs") are still taken for one. Two titles that name
+   different identifiers, or different defect classes (a race and an off-by-one), are never the same
+   defect. The summary's "Same issue as" note on a double-check item uses the same test, and so does
+   the check whether a finding carried over from a superseded run was raised again.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
@@ -657,19 +654,19 @@ the next review records the close. `/resolve` closes no row: it resolves threads
 review still counts and checks each finding. The log of each of these names the finding keys.
 
 The next round reads the rows before the earlier rounds' statuses are reconciled
-(`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round
-that raised it is unchanged, and stays open without a call to GitHub, unless its title or
-description names another file that changed since that round (`NamedFiles`): the model is then
-asked about it and its `resolved` stands; where no row knows the file,
-the comparison of the two heads decides (`RoundFileChanges`). A finding about the PR description,
-one whose title says what the PR or its description, title or body states or claims, or what two of
-them state together, is fixed in the description, not in its file: once the PR text no longer holds
-any passage the finding quotes as the PR's, one of them at least two words long or one name that
-runs words together, the model is asked about it whichever round raised it, a reply on its thread or
-not, and its `resolved` stands; while the text holds one, the finding stays open
-(`DescriptionClaims`, #1701). Presence is checked on the side the quote was on, and a finding whose
-quote did not match even in the round that raised it is not read as gone only because it still does
-not match, while its file is still in the pull request (#1318).
+(`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round that
+raised it is unchanged, and stays open without a call to GitHub, unless its title or description
+names another file that changed since that round (`NamedFiles`): the model is then asked about it
+and its `resolved` stands; where no row knows the file, the comparison of the two heads decides
+(`RoundFileChanges`). A finding about the PR description is one whose title says what the PR or its
+description, title or body states or claims, or what two of them state together. It is fixed in the
+description, not in its file. Once the PR text no longer holds any passage the finding quotes as the
+PR's (one of them at least two words long, or one name that runs words together), the model is asked
+about it, whichever round raised it and whether or not its thread has a reply, and its `resolved`
+stands. While the text holds one, the finding stays open (`DescriptionClaims`, #1701). Presence is
+checked on the side the quote was on, and a finding whose quote did not match even in the round that
+raised it is not read as gone only because it still does not match, while its file is still in the
+pull request (#1318).
 
 The rows also decide whether a round moved anything. A follow-up round that raised no new finding
 and changed no stored status neither lets the summary stand in for the round nor adds the delta
@@ -874,7 +871,7 @@ logout on any replica ends access at once. The live WebSocket connections are th
 replica re-checks the sessions of the connections opened on it against the database every 5 s, in
 batched queries (500 sessions each) off the event path, so a logout on another replica stops live events there within
 about 5 s. If the database cannot be read for 30 s, live events stop until it answers, and the
-events sent in between are not replayed — reload the page.
+events sent in between are not replayed, so reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
 does not lose it. On shutdown `ReviewExecutorDrain` waits `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default

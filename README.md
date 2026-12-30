@@ -274,10 +274,9 @@ bot refuses to start against an older one.
 ## GitHub App setup
 
 Create the GitHub App before starting the bot; its credentials go in `.env`.
-Unlike SaaS reviewers where the vendor owns and operates one shared App, a
-self-hosted instance signs API calls with your own App private key and receives
-webhooks directly from GitHub on your host — so each self-hosted deployment
-creates its own GitHub App.
+A self-hosted instance signs API calls with your own App private key and
+receives webhooks from GitHub on your host, so each deployment creates its own
+GitHub App.
 
 ### Option A: manifest install (recommended)
 
@@ -296,12 +295,12 @@ creates its own GitHub App.
      derives the App slug from it; when the slug differs from the default
      (`thrillhousebot` / `thrillhouse-bot`), set
      `GITHUB_BOT_LOGINS=<slug>[bot]` in `.env` (multiple logins are
-     comma-separated; otherwise loop protection, `/resolve` and summary
-     deduplication will not recognize the bot's own activity).
+     comma-separated) so loop protection, `/resolve` and summary deduplication
+     recognize the bot's own activity.
    - **Webhook host** overrides the public HTTPS host (or Smee channel URL)
      where GitHub delivers `/api/webhook`.
    - **Dashboard / OAuth callback host** overrides the host used for the App
-     URL, setup redirect and OAuth callback (`/api/auth/callback`) — useful
+     URL, setup redirect and OAuth callback (`/api/auth/callback`), useful
      when the dashboard stays private behind Cloudflare Access or Tailscale.
    - **Organization** registers the App under that organization instead of your
      personal account.
@@ -340,11 +339,11 @@ creates its own GitHub App.
    ```
 
    When webhooks and the dashboard use separate hosts, pass the **dashboard
-   host** to `--host` (it sets `DASHBOARD_URL`; loopback hosts like
-   `localhost:8080` default to `http://`, and an explicit `https://` scheme —
-   or `http://` on loopback hosts `localhost`, `127.0.0.1` and `[::1]` — is
-   preserved). If the App slug differs from
-   the default (`thrillhousebot` / `thrillhouse-bot`), the script also writes
+   host** to `--host`, which sets `DASHBOARD_URL`. An explicit `https://` is
+   kept. `http://` is kept only for the loopback hosts `localhost`, `127.0.0.1`
+   and `[::1]`, which also default to it when given without a scheme
+   (`localhost:8080`). If the App slug differs from the default
+   (`thrillhousebot` / `thrillhouse-bot`), the script also writes
    `GITHUB_BOT_LOGINS=<slug>[bot]`. It also writes a new random
    `DASHBOARD_SESSION_KEY`, which dashboard login needs, and leaves `AI_API_KEY`
    and `DB_PASSWORD` for you to fill in. It overwrites an existing `.env`, so
@@ -392,7 +391,7 @@ permissions**, then accept the new permission on each installation.
 In a homelab or private-network setup you do not need to expose the dashboard on
 the public internet:
 
-- **Public host (tunnel or reverse proxy):** expose **only**
+- **Public host (tunnel or reverse proxy):** expose only
   `POST /api/webhook` to GitHub (`https://<webhook-host>/api/webhook`). GitHub
   signs every delivery with `GITHUB_WEBHOOK_SECRET`, and the bot verifies the
   HMAC signature before processing.
@@ -401,8 +400,8 @@ the public internet:
   App's OAuth **Callback URL**. Set `DASHBOARD_URL=https://<dashboard-host>` in
   `.env` (or pass `--host <dashboard-host>` to `scripts/GenEnv.java`).
 - **Keep `/metrics` private:** when `PROMETHEUS_METRICS_ENABLED=true`,
-  `GET /metrics` is **unauthenticated** and belongs behind the same private gate
-  as the dashboard (never expose `/metrics` on the public webhook host).
+  `GET /metrics` needs no login, so it belongs behind the same private gate as
+  the dashboard.
 - **Custom App name/slug:** if you set a custom **App name** in the installer,
   keep `GITHUB_BOT_LOGINS=<slug>[bot]` in `.env` (`scripts/GenEnv.java` writes
   it automatically) so loop protection, `/resolve` and summary deduplication
@@ -436,7 +435,7 @@ boot while it is on.
 | `GITHUB_WEBHOOK_SECRET` | The GitHub App's webhook secret, used to check each delivery's HMAC signature. Required. Use a long random value; one shorter than 16 characters logs a warning at start. | _(none)_ |
 | `GITHUB_CLIENT_ID` | OAuth client ID for dashboard login, from the GitHub App's settings. Leave it and `GITHUB_CLIENT_SECRET` unset to disable login. | _(none)_ |
 | `GITHUB_CLIENT_SECRET` | OAuth client secret for dashboard login, from the GitHub App's settings. | _(none)_ |
-| `DASHBOARD_SESSION_KEY` | Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set); generate one with `openssl rand -base64 32`. Rotating it signs every user out at their next request; rotate it on every replica together, in one step, so no replica is left reading sessions with an old key. | _(none)_ |
+| `DASHBOARD_SESSION_KEY` | Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set); generate one with `openssl rand -base64 32`. Rotating it signs every user out at their next request. More than one replica is not supported yet; if you run several anyway, rotate it on all of them together, so none is left reading sessions with an old key. | _(none)_ |
 | `DASHBOARD_URL` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | `http://localhost:8080` |
 | `DATABASE_URL` | JDBC URL of the production database (`jdbc:postgresql://db:5432/thrillhouse` in Docker Compose). | `%prod`: `jdbc:postgresql://localhost:5432/thrillhouse` |
 | `REVIEW_CI_GATING` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | `strict` |
@@ -514,15 +513,16 @@ does not do. This call gets the summary's sentences, walkthrough rows and
 diagram lines with the diff and the findings, and names the statements they
 contradict. A named sentence is cut, a named row shows "Not summarized", and a
 named diagram line drops the diagram. A "What this PR does" sentence is cut only
-on evidence from the diff, rather than a finding alone. If the check cuts them
-all, the section holds one sentence built from the changed files instead. On the
-head the previous round reviewed, that round's walkthrough rows go into the same
-call: a row the call names is not carried, and a removed row takes the previous
-round's row for its file only when the call read that row and did not name it,
-else the file shows "Not summarized". A removed sentence or diagram is not
-restored from the previous round. Each removal is logged at INFO with the
-statement and the evidence. Findings are never changed. It fails open: an error,
-a cut answer or the spend ceiling leaves the summary as written.
+on evidence from the diff; a finding alone is not enough. If the check cuts them
+all, the section holds one sentence built from the changed files instead. When
+the commit is the one the previous round reviewed, that round's walkthrough rows
+are checked in the same call. A previous row the call names is not used again. A
+row removed this round is replaced by the previous round's row for its file only
+when the call read that row and did not name it; otherwise the file shows "Not
+summarized". A removed sentence or diagram is not restored from the previous
+round. Each removal is logged at INFO with the statement and the evidence.
+Findings are never changed. It fails open: an error, a cut answer or the spend
+ceiling leaves the summary as written.
 
 With `REVIEW_RESPONSE_REPAIR_ENABLED` (on by default), an answer that is not
 valid review JSON gets one repair call before a full retry. It gets only the
@@ -600,24 +600,27 @@ push of the same PR replaces is not counted: the newer push is reviewed.
 ### Reviews a restart interrupts
 
 A review that is still running when the bot stops, whether on `SIGTERM` past
-the drain time or in a crash, is run again after the next start, once
+the drain time (`REVIEW_SHUTDOWN_DRAIN_TIMEOUT`, default `30s`) or in a crash, is
+run again after the next start, once
 (`REVIEW_RERUN_INTERRUPTED_ENABLED`, default `true`). Only an interruption
 counts, never a review that failed for another reason, and only one from the
 last 24 hours; at most the 20 newest are looked at, two seconds apart. A re-run
 that is interrupted too is not run a third time.
 
 The pull request is read first. It is left alone when it was closed, merged or
-paused, when its account is no longer served, or when any review of it started
-since. An automatic review also passes the draft, label, author and base-branch
-filters again and takes a slot like any other. A `/review` keeps bypassing
-them. Commits pushed while the bot was down are part of the re-run: it reviews
-the current head.
+paused, when GitHub refuses to show it (the App was uninstalled or suspended, or
+the repository is gone), or when any review of it started since. An automatic
+review also passes the draft, label, author and base-branch filters again and
+waits for a free review slot like any other. A `/review` keeps bypassing them.
+Commits pushed while the bot was down are part of the re-run: it reviews the
+current head.
 
 What the interrupted review had already posted is not posted again. A verdict
 that reached the pull request stands, and nothing is re-run unless commits were
-pushed since. Findings that got their thread are read as an earlier round's, so
-the re-run posts only the rest. A check run left in progress is concluded as
-cancelled, or, when `DASHBOARD_URL` is set, as the posted review says.
+pushed since. Findings already posted as review threads count as an earlier
+round's, so the re-run posts only the others. A check run left in progress is
+concluded as cancelled, or, when `DASHBOARD_URL` is set, as the posted review
+says.
 
 If GitHub cannot be read, the bot tries again for about 40 minutes. After that,
 or at once when GitHub refuses, the review is counted as skipped
@@ -866,21 +869,20 @@ a check is red or grey: `Changes requested: 2 blocking findings`,
 
 | Value | Check concludes `failure` when |
 |---|---|
-| `blocking` (default) | The review is `REQUEST_CHANGES`, as before |
-| `medium` | The review is `REQUEST_CHANGES`, an open finding's confidence-weighted grade is `MEDIUM` or higher (see [Blocking strictness](#blocking-strictness)), its risk is unknown, or an unresolved earlier status has no matching finding record |
-| `any` | The review is `REQUEST_CHANGES`, any finding is open (new or from earlier rounds), or an unresolved earlier status has no matching finding record |
+| `blocking` (default) | The review is `REQUEST_CHANGES` |
+| `medium` | The review is `REQUEST_CHANGES`, an open finding's confidence-weighted grade is `MEDIUM` or higher (see [Blocking strictness](#blocking-strictness)), its risk is unknown, or an earlier finding is still unresolved but the bot has no record of it to list |
+| `any` | The review is `REQUEST_CHANGES`, any finding is open (new or from earlier rounds), or an earlier finding is still unresolved but the bot has no record of it to list |
 
-A review with neither open findings nor status-only unresolved entries (including
-one held by CI gating) stays unchanged, and the pull request review event stays
-the same as before. A repository can
+A review with nothing open or unresolved does not fail the check at any setting,
+even when CI gating holds its approval. A repository can
 override this setting in `.github/thrillhousebot.yml` under
 `review.check-fail-on` (see
 [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)).
 Because that file is read from the repository's default branch, a pull request
 cannot loosen the threshold for itself.
 
-With `medium` or `any`, the title appends the configured failure threshold; if the
-check is red while the review is not `REQUEST_CHANGES`, the reason is visible.
+With `medium` or `any`, the check title names the threshold, so a failed check
+on a review that is not `REQUEST_CHANGES` shows why.
 
 ### CI gating
 
@@ -1115,18 +1117,19 @@ heading (or under the ribbon when there is one) and above the overview. It gives
 the head SHA and whether it changed since the last edit, how many findings are
 still open, the required checks that are not green yet, command hints for the
 current situation, and a fixed **on this pull request** list of commands titled
-with the bot's name: `/review`, `/summary`,
-`/help`, `resolved` versus `/resolve`, and automatic reviews. It is built without
-a model call, so a coding agent needs no repository AGENTS.md to act on it. When
-the findings line lists open findings, the block points at that line instead of
-repeating file paths. `REVIEW_AGENT_NEXT_STEPS_ENABLED=false` leaves it out.
-The bot's name, in that list, the summary footer and the fixed replies and notices the bot
-writes itself, is `ThrillhouseBot` under the default logins, and otherwise the first
-`GITHUB_BOT_LOGINS` slug with its first letter upper-cased (`Acme-reviewer` for
-`acme-reviewer[bot]`). The summary and follow-up headings, the check name, the outgoing
-webhook's `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
-(`ThrillhouseBot/<version>`) are the same on every installation, and a reply the model writes,
-such as an answer to a question on a thread, can still call the bot `ThrillhouseBot`.
+with the bot's name: `/review`, `/summary`, `/help`, `resolved` versus
+`/resolve`, and automatic reviews. It is built without a model call, so a coding
+agent needs no repository AGENTS.md to act on it. When the findings line lists
+open findings, the block points at that line instead of repeating file paths.
+`REVIEW_AGENT_NEXT_STEPS_ENABLED=false` leaves it out. In that list, in the
+summary footer and in the fixed replies and notices the bot writes itself, the
+bot's name is `ThrillhouseBot` under the default logins. Otherwise it is the
+first `GITHUB_BOT_LOGINS` slug with its first letter upper-cased
+(`Acme-reviewer` for `acme-reviewer[bot]`). The summary and follow-up headings,
+the check name, the outgoing webhook's `X-Thrillhousebot-*` headers, its
+`bot.name` (`thrillhousebot`) and its User-Agent (`ThrillhouseBot/<version>`)
+are the same on every installation, and a reply the model writes, such as an
+answer to a question on a thread, can still call the bot `ThrillhouseBot`.
 
 When a round closes findings, the summary lists them folded under **Closed this
 round**: each title struck through with its file and line, whether it was
@@ -1256,23 +1259,23 @@ reports a mismatch with the description is named in the section by title and
 location.
 
 Such a finding sits on a line of code, but it is fixed by editing the
-description. On any later review the model's report that it is resolved stands
-once the description no longer holds the words the finding quotes from it, even
-though the finding's file is unchanged, and whichever earlier review raised it.
-At least one of those quoted passages must run to two words or more, or be one
-name that runs words together such as `retryForever`: a single plain word, or a
-passage with no letter or digit, is too short to show it was taken out, so a
-finding quoting only such passages keeps the check on its file. A maintainer's
-reply on its thread does not turn that fix into a decline. While the description
-still holds any of the quoted passages, the finding stays open and its status
-note says so. Once a maintainer has replied on its thread, the review body also
-names what settles it, editing the description first (see
+description. Once the description no longer holds the words the finding quotes
+from it, any later review accepts the model's report that the finding is
+resolved, even though the finding's file is unchanged and whichever review
+raised it. At least one of those quoted passages must be two words or more, or
+one name that runs words together such as `retryForever`. A single plain word,
+or a passage with no letter or digit, is too short to show it was taken out, so
+a finding that quotes only such passages still needs its file to change. A
+maintainer's reply on its thread does not turn that fix into a decline. While
+the description still holds any of the quoted passages, the finding stays open
+and its status note says so. Once a maintainer has replied on its thread, the
+review body also names what settles it, editing the description first (see
 [Re-checking declines](#re-checking-declines)).
 
 A finding counts as one about the description only when its title says what the
-PR, or its description, title or body, states, says, claims or promises, or what
-two of them say, state, claim or promise together ("the PR title and description
-say"), and only the words it quotes as the PR's are weighed. A finding about the
+PR, or its description, title or body, states, says, claims or promises. Two of
+them named together count too ("the PR title and description say"). Only the
+words the finding quotes as the PR's are weighed. A finding about the
 code, one with a suggested code change, and one rated high or critical still
 need their file to change. A finding whose title says what the PR description
 states but quotes words the description never held reads as fixed once the model
@@ -1427,9 +1430,9 @@ defect again, even worded differently. After a change to one of them, or when
 the bot cannot tell whether the finding's file changed (a force push, for
 example), the finding can be raised again. A comment covers only what was on the
 pull request when it was written: if the finding comes back after a change,
-clear it again with a new comment. That includes one a review posts after you
-wrote, though it was already running. Editing an old comment does not count,
-since it keeps its date.
+clear it again with a new comment. That includes a finding posted after your
+comment by a review that was already running when you wrote it. Editing an old
+comment does not count, since it keeps its date.
 
 The bot replies at once, and answers each directive in the comment:
 
@@ -1456,8 +1459,8 @@ items name. With any other text beside the list, or an item that ends in a
 question mark, the comment is a question and gets a generated answer, for which
 the bot is given the open findings the comment names by `path:line`.
 
-When the line of a `resolved` directive has no `path:line`, the first line of its
-text that gives one is answered as if it were that line. Of the other lines around
+When the line of a `resolved` directive has no `path:line`, the first other line
+of its text that gives one is answered in its place. Of the other lines around
 a directive, the reply answers only these:
 
 - One that opens with the `path:line` of an open finding the comment did not
@@ -1707,66 +1710,77 @@ removes, or on a path no changed file has, is kept, and so is one raised on the
 lines the pull request removes, such as one quoting a written-out value the
 change replaced. Every finding on a workflow that `pull_request_target` or
 `workflow_run` can start is kept, since such a run can hand the repository's
-secrets to a pull request's code. The lines read are the
-finding's own line, the lines its suggestion quotes, in a Dockerfile the whole
-instructions they belong to and the later instructions of the stage that name a
-build argument declared with no value (`ARG API_TOKEN`) or a key an `ENV` or
-`ARG` instruction copies it into, and of a later stage built on that one
-(`FROM base`), which keeps what its `ENV` instructions set, or that declares the
-argument again, with or without a default, and in YAML the lines below an `env:`
-key with no value, with the `run:` values of the step, job or workflow that key
-sets them for, and the value of a `run:` key; a step that runs an action
-(`uses:`) passes the entries to it, and the finding is kept. When those lines
-run past what the diff shows, the file is read at the head commit; when it
-cannot be read, the finding is kept. The screen spends at most 128 KB on one
-file in a review, parsing a line and judging it each counting the line's length,
-up to 1000 characters (so about 64 KB of lines read), and reads a file whole for a copied variable
-only up to 512 KB; past either, the finding is kept. A finding reports a secret when its title
+secrets to a pull request's code. The lines read are:
+
+- the finding's own line and the lines its suggestion quotes;
+- in a Dockerfile, the whole instructions they belong to, and the later
+  instructions of the stage that name a build argument declared with no value
+  (`ARG API_TOKEN`) or a key an `ENV` or `ARG` instruction copies it into. The
+  same goes for a later stage built on that one (`FROM base`), which keeps what
+  its `ENV` instructions set, and for one that declares the argument again, with
+  or without a default;
+- in YAML, the lines below an `env:` key with no value, with the `run:` values
+  of the step, job or workflow that key sets them for, and the value of a `run:`
+  key. A step that runs an action (`uses:`) passes the entries to it, so the
+  finding is kept.
+
+When those lines run past what the diff shows, the file is read at the head
+commit; when it cannot be read, the finding is kept. The screen spends at most
+128 KB on one file in a review. Each line counts twice, once when it is parsed
+and once when it is judged, up to 1000 characters each time, so about 64 KB of
+lines are read. A file is read whole for a copied variable only up to 512 KB.
+Past either limit, the finding is kept.
+
+A finding reports a secret when its title
 uses a secret word ("token", "password", "hardcoded" and the like), or when its
 description uses two and its title names a key its own line assigns. A title
 that names a key another of those lines assigns or a variable they copy, or that
 uses a secret word while the finding's own line assigns no credential-named key
 (a bare `ARG`, an `env:` key), must also say the value is baked, persisted,
 exported, injected, exposed, leaked, hardcoded, committed or embedded. The
-finding is kept when one of those lines writes out a value that reads as a
-credential under any key, whatever marks it holds (a value made only of
-lower-case words and numbers, such as an image reference or a host and port, or
-an ARN, does not read as one), when one of them runs a command that uses the
-key, such as a `RUN` or `run:` line naming it, or hands it to an action, as a
-`with:` input naming it does, when one of them builds another value on the build
-argument rather than copying it, as `ENV AUTH="Bearer $API_TOKEN"` does, when
-one beyond the finding's own line takes a credential's value from a source the
-screen does not read, such as a workflow input (`${{ inputs.api_token }}`),
-another step's output, a template or a command, and when a line of the file
-gives the copied variable a written-out value. The file is read at the head commit for that when
-the diff does not show all of it, and when it cannot be read there, only the
-lines the diff shows are checked.
+finding is kept when any of these holds:
+
+- one of those lines writes out a value that reads as a credential under any
+  key, whatever marks it holds (a value made only of lower-case words and
+  numbers, such as an image reference or a host and port, or an ARN, does not
+  read as one);
+- one of them runs a command that uses the key, such as a `RUN` or `run:` line
+  naming it, or hands it to an action, as a `with:` input naming it does;
+- one of them builds another value on the build argument instead of copying it,
+  as `ENV AUTH="Bearer $API_TOKEN"` does;
+- one beyond the finding's own line takes a credential's value from a source the
+  screen does not read, such as a workflow input (`${{ inputs.api_token }}`),
+  another step's output, a template or a command;
+- a line of the file gives the copied variable a written-out value.
+
+For the last one, the file is read at the head commit when the diff does not show all of it,
+and when it cannot be read there, only the lines the diff shows are checked.
 
 An open finding from an earlier review is held to the same rule on every later
-review. When it matches, it is closed as `resolved` with that reason, its
-review thread is resolved, and the counts drop; it is not closed or counted
-again. A finding a maintainer replied to on its thread, cleared or declined
-keeps the state that gives it; here a reply or directive from anyone whose
-association could give them write access counts even when the bot could not
-confirm it, and nothing is closed this way when the review threads could not
-all be read. A clear or decline in the PR conversation counts only when the
-review read it: one past the conversation read limit, or in a conversation that
-could not be read, does not stop the close. More conditions apply to such a
-finding: no line it reads, its own included, may give a credential a value from
-a command or an expression the check does not follow, such as
-`${{ inputs.X }}`; its line is read only when its file is unchanged since the review that
-raised it, or when the lines its suggestion quotes stand once in the file, on
-that line, and never when it was raised on lines the pull request removes; and,
-in any file, every variable those lines copy must be declared above the copy,
-with every line from the top of the file down to the copy readable in the diff
-or at the head commit. In any file other than a Dockerfile, where a value
-written below the copy can still be the one used (a workflow's keys come in any
-order, and a later definition wins in a properties file), the whole file must be
-readable once those lines copy any variable, a secret included. A value read
-from a `${{ secrets.X }}` or `${{ vars.X }}` reference needs no declaration; one
-read from `${{ env.X }}` copies `X` and needs one. A file larger than the part
-of a file the check judges keeps such a finding open whenever either condition
-needs the whole of it.
+review. When it matches, it is closed as `resolved` with that reason, its review
+thread is resolved, and the counts drop; it is not closed or counted again. A
+finding a maintainer replied to on its thread, cleared or declined keeps the
+state that gives it; here a reply or directive from anyone whose association
+could give them write access counts even when the bot could not confirm it, and
+nothing is closed this way when the review threads could not all be read. A
+clear or decline in the PR conversation counts only when the review read it: one
+past the conversation read limit, or in a conversation that could not be read,
+does not stop the close. More conditions apply to such a finding: no line it
+reads, its own included, may give a credential a value from a command or an
+expression the screen does not follow, such as `${{ inputs.X }}`; its line is
+read only when its file is unchanged since the review that raised it, or when
+the lines its suggestion quotes stand once in the file, on that line, and never
+when it was raised on lines the pull request removes; and, in any file, every
+variable those lines copy must be declared above the copy, with every line from
+the top of the file down to the copy readable in the diff or at the head commit.
+In any file other than a Dockerfile, where a value written below the copy can
+still be the one used (a workflow's keys come in any order, and a later
+definition wins in a properties file), the whole file must be readable once
+those lines copy any variable, a secret included. A value read from a `${{
+secrets.X }}` or `${{ vars.X }}` reference needs no declaration; one read from
+`${{ env.X }}` copies `X` and needs one. A file larger than the part of a file
+the screen judges keeps such a finding open whenever either condition needs the
+whole of it.
 
 **Later rounds.** A scan finding an earlier round raised is not posted again. It
 stays `unresolved` while the pattern is still on an added line, and becomes
@@ -2082,21 +2096,22 @@ again. Commands such as `/describe` or `/improve` send nothing.
 ```
 
 Every notification carries the top-level `outcome` (`completed`, `completed_degraded` or
-`failed`), matching `ReviewSession.status` and the `thrillhouse.reviews.total` metric. When a
-review completes with disclosed quality degradations, `event` stays `review.completed` with
-`outcome: "completed_degraded"`, `review.degraded: true`, and `review.degraded_reasons` listing
-any of `verifier_failed_open`, `summary_degraded`, `token_spend_ceiling`, `response_truncated`,
-or `batch_call_failed` in canonical order (and Slack/Discord chat headlines append
-`(degraded: …)`). A `review.failed` payload carries `failure.category` instead of `review`: one
-of `ai_response_truncated`, `ai_context_window_exceeded`, `provider_key_rejected`, `ai_timeout`,
-`token_spend_ceiling`, `interrupted_shutdown`, `provider_unavailable`, `ai_error`,
-`github_auth`, `publish_failed`, `github_api` or `internal`. The error message is never sent,
-since it can quote provider or GitHub responses. No code, diff, finding description, suggested
-fix, summary or PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds
-`pull_request.title` and `review.finding_list` (up to 25 findings, most severe first, each with
-`severity`, `file`, `line` and `title`); descriptions and code are never sent. `session_url` is
-built from `DASHBOARD_URL`, and left out while `DASHBOARD_URL` is unset or names a loopback or
-unspecified host.
+`failed`), the same value as `reviewsession.status` in the database and the `outcome` tag of
+the `thrillhouse.reviews.total` metric. When a completed review names something that degraded
+it, `event` stays `review.completed` with `outcome: "completed_degraded"`, `review.degraded:
+true`, and `review.degraded_reasons` listing any of `verifier_failed_open`, `summary_degraded`,
+`token_spend_ceiling`, `response_truncated`, or `batch_call_failed`, in that order (and
+Slack/Discord chat headlines append `(degraded: …)`). A `review.failed` payload carries
+`failure.category` instead of `review`: one of `ai_response_truncated`,
+`ai_context_window_exceeded`, `provider_key_rejected`, `ai_timeout`, `token_spend_ceiling`,
+`interrupted_shutdown`, `provider_unavailable`, `ai_error`, `github_auth`, `publish_failed`,
+`github_api` or `internal`. The error message is never sent, since it can quote provider or
+GitHub responses. No code, diff, finding description, suggested fix, summary or PR title is
+sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds `pull_request.title` and
+`review.finding_list` (up to 25 findings, most severe first, each with `severity`, `file`,
+`line` and `title`); descriptions and code are never sent. `session_url` is built from
+`DASHBOARD_URL`, and left out while `DASHBOARD_URL` is unset or names a loopback or unspecified
+host.
 
 `NOTIFICATIONS_WEBHOOK_INCLUDE_OPEN_FINDINGS=true` adds `review.open_findings`
 to the `json` format, with or without content: every finding still open on the pull request, including ones carried from earlier
@@ -2160,9 +2175,9 @@ send deliveries the bot accepts as GitHub's. Generate one with
 environment, then restart. Dashboard OAuth is optional: with `GITHUB_CLIENT_ID` and
 `GITHUB_CLIENT_SECRET` unset, dashboard login is disabled. With it enabled, the
 bot does not start without `DASHBOARD_SESSION_KEY`, which encrypts the GitHub
-token each login holds in the sessions table (#23); generate it with
-`openssl rand -base64 32`, and keep it for as long as those sessions should
-survive restarts — rotating it signs every user out at their next request.
+token each login holds in the sessions table; generate it with
+`openssl rand -base64 32`, and keep it: rotating it signs every user out at their
+next request.
 
 The app also does not start when its listener would have nothing safe to
 serve on: see [TLS](#tls).
@@ -2234,6 +2249,13 @@ After you sign in with GitHub, the dashboard shows an overview with summary
 cards and a live activity feed, plus cost charts by model, input and output token
 breakdowns, and a paginated session history with PR links on the configured
 GitHub web address (`GITHUB_URL`).
+
+A session ends as completed, completed with a degradation, failed, superseded or
+skipped. The session list shows the failure category of a failed one and marks a
+degraded one. The session detail lists the degradation reasons and says when a
+restart started the review. On the overview, the Completed card counts degraded
+reviews too and says how many, and the Total card says how many were superseded
+or skipped. The names are those under [Observability](#observability).
 
 The dashboard asks GitHub, with your own sign-in, which installations of the
 app you can access and which of their repositories you can read: as a
@@ -2503,15 +2525,14 @@ Traces and metrics are exported over OTLP (gRPC) to `OTEL_EXPORTER_ENDPOINT`
 | `thrillhouse.reviews.total` | Counter: finished reviews by `outcome` (`completed`, `completed_degraded`, `failed`, `superseded`, `skipped`) and bounded `category` where applicable |
 | `thrillhouse.review.degradations` | Counter: degradation reasons recorded on `completed_degraded` reviews, tagged with `reason` |
 
-Stable attribute values share one taxonomy across `thrillhouse.reviews.total`, the database
-`reviewsession` row (`status`, `failurecategory`, `degradedreasons`), and outgoing webhook
-notifications:
+The same values are used in `thrillhouse.reviews.total`, the database `reviewsession` row
+(`status`, `failurecategory`, `degradedreasons`) and the outgoing webhook:
 
 - **`outcome` (`reviewsession.status`):** `completed` (clean completion), `completed_degraded`
   (posted with disclosed degradations), `failed`, `superseded` (abandoned because a newer head
-  took over — session and metric only, not a failure or notification), `skipped` (pre-publish
-  label-gate stand-down on `reviewsession` and metric; rate-limit and repository-queue skips
-  are metric-only with no session row).
+  took over; session row and metric only, no notification), `skipped` (a label filter stopped
+  the review before it posted: session row and metric; a rate-limit or full-queue skip: metric
+  only).
 - **`category` (`failure.category` / `failurecategory`):** `provider_key_rejected` (401/403 API
   key error), `provider_unavailable` (provider 5xx, 429 throttle, or network failure after
   retries), `ai_timeout`, `ai_context_window_exceeded`, `ai_response_truncated`,
@@ -2763,12 +2784,12 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   verdicts held on pending CI and the claims the verifier rejected on a head are
   kept in memory: lost on restart and not shared between replicas. Dashboard
   OAuth login sessions and the tickets that open live sockets are stored in
-  PostgreSQL (#23), so a restart keeps logins; every REST lookup reads the
+  PostgreSQL, so a restart keeps logins; every REST lookup reads the
   database, so a logout on any replica ends access at once, and each replica
   re-checks the sessions of its live WebSocket connections every 5 seconds, so a
   logout on another replica stops live events there within about 5 seconds. If
   the database cannot be read for 30 seconds, live events stop until it answers,
-  and the events sent in between are not replayed — reload the page. Review
+  and the events sent in between are not replayed, so reload the page. Review
   history and cost totals are stored in PostgreSQL. Multiple replicas are still
   not supported, because of the other in-memory state.
 - **Dashboard access.** GitHub OAuth only, for users who can read a repository
@@ -2885,16 +2906,17 @@ wrapper, `./mvnw`.
 
 ### Dev mode
 
-Dev mode reads a `.env` file in the project root, and the bot will not boot until
-`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET` and `AI_API_KEY`
-are set. The copied `.env.example` also sets the two OAuth placeholders, so the
-boot needs `DASHBOARD_SESSION_KEY` too: generate one with
-`openssl rand -base64 32`, or comment out `GITHUB_CLIENT_ID` and
-`GITHUB_CLIENT_SECRET` to run without dashboard login. Create the file first:
+Dev mode reads a `.env` file in the project root. Create it first:
 
 ```bash
 cp .env.example .env
 ```
+
+The bot does not start until `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`,
+`GITHUB_WEBHOOK_SECRET` and `AI_API_KEY` are set. `.env.example` also sets
+`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, so it needs
+`DASHBOARD_SESSION_KEY` too: generate one with `openssl rand -base64 32`, or
+comment those two out to run without dashboard login.
 
 Fill it in from your GitHub App (see [GitHub App setup](#github-app-setup)).
 `GITHUB_PRIVATE_KEY` must be a real PEM RSA key; placeholder text fails at boot.
@@ -2915,10 +2937,7 @@ GITHUB_PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIV
 
 `GITHUB_WEBHOOK_SECRET` and `AI_API_KEY` only need to be non-empty to boot, but
 webhooks and reviews need the real values. A webhook secret shorter than 16
-characters logs a warning at start. Dashboard OAuth is optional, but whenever
-`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set, `DASHBOARD_SESSION_KEY`
-is required too: generate one with `openssl rand -base64 32` and put it in `.env`,
-or the bot refuses to start. Then:
+characters logs a warning at start. Then:
 
 ```bash
 # Terminal 1: Smee proxy

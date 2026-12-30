@@ -12,7 +12,7 @@ The bot keeps eight tables in PostgreSQL, version 16 or later:
 
 | Table | Contents |
 |---|---|
-| `reviewsession` | One row per review: status, tokens, cost, elapsed time, failed model calls, model output and findings, shown on the dashboard |
+| `reviewsession` | One row per review: status, failure category, degradation reasons, what started it, tokens, cost, elapsed time, failed model calls, model output and findings, shown on the dashboard |
 | `pausedpr` | Pull requests silenced with `/pause` |
 | `finding_feedback` | 👍, 👎 and "not useful" replies on findings ([Finding feedback](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/FEEDBACK.md)) |
 | `review_learning` | Review learnings, when `REVIEW_LEARNINGS_ENABLED` is on |
@@ -49,13 +49,18 @@ another installation and starts fresh there. Renames need the App's
 **Repository** event; an App registered before it was in the manifest must
 tick it under **Permissions & events → Subscribe to events**.
 
-The bot deletes rows on its own: `finding_state` and `webhook_delivery` rows —
-expired delivery ids at startup and hourly, an installation's findings when the
-App is uninstalled (not when it is suspended), and a pull request's once it has
-been closed or merged for longer than `FINDINGS_RETENTION` (see below) — and the
-dashboard's own: expired session and ticket rows at startup and every 15 minutes,
-a session row at logout or when GitHub rejects its token, and a ticket row when
-it is redeemed. To purge
+The bot deletes these rows on its own:
+
+- expired `webhook_delivery` ids, at startup and hourly;
+- an installation's `finding_state` rows when the App is uninstalled (not when
+  it is suspended);
+- a pull request's `finding_state` rows once it has been closed or merged for
+  longer than `FINDINGS_RETENTION` (see below);
+- expired dashboard session and ticket rows, at startup and every 15 minutes;
+- a session row at logout or when GitHub rejects its token, and a ticket row
+  when it is redeemed.
+
+To purge
 the rest of an installation's data, for example after it was uninstalled for
 good, delete its rows by installation id (the `installation.id` of its webhook
 deliveries, or `installationid` in the tables), after taking a backup:
@@ -168,7 +173,7 @@ private gate (such as Cloudflare Access, Tailscale or a VPN), register
 URL and set `DASHBOARD_URL=https://<dashboard-host>` in `.env`.
 
 `GET /metrics` (when `PROMETHEUS_METRICS_ENABLED=true`) is unauthenticated and
-belongs behind the same private gate as the dashboard — do not route `/metrics`
+belongs behind the same private gate as the dashboard: do not route `/metrics`
 on the public webhook host.
 
 ## Health endpoints
@@ -253,7 +258,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: thrillhousebot
-          image: ghcr.io/devops-thiago/thrillhousebot:v0.9.0
+          image: ghcr.io/devops-thiago/thrillhousebot:v0.11.0
           ports:
             - containerPort: 8080
           securityContext:
@@ -322,8 +327,8 @@ default `terminationGracePeriodSeconds` is 30; the example above sets 45. Raise
 both when you raise `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`.
 
 A review that does not finish is not resumed; it is run again from the start.
-A review the drain interrupts records itself as failed, as described above. A
-crash, a `SIGKILL`, or a grace period too short for the recording leaves its
+A
+crash, a `SIGKILL`, or a grace period too short to record the failure leaves its
 session and its check run on GitHub in progress. On the next start the bot marks
 every session still in progress as failed with "Review interrupted before it finished
 (bot restart or crash)", keeping the tokens and cost it had spent, and logs how
@@ -337,7 +342,7 @@ waits for this. The log has one line for each:
 | Log line | Meaning |
 |---|---|
 | `Running the interrupted review of owner/repo #7 again: queued` | It runs again. It says `not now` instead when a review of the pull request is already queued or running |
-| `Not running the interrupted review of owner/repo #7 again: …` | It is not needed: the pull request was reviewed since, the review had posted its verdict, it was a re-run already, or the account or repository is no longer this one |
+| `Not running the interrupted review of owner/repo #7 again: …` | It is not needed: the pull request was reviewed since, the review had posted its verdict, it was a re-run already, or its account or repository is not the one it ran for |
 | `Automatic review skipped [reason=…] for owner/repo #7: …` | The pull request rules it out: `PULL_REQUEST_CLOSED`, `PAUSED`, or the reason of a trigger filter such as `DRAFT`. With `INTERRUPTED_NOT_RERUN`, GitHub could not be read. A `/review` is logged this way too |
 
 A re-run that is itself interrupted is not run again, so a review that takes the
@@ -347,10 +352,10 @@ arrives while a re-run waits for its turn stops it.
 A check run the interrupted review left in progress is concluded: as the review
 it had posted says, or as cancelled. The bot knows its check run by the session
 link on it, so with no `DASHBOARD_URL` it always ends as cancelled, and a
-`/review` replaces it. When GitHub fails at that moment, the bot asks again after
-the same waits as below, whether or not the review is running again by then. When
-GitHub refuses, for example because a force-push removed the commit, that is
-logged and stops nothing.
+`/review` replaces it. When GitHub fails at that moment, the bot asks again
+after 1, 2, 5, 10 and 20 minutes, whether or not the review is running again by
+then. When GitHub refuses, for example because a force-push removed the commit,
+that is logged and stops nothing.
 
 Keep the host's clock synchronised, for example with NTP, and set
 `DASHBOARD_URL`. To tell what an interrupted review had posted, the bot goes by
@@ -362,9 +367,9 @@ A review that had posted its verdict before the bot stopped is not run again,
 unless commits were pushed while the bot was down. Its session then carries the
 category `interrupted_after_posting`, and later reviews read its findings like
 any earlier round's. The next review of the pull request resolves the threads of
-the findings it closed. The rest of what it would have done after posting is
-lost: labels, the outgoing notification, and a verdict held on pending CI, which
-needs a manual `/review`.
+the findings the interrupted review closed. The rest of what it would have done
+after posting is lost: labels, the outgoing notification, and a verdict held on
+pending CI, which needs a manual `/review`.
 
 If GitHub cannot be read, each pull request is tried again after 1, 2, 5, 10 and
 20 minutes, then counted as skipped (`reason=INTERRUPTED_NOT_RERUN`). That does
@@ -437,20 +442,17 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From v0.11.0 the first start runs the migrations from V6 on. V9
-adds a nullable `statusround` column to `finding_state`: the review session that
-last set a finding's status, by which a lost write is told from a finding raised
-again. It is null on rows written before it, and the next review of an open pull
-request fills it on the rows whose finding it counts. An older row still open for
-a finding the stored reviews closed is counted and checked in every review until
-one of them closes it, since nothing shows which came last. V8 adds the
-`startedby` column to `reviewsession`, which says whether an event, a command or
-a restart started the review. V7 adds the `failurecategory` and `degradedreasons`
-columns to `reviewsession`. All three are empty on rows written before them. V6
-creates the
+From v0.11.0 the first start runs the migrations from V6 on. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
-hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
-and are shared by every replica on the database. From this version the bot
+hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart.
+V7 adds the `failurecategory` and `degradedreasons` columns to `reviewsession`.
+V8 adds its `startedby` column, which says whether an event, a command or a
+restart started the review. V9 adds a `statusround` column to `finding_state`:
+the review session that last set a finding's status. The new columns are empty
+on rows written before them, and the next review of an open pull request fills
+`statusround` on the rows whose finding it counts. A finding an earlier version
+closed and left open in `finding_state` is counted again on its open pull
+request until a review closes it. From this version the bot
 refuses to start while dashboard OAuth login is enabled and
 `DASHBOARD_SESSION_KEY` is not set. Every user is signed out once by the upgrade (the old sessions were
 in memory) and signs in again at their next visit.
@@ -463,21 +465,20 @@ row(s)`. Rows of a repository it cannot match (deleted, transferred to another
 account, or no longer installed) stay hidden from the dashboard and from later
 reviews; the bot tries them again on every start. So do rows stored before the
 matched repository was created: they belong to an earlier repository of the same
-name that was deleted. A name is not proof on its own, since a repository renamed
-or transferred to a deleted one's name keeps its creation date, so a review
-session is filled only when the commit it reviewed is found in the matched
-repository, and feedback and learnings only when every earlier session of their
-pull request was. So feedback or a learning on a pull request with no stored
-review session, or with a session whose commit cannot be found, stays hidden.
-Each start looks up at most 100 distinct commits, in a random order, and logs
-`Scope backfill: looked up N reviewed commit(s): F found, A absent, E failed; L
-left for the next start`; the rest are looked up on later starts. The lookups
-stop early, with a warning that says how many were left, when GitHub throttles
-them or after 5 failures in a row, and no new lookup starts once 60 seconds have
-passed (the one in flight still finishes or times out). A session whose commit
-cannot be found stays hidden. A pause it cannot match is
-still honored, and `/resume` lifts it. If GitHub cannot be reached, nothing is
-written and the next start tries again.
+name that was deleted. A name is not proof on its own, since a repository
+renamed or transferred to a deleted one's name keeps its creation date, so a
+review session is filled only when the commit it reviewed is found in the
+matched repository, and feedback and learnings only when every earlier session
+of their pull request was. So feedback or a learning on a pull request with no
+stored review session, or with a session whose commit cannot be found, stays
+hidden. Each start looks up at most 100 distinct commits, in a random order, and
+logs `Scope backfill: looked up N reviewed commit(s): F found, A absent, E
+failed; L left for the next start`; the rest are looked up on later starts. The
+lookups stop early, with a warning that says how many were left, when GitHub
+throttles them or after 5 failures in a row, and no new lookup starts once 60
+seconds have passed (the one in flight still finishes or times out). A pause it
+cannot match is still honored, and `/resume` lifts it. If GitHub cannot be
+reached, nothing is written and the next start tries again.
 
 To upgrade:
 

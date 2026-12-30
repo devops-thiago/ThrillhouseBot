@@ -15,10 +15,9 @@ Create the GitHub App, configure credentials and start the bot with Docker Compo
 ## 1. Create the GitHub App
 
 The bot authenticates as a GitHub App, so the app must exist before the bot
-starts. Unlike SaaS reviewers where the vendor owns and operates one shared App,
-a self-hosted instance signs API calls with your own App private key and
-receives webhooks directly from GitHub on your host — so each self-hosted
-deployment creates its own GitHub App.
+starts. A self-hosted instance signs API calls with your own App private key and
+receives webhooks from GitHub on your host, so each deployment creates its own
+GitHub App.
 
 Open the **[hosted installer](/ThrillhouseBot/install.html)**, enter the bot's
 public hostname and click **Create ThrillhouseBot GitHub App**. The page builds
@@ -35,7 +34,7 @@ Five fields are optional:
 - **Webhook host** overrides the public HTTPS host (or Smee channel URL) where
   GitHub delivers `/api/webhook`.
 - **Dashboard / OAuth callback host** overrides the host used for the App URL,
-  setup redirect and OAuth callback (`/api/auth/callback`) — useful when the
+  setup redirect and OAuth callback (`/api/auth/callback`), useful when the
   dashboard stays private behind Cloudflare Access or Tailscale.
 - **Organization** registers the app under that organization instead of your
   personal account.
@@ -67,11 +66,11 @@ gh api --method POST /app-manifests/<code>/conversions \
   | java scripts/GenEnv.java --host <your-host>
 ```
 
-When webhooks and the dashboard live on separate hosts, pass the **dashboard
-host** to `--host` (it sets `DASHBOARD_URL`; loopback hosts like
-`localhost:8080` default to `http://`, and an explicit `https://` scheme — or
-`http://` on loopback hosts `localhost`, `127.0.0.1` and `[::1]` — is
-preserved). When the App slug differs from the
+When webhooks and the dashboard use separate hosts, pass the **dashboard host**
+to `--host`, which sets `DASHBOARD_URL`. An explicit `https://` is kept.
+`http://` is kept only for the loopback hosts `localhost`, `127.0.0.1` and
+`[::1]`, which also default to it when given without a scheme
+(`localhost:8080`). When the App slug differs from the
 default (`thrillhousebot` / `thrillhouse-bot`), the script also writes
 `GITHUB_BOT_LOGINS=<slug>[bot]`. It also writes a new random
 `DASHBOARD_SESSION_KEY`, which dashboard login needs, and leaves `AI_API_KEY`
@@ -145,7 +144,7 @@ registers the origin it's served from, without the Smee webhook-root handling.
 In a homelab or private-network setup you do not need to expose the dashboard on
 the public internet:
 
-- **Public host (tunnel or reverse proxy):** expose **only**
+- **Public host (tunnel or reverse proxy):** expose only
   `POST /api/webhook` to GitHub (`https://<webhook-host>/api/webhook`). GitHub
   signs every delivery with `GITHUB_WEBHOOK_SECRET`, and the bot verifies the
   HMAC signature before processing.
@@ -154,8 +153,8 @@ the public internet:
   App's OAuth **Callback URL**. Set `DASHBOARD_URL=https://<dashboard-host>` in
   `.env` (or pass `--host <dashboard-host>` to `scripts/GenEnv.java`).
 - **Keep `/metrics` private:** when `PROMETHEUS_METRICS_ENABLED=true`,
-  `GET /metrics` is **unauthenticated** and belongs behind the same private gate
-  as the dashboard — never expose `/metrics` on the public webhook host.
+  `GET /metrics` needs no login, so it belongs behind the same private gate as
+  the dashboard.
 - **Custom App name/slug:** if you set a custom **App name** in the installer,
   keep `GITHUB_BOT_LOGINS=<slug>[bot]` in `.env` (`scripts/GenEnv.java` writes
   it automatically) so loop protection, `/resolve` and summary deduplication
@@ -191,6 +190,9 @@ The bot is running on `http://localhost:8080`, because the Compose file sets
 webhooks, or give the bot a certificate with `TLS_CERT_FILE` and
 `TLS_KEY_FILE` to serve HTTPS itself. Eligible pull requests on installed repositories
 are reviewed automatically; drafts and configured filters can prevent a review.
+
+To use a managed PostgreSQL, set `DATABASE_URL`; the server has to be PostgreSQL
+16 or later.
 
 ## Next steps
 
