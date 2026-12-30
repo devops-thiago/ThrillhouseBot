@@ -968,13 +968,15 @@ also posts a finding through the publisher and finds its thread from the stored 
   keep whether `resolved` was a fix or a clear, so the reply says "fixed or cleared"), a row without
   a title (the review matches one by a description no row keeps), two rows posted as one name, the
   file only, nothing. All of that is said of a directive's own line, and of the first place on it;
-  for a `resolved` directive whose line gives no place, the first line of its text that gives one
-  and does not end in `?` (unless it names a matched finding) stands for it (`lineOf`, #1924;
-  `directiveUses` blanks fenced code and blockquotes across the whole comment before slicing so a
-  fence after a bare directive cannot split across `naming` and `others`, and moves only a
-  `?`-ending line wrapped after a bare `resolved` into `others` ahead of text above the directive,
-  keeping declarative wrapped lines in `naming`; `isMatchedBy` reads each directive's resolved
-  line). Every other line, a reason or a note, may be plain prose about a finding
+  for a `resolved` directive whose line gives no place, a `?`-ending line wrapped below a bare one
+  that names a finding on record (`namesKnown`), or else the first line of its text that gives a
+  place and does not end in `?` (unless it names a finding on record), stands for it (`lineOf`,
+  #1924; `directiveUses` blanks fenced code and blockquotes across the whole comment before slicing
+  so a fence after a bare directive cannot split across `naming` and `others`, and moves only a
+  `?`-ending line wrapped after a bare `resolved` out of `naming` into `wrapped`, keeping
+  declarative wrapped lines in `naming` and `others` as `above` then `below`; `isMatchedBy` reads
+  each directive's resolved line). Every other line, a reason or a note, may be plain prose about a
+  finding
   the comment matched, so nothing is said against it (`answerAside`): it gets at most the directive
   for an open, unmatched finding whose `path:line` it opens with, after a bullet or the word. In a
   `resolved` comment, which the review reads whole, a closed finding it names is still listed. A

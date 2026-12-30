@@ -2671,6 +2671,9 @@ class DirectiveFeedbackTest {
         expectedOtherLine,
         ack("@thrillhousebot resolved The injection in src/A.java:99 is gone", sql));
     assertEquals(
+        expectedOtherLine,
+        ack("@thrillhousebot resolved\r\nThe injection in src/A.java:99 is gone\r\n", sql));
+    assertEquals(
         """
         This comment names no open finding on record by both its `path:line` and title.
 
@@ -2710,6 +2713,7 @@ class DirectiveFeedbackTest {
   @ValueSource(
       strings = {
         "@thrillhousebot resolved\nsrc/A.java:5 was fine?",
+        "@thrillhousebot resolved\r\nsrc/A.java:5 was fine?\r\n",
         "@thrillhousebot resolved\nsrc/A.java:5 was fine?   ",
         "@thrillhousebot resolved\nsrc/A.java:99 was fine?   ",
         "@thrillhousebot resolved\nThe injection in src/A.java:99 is gone?",
@@ -2943,6 +2947,12 @@ class DirectiveFeedbackTest {
     assertEquals(
         expectedQuestionTitle,
         ack(
+            "@thrillhousebot resolved\r\nsrc/A.java:5 — Should this return null?\r\n",
+            questionTitle,
+            other));
+    assertEquals(
+        expectedQuestionTitle,
+        ack(
             "@thrillhousebot resolved these:\n- src/A.java:5 — Should this return null?",
             questionTitle,
             other));
@@ -2981,6 +2991,202 @@ class DirectiveFeedbackTest {
             src/A.java:5 was fine?
             """,
             sql));
+  }
+
+  @Test
+  void aClosedOrAmbiguousQuestionTitledFindingBelowABareResolvedDirectiveIsAnswered() {
+    var closed = row("src/A.java", 5, "Should this return null?", FindingLedger.RESOLVED);
+    var expectedClosed =
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/A.java:5` — Should this return null? (fixed or cleared)""";
+    assertEquals(
+        expectedClosed,
+        ack(
+            """
+            @thrillhousebot resolved
+            src/A.java:5 — Should this return null?
+            """,
+            closed));
+    assertEquals(
+        expectedClosed,
+        ack(
+            """
+            src/Z.java:99 is unrelated.
+
+            @thrillhousebot resolved
+            src/A.java:5 — Should this return null?
+            """,
+            closed));
+    assertEquals(
+        expectedClosed,
+        ack(
+            """
+            @thrillhousebot resolved
+            Fixed src/A.java:5 — Should this return null?
+            src/Z.java:99 is unrelated.
+            """,
+            closed));
+
+    var ambiguous =
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Two findings on record read as the same `path:line`, so a comment here matches neither. Reply on the finding's own thread:
+
+        - `src/ab.java:5`""";
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Two findings on record read as the same `path:line`, so a comment here matches neither. Reply on the finding's own thread:
+
+        - `src/ab.java:5`
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            @thrillhousebot resolved
+            src/ab.java:5 — Should this return null?
+            """,
+            openRow("src/a\u200Bb.java", 5, "Should this return null?"),
+            openRow("src/ab.java", 5, "Should this return null?")));
+    assertEquals(
+        ambiguous,
+        ack(
+            """
+            @thrillhousebot resolved
+            src/ab.java:5 — Should this return null?
+            """,
+            row("src/a\u200Bb.java", 5, "Should this return null?", FindingLedger.RESOLVED),
+            row("src/ab.java", 5, "Should this return null?", FindingLedger.JUSTIFIED)));
+  }
+
+  @Test
+  void aMidSentenceQuestionBelowABareResolvedDirectiveThatNamesAFindingIsNotShadowed() {
+    var sql = openRow("src/A.java", 5, "SQL injection");
+    var questionTitle = openRow("src/A.java", 5, "Should this return null?");
+    var race = openRow("src/B.java", 10, "Race");
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            src/Z.java:99 is unrelated.
+
+            @thrillhousebot resolved
+            Did we clear src/A.java:5 — SQL injection?
+            """,
+            sql));
+    var expectedQuestionTitle =
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — Should this return null?
+
+        Anything not matched stays open.""";
+    assertEquals(
+        expectedQuestionTitle,
+        ack(
+            """
+            @thrillhousebot resolved
+            Fixed src/A.java:5 — Should this return null?
+            src/Z.java:99 is unrelated.
+            """,
+            questionTitle));
+    assertEquals(
+        expectedQuestionTitle,
+        ack(
+            """
+            src/Z.java:99 is unrelated.
+
+            @thrillhousebot resolved
+
+            Fixed src/A.java:5 — Should this return null?
+            """,
+            questionTitle));
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/B.java:10` — Race
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            Did we fix src/A.java:5 — SQL injection?
+
+            @thrillhousebot resolved
+
+            - src/B.java:10
+            """,
+            sql,
+            race));
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        The file has findings on record, but none at:
+
+        - `src/B.java:99`
+
+        Open in the same file:
+
+        ```
+        @thrillhousebot resolved `src/B.java:10` — Race
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            Did we fix src/A.java:5 — SQL injection?
+
+            @thrillhousebot resolved these:
+
+            - src/B.java:99
+            """,
+            sql,
+            race));
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        The file has findings on record, but none at:
+
+        - `src/B.java:99`
+
+        Open in the same file:
+
+        ```
+        @thrillhousebot resolved `src/B.java:10` — Race
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            Did we fix src/A.java:5 — SQL injection?
+
+            @thrillhousebot resolved these:
+
+            - src/B.java:99
+            """,
+            row("src/A.java", 5, "SQL injection", FindingLedger.RESOLVED),
+            race));
   }
 
   @Test

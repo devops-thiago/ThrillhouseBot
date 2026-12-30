@@ -1770,11 +1770,14 @@ public class FollowUpAnalyzer {
    * @param read whether it is a directive; {@code false} for a line that opens with the word and
    *     goes on with a {@code path:line}, as a directive would, but not right after the mention
    * @param naming its own line(s) as {@link #namingText}
+   * @param wrapped a {@code ?}-ending line wrapped below a bare {@code resolved}, as {@link
+   *     #namingText}, checked ahead of {@code others} only when it names a finding on record; empty
+   *     otherwise
    * @param others the lines below it up to the next directive: for {@code declined} its reason, for
    *     {@code resolved} more lines it names findings on, which for the comment's first one are
    *     also those above every directive
    */
-  record DirectiveUse(String word, boolean read, String naming, String others) {}
+  record DirectiveUse(String word, boolean read, String naming, String wrapped, String others) {}
 
   /**
    * Every directive in {@code body}, or, in a comment with none, the lines meant as one that no
@@ -1797,27 +1800,25 @@ public class FollowUpAnalyzer {
       var raw = ownNaming(written, lineStarts, spans, i);
       var below = linesBelow(writtenLines, spans, i);
       if (span.clear()) {
-        // Only a question line wrapped after a bare resolved moves to its body, ahead of anything
-        // above the directive, so DirectiveFeedback.lineOf skips unmatched questions while
-        // declarative wrapped lines stay in naming (#1924). Fenced blocks and blockquotes are
-        // blanked over the whole comment before slicing so a fence opening on the wrapped line
-        // cannot split across raw and below.
+        // Only a question line wrapped after a bare resolved leaves naming, into wrapped, so
+        // DirectiveFeedback.lineOf uses it ahead of others only when it names a finding on record
+        // and skips unmatched questions while declarative wrapped lines stay in naming (#1924).
+        // Fenced blocks and blockquotes are blanked over the whole comment before slicing so a
+        // fence opening on the wrapped line cannot split across raw and below.
         var split = nthLineFeed(raw, span.wordLine() - span.firstLine() + 1);
-        String naming;
-        String others;
+        var naming = raw;
+        var wrapped = "";
         if (split >= 0 && raw.substring(split + 1).stripTrailing().endsWith("?")) {
           naming = raw.substring(0, split);
-          others = raw.substring(split + 1) + "\n" + below + "\n" + above;
-        } else {
-          naming = raw;
-          others = above + "\n" + below;
+          wrapped = MarkdownProse.withCodeSpans(raw.substring(split + 1)).strip();
         }
         uses.add(
             new DirectiveUse(
                 CLEAR_WORD,
                 true,
                 MarkdownProse.withCodeSpans(naming),
-                MarkdownProse.withCodeSpans(others)));
+                wrapped,
+                MarkdownProse.withCodeSpans(above + "\n" + below)));
         above = "";
       } else {
         uses.add(
@@ -1825,6 +1826,7 @@ public class FollowUpAnalyzer {
                 DECLINE_WORD,
                 true,
                 MarkdownProse.withCodeSpans(raw),
+                "",
                 MarkdownProse.withCodeSpans(below)));
       }
     }
@@ -1896,7 +1898,7 @@ public class FollowUpAnalyzer {
         ? List.of()
         : List.of(
             new DirectiveUse(
-                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
+                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), "", ""));
   }
 
   /**

@@ -360,7 +360,9 @@ final class DirectiveFeedback {
     for (var i = 0; i < uses.size(); i++) {
       var use = uses.get(i);
       directiveLines.add(
-          RESOLVED.equals(use.word()) ? lineOf(use.naming(), othersByUse.get(i)) : use.naming());
+          RESOLVED.equals(use.word())
+              ? lineOf(use.naming(), use.wrapped(), othersByUse.get(i))
+              : use.naming());
     }
     for (var i = 0; i < uses.size(); i++) {
       answer(uses.get(i), directiveLines.get(i), othersByUse.get(i));
@@ -370,8 +372,9 @@ final class DirectiveFeedback {
   /**
    * Answers a directive: its own line in full, by what is on record at the first place it names,
    * and every other place and line by no more than {@link #answerAside}. For a {@code resolved} one
-   * whose line gives no place, the first line of its text that gives one and is not an unmatched
-   * question stands for it.
+   * whose line gives no place, a {@code ?}-ending line wrapped below it that names a finding on
+   * record, or else the first line of its text that gives a place and is not a question naming no
+   * finding on record, stands for it.
    */
   private void answer(FollowUpAnalyzer.DirectiveUse use, String text, List<String> others) {
     var places = placesOn(text);
@@ -396,16 +399,20 @@ final class DirectiveFeedback {
   }
 
   /**
-   * The line that names the finding of a {@code resolved} directive: its own, or, when that gives
-   * no place, the first of {@code others} that opens with one, or else has a finding at one,
-   * skipping lines ending in {@code ?} unless they name a matched finding.
+   * The line that names the finding of a {@code resolved} directive: its own, or a {@code ?}-ending
+   * line wrapped below a bare one when it names a finding on record, or else the first of {@code
+   * others} that opens with a place or has a finding at one, skipping lines ending in {@code ?}
+   * unless they name a finding on record.
    */
-  private String lineOf(String own, List<String> others) {
+  private String lineOf(String own, String wrapped, List<String> others) {
     if (FollowUpAnalyzer.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
       return own;
     }
+    if (namesKnown(wrapped)) {
+      return wrapped;
+    }
     var statements =
-        others.stream().filter(line -> !line.endsWith("?") || namesMatched(line)).toList();
+        others.stream().filter(line -> !line.endsWith("?") || namesKnown(line)).toList();
     return statements.stream()
         .filter(DirectiveFeedback::opensWithAPlace)
         .findFirst()
@@ -413,8 +420,8 @@ final class DirectiveFeedback {
         .orElse(own);
   }
 
-  private boolean namesMatched(String line) {
-    return matched.stream().anyMatch(known -> known.isNamedOn(line));
+  private boolean namesKnown(String line) {
+    return onRecord.stream().anyMatch(known -> known.isNamedOn(line));
   }
 
   private static boolean opensWithAPlace(String line) {
