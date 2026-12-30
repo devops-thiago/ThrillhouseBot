@@ -3907,8 +3907,13 @@ class PrSummaryGeneratorTest {
     "en, 2. It implements what the issue asks.",
     "en, > 2. It implements what the issue asks.",
     "en, '1. It implements what the issue asks.\n2. It delivers everything the issue requires.'",
+    "en, '1.\n2. It implements what the issue asks.'",
+    "en, '1. It implements what the issue asks.\n2.\n3. It delivers everything the issue requires.'",
+    "en, '> 1.\n> 2. It implements what the issue asks.'",
     "pt-BR, 2. Implementa o que a issue pede.",
-    "pt-BR, > 2. Implementa o que a issue pede."
+    "pt-BR, > 2. Implementa o que a issue pede.",
+    "pt-BR, '1.\n2. Implementa o que a issue pede.'",
+    "pt-BR, '1. Implementa o que a issue pede.\n2.\n3. Implementa tudo o que a issue pede.'"
   })
   void aPurposeTheScreenCutsWholeIsReplacedByTheComputedLead(String language, String purpose) {
     var summary = withGap(purpose, "", language, paths307());

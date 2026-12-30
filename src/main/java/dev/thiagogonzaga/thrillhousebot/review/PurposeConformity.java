@@ -642,8 +642,8 @@ final class PurposeConformity {
   /**
    * A numbered list marker ({@code 1.}, {@code 2)}, up to 9 digits as in Markdown and {@link
    * PurposeLead}), with optional leading blockquote markers ({@code >}), opening a sentence or a
-   * line inside it, followed either by the end of the sentence (when the sentence splitter already
-   * broke after it) or by horizontal space and text.
+   * line inside it, followed either by the end of the line or sentence (when empty or when the
+   * sentence splitter already broke after it) or by horizontal space and text.
    */
   private static final Pattern LINE_LIST_NUMBER =
       Pattern.compile(
@@ -651,9 +651,9 @@ final class PurposeConformity {
               + HORIZONTAL_SPACE
               + "*+((?:>"
               + HORIZONTAL_SPACE
-              + "*+)*+\\d{1,9}[.)])(?=\\z|"
+              + "*+)*+\\d{1,9}[.)])(?=\\z|\\R|"
               + HORIZONTAL_SPACE
-              + "++[^\\s\\p{Zs}])");
+              + "++(?:\\z|\\R|[^\\s\\p{Zs}]))");
 
   /**
    * A numbered list marker at the start of a line's content (after leading indentation and any
@@ -668,7 +668,7 @@ final class PurposeConformity {
 
   /** A non-paragraph Markdown block at the start of a line's content: fence, heading or table. */
   private static final Pattern NON_PARAGRAPH_BLOCK =
-      Pattern.compile("(?:```|~~~|\\||#{1,6}(?:\\z|" + HORIZONTAL_SPACE + "))");
+      Pattern.compile("(?:`{3,}+[^`]*+\\z|~~~|\\||#{1,6}(?:\\z|" + HORIZONTAL_SPACE + "))");
 
   /** A single line break followed by horizontal indentation: a wrapped list item's continuation. */
   private static final Pattern INDENTED_BREAK =
@@ -767,11 +767,11 @@ final class PurposeConformity {
       return new Screened(purpose, false, false);
     }
     dropBareListNumbers(text, parts, results);
+    if (!hasKeptSentence(parts, results)) {
+      return new Screened("", true, true);
+    }
     var kept = joinKept(text, parts, results);
     var leadCut = results.getFirst() == null;
-    if (kept.isEmpty()) {
-      return new Screened("", true, leadCut);
-    }
     var lead = purpose.substring(0, purpose.length() - purpose.stripLeading().length());
     var tail = purpose.substring(purpose.stripTrailing().length());
     return new Screened(lead + kept + tail, true, leadCut);
@@ -1426,7 +1426,7 @@ final class PurposeConformity {
     var cursor = 0;
     for (var sentence : sentences) {
       var start = text.indexOf(sentence, cursor);
-      addParts(sentence, start, orderedLines, parts);
+      addParts(text, sentence, start, orderedLines, parts);
       cursor = start + sentence.length();
     }
     return parts;
@@ -1440,6 +1440,7 @@ final class PurposeConformity {
     private BlockState state = BlockState.NONE;
     private int quoteDepth;
     private int listIndent = -1;
+    private char listDelimiter;
 
     List<LineSpan> orderedListLines(String text, List<CodeSpans.Span> codeSpans) {
       var accepted = new ArrayList<LineSpan>();
@@ -1461,10 +1462,7 @@ final class PurposeConformity {
         String text, int lineStart, int lineEnd, List<CodeSpans.Span> codeSpans) {
       var trimmedEnd = trimTrailingHorizontalSpace(text, lineStart, lineEnd);
       var prefix = linePrefix(text, lineStart, trimmedEnd);
-      if (prefix.quoteDepth() > quoteDepth) {
-        reset();
-      }
-      quoteDepth = prefix.quoteDepth();
+      updateQuoteDepth(prefix.quoteDepth());
       var pos = prefix.contentStart();
       if (pos == trimmedEnd) {
         reset();
@@ -1481,19 +1479,39 @@ final class PurposeConformity {
       return false;
     }
 
+    private void updateQuoteDepth(int newDepth) {
+      if (newDepth > quoteDepth) {
+        reset();
+      } else if (newDepth < quoteDepth && state == BlockState.LIST) {
+        state = BlockState.PARAGRAPH;
+        listIndent = -1;
+        listDelimiter = 0;
+      }
+      quoteDepth = newDepth;
+    }
+
     private boolean acceptOrdered(String text, LinePrefix prefix, Matcher ordered) {
       var hasContent = ordered.start(2) >= 0;
-      if (insideParagraph(prefix.indent()) && !("1".equals(ordered.group(1)) && hasContent)) {
+      var delimiter = text.charAt(ordered.end(1));
+      if (!canOpenOrderedItem(prefix.indent(), delimiter, ordered.group(1), hasContent)) {
         return false;
       }
       state = BlockState.LIST;
       var markerEnd = hasContent ? ordered.end(2) : ordered.end();
       listIndent = advanceColumn(prefix.indent(), text, prefix.contentStart(), markerEnd);
+      listDelimiter = delimiter;
       return true;
     }
 
-    private boolean insideParagraph(int indent) {
-      return state == BlockState.PARAGRAPH || (state == BlockState.LIST && indent >= listIndent);
+    private boolean canOpenOrderedItem(
+        int indent, char delimiter, String number, boolean hasContent) {
+      if (state == BlockState.NONE) {
+        return true;
+      }
+      if (state == BlockState.LIST && indent < listIndent && delimiter == listDelimiter) {
+        return true;
+      }
+      return "1".equals(number) && hasContent;
     }
 
     private void advanceNonOrdered(String text, LinePrefix prefix, int trimmedEnd) {
@@ -1502,6 +1520,7 @@ final class PurposeConformity {
       if (bullet.lookingAt()) {
         state = BlockState.LIST;
         listIndent = advanceColumn(prefix.indent(), text, pos, bullet.end());
+        listDelimiter = 0;
       } else if (NON_PARAGRAPH_BLOCK.matcher(text).region(pos, trimmedEnd).lookingAt()) {
         reset();
       } else if (state == BlockState.NONE) {
@@ -1512,12 +1531,13 @@ final class PurposeConformity {
     private void reset() {
       state = BlockState.NONE;
       listIndent = -1;
+      listDelimiter = 0;
     }
   }
 
   /** Splits any accepted list number out of {@code sentence} into {@code out}. */
   private static void addParts(
-      String sentence, int offset, List<LineSpan> orderedLines, List<Part> out) {
+      String text, String sentence, int offset, List<LineSpan> orderedLines, List<Part> out) {
     var matcher = LINE_LIST_NUMBER.matcher(sentence);
     var cursor = 0;
     while (matcher.find()) {
@@ -1526,7 +1546,7 @@ final class PurposeConformity {
       if (!inOrderedListLine(offset + markerStart, orderedLines)) {
         continue;
       }
-      addBeforeMarker(sentence, cursor, matcher.start(), offset, out);
+      addBeforeMarker(text, offset + cursor, offset + matcher.start(), out);
       out.add(new Part(matcher.group(1), offset + markerStart, offset + markerEnd, true));
       cursor = skipHorizontalSpace(sentence, markerEnd, sentence.length());
     }
@@ -1558,11 +1578,10 @@ final class PurposeConformity {
    * Adds the text in {@code [from, to)} before a line-opening marker, without trailing space or
    * trailing blank blockquote lines ({@code >}).
    */
-  private static void addBeforeMarker(
-      String sentence, int from, int to, int offset, List<Part> out) {
-    var end = trimTrailingBlankLines(sentence, from, to);
+  private static void addBeforeMarker(String text, int from, int to, List<Part> out) {
+    var end = trimTrailingBlankLines(text, from, to);
     if (end > from) {
-      out.add(new Part(sentence.substring(from, end), offset + from, offset + end, false));
+      out.add(new Part(text.substring(from, end), from, end, false));
     }
   }
 
@@ -1573,11 +1592,11 @@ final class PurposeConformity {
       while (end > from && isUnicodeSpace(text.charAt(end - 1))) {
         end--;
       }
-      if (end == from) {
+      if (end <= from) {
         return from;
       }
       var lineStart = lastLineStart(text, from, end);
-      if (!isBlankBlockquote(text, lineStart, end)) {
+      if (!startsLine(text, lineStart) || !isBlankBlockquote(text, lineStart, end)) {
         return end;
       }
       end = lineStart;
@@ -1586,10 +1605,14 @@ final class PurposeConformity {
 
   private static int lastLineStart(String text, int from, int end) {
     var at = end;
-    while (at > from && LINE_BREAK_CHARS.indexOf(text.charAt(at - 1)) < 0) {
+    while (at > from && !isLineBreak(text.charAt(at - 1))) {
       at--;
     }
     return at;
+  }
+
+  private static boolean startsLine(String text, int pos) {
+    return pos == 0 || isLineBreak(text.charAt(pos - 1));
   }
 
   private static boolean isBlankBlockquote(String text, int from, int end) {
@@ -1644,11 +1667,25 @@ final class PurposeConformity {
   }
 
   private static boolean isUnicodeSpace(char c) {
-    return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    return Character.isWhitespace(c) || Character.isSpaceChar(c) || isLineBreak(c);
+  }
+
+  private static boolean isLineBreak(char c) {
+    return LINE_BREAK_CHARS.indexOf(c) >= 0;
   }
 
   private static boolean isHorizontalSpace(char c) {
-    return c == '\t' || Character.isSpaceChar(c);
+    return c == '\t' || Character.getType(c) == Character.SPACE_SEPARATOR;
+  }
+
+  /** Whether at least one non-marker sentence part survived screening. */
+  private static boolean hasKeptSentence(List<Part> parts, List<String> results) {
+    for (int i = 0; i < parts.size(); i++) {
+      if (!parts.get(i).listNumber() && results.get(i) != null) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -1983,6 +1983,38 @@ class PurposeConformityTest {
         Arguments.of(
             ReviewLanguage.ENGLISH,
             """
+            1.
+            2. It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2.
+            3. It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1)
+            2) It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1.
+            > 2. It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1.
+            2. Implementa o que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2.
+            3. Implementa tudo o que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
             2. It implements what the issue asks.
                It delivers everything the issue requires."""),
         Arguments.of(
@@ -2242,6 +2274,27 @@ class PurposeConformityTest {
         Arguments.of(
             ReviewLanguage.ENGLISH,
             """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               -\u00A0It adds the tests.""",
+            """
+            1. It adds the store.
+               -\u00A0It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2.\u00A0It adds the tests.""",
+            withBlockLead("2.\u00A0It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2)\u00A0It adds the tests.""",
+            withBlockLead("2)\u00A0It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
             Changes:
             1. It implements what the issue asks.
             2. It adds the tests.""",
@@ -2297,6 +2350,34 @@ class PurposeConformityTest {
             1.
 
             3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.
+            2. It implements what the issue asks.
+            3. It adds the tests.""",
+            """
+            1.
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) >
+            2) It implements what the issue asks.""",
+            "1) >"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) >
+            >
+            2) It implements what the issue asks.""",
+            "1) >"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1) >
+            > 2) It implements what the issue asks.""",
+            "> 1) >"),
         Arguments.of(
             ReviewLanguage.ENGLISH,
             """
@@ -2536,6 +2617,110 @@ class PurposeConformityTest {
             25. It explains as the issue describes.""",
             """
             It moves the build to Java
+            25."""),
+        // Decreasing blockquote depth demotes an inner list to a paragraph rather than leaking it.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > > 1. It adds the store.
+            > It moves the build to Java
+            > 25. It implements what the issue asks.""",
+            """
+            > > 1. It adds the store.
+            > It moves the build to Java
+            > 25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            25. It implements what the issue asks.""",
+            """
+            > 1. It adds the store.
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            > It moves the build to Java
+            25."""),
+        // CommonMark: an ordered marker != 1 cannot continue a bullet list or a different
+        // delimiter.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            - It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            2. It implements what the issue asks.""",
+            """
+            - It adds the store.
+            2."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            1) It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            - It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. Outer:
+               - Inner bullet
+               It moves to Java
+               25. It implements what the issue asks.""",
+            """
+            1. Outer:
+               - Inner bullet
+               It moves to Java
+               25."""),
+        // An inline triple-backtick code span is not a fenced code block.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses
+            ```foo```
+            25. It implements what the issue asks.""",
+            """
+            It uses
+            ```foo```
             25."""));
   }
 
@@ -2648,14 +2833,47 @@ class PurposeConformityTest {
             ReviewLanguage.ENGLISH,
             """
             - It adds the store.
+
             2. It implements what the issue asks.""",
             "- It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            1. It implements what the issue asks.""",
+            "- It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            - It adds the store.
+            1. It implements what the issue asks.""",
+            """
+            Changes:
+            - It adds the store."""),
         Arguments.of(
             ReviewLanguage.ENGLISH,
             """
             ## Changes
             2. It implements what the issue asks.""",
             "## Changes"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > ## Heading
+            2. It implements what the issue asks.""",
+            "> ## Heading"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            ```java
+            int a = 1;
+            ```
+            2. It implements what the issue asks.""",
+            """
+            ```java
+            int a = 1;
+            ```"""),
         Arguments.of(
             ReviewLanguage.ENGLISH,
             """
@@ -2696,6 +2914,34 @@ class PurposeConformityTest {
         """
         1. It adds the store.
         2. It adds the tests.""");
+  }
+
+  /**
+   * Unicode line breaks ({@code U+0085} NEL, {@code U+2028} LS, {@code U+2029} PS) before a
+   * numbered list item terminate cleanly (#1886).
+   */
+  @Test
+  void unicodeLineBreaksBeforeNumberedListItemsTerminateCleanly() {
+    var plain = "Changes:\u0085\u00851. It implements what the issue asks.";
+    var quoted = "> Changes:\u0085>\u0085> 2. It implements what the issue asks.";
+    var leadingBlankQuote = "> \u0085> 2. It implements what the issue asks.";
+    var lineSeparator = "1.\u2028\u20282. It implements what the issue asks.";
+    var paragraphSeparator = "1.\u2029\u20292. It implements what the issue asks.";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> {
+          assertEquals(
+              "Changes:", PurposeConformity.screen(answer(plain), true, PATHS).prPurpose());
+          assertEquals(
+              "> Changes:", PurposeConformity.screen(answer(quoted), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(leadingBlankQuote), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(lineSeparator), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(paragraphSeparator), true, PATHS).prPurpose());
+        });
   }
 
   /** Thousands of blank lines, blockquotes or list items are screened in linear time (#1886). */

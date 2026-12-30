@@ -89,7 +89,8 @@ final class PurposeLead {
    * heading, a quote or a table row.
    */
   private static final Pattern BLOCK_START =
-      Pattern.compile("(?:```|~~~|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|#{1,6}[ \\t]|>|\\|)");
+      Pattern.compile(
+          "(?:```|~~~|[-*+][\\t\\p{Zs}]|\\d{1,9}[.)][\\t\\p{Zs}]|#{1,6}[\\t\\p{Zs}]|>|\\|)");
 
   private PurposeLead() {}
 
