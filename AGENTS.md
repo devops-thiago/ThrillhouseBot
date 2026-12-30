@@ -969,11 +969,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   a title (the review matches one by a description no row keeps), two rows posted as one name, the
   file only, nothing. All of that is said of a directive's own line, and of the first place on it;
   for a `resolved` directive whose line gives no place, the first line of its text that gives one
-  and does not end in `?` (unless it names a matched finding) stands for it (`lineOf`, #1924; lines
-  wrapped after a bare `resolved` stay in its body ahead of text above the directive in
-  `directiveUses`, so questions on them are skipped without earlier prose shadowing them, and
-  `isMatchedBy` reads each directive's resolved line). Every other
-  line, a reason or a note, may be plain prose about a finding
+  and does not end in `?` (unless it names a matched finding) stands for it (`lineOf`, #1924;
+  `directiveUses` blanks fenced code and blockquotes across the whole comment before slicing so a
+  fence after a bare directive cannot split across `naming` and `others`, and moves only a
+  `?`-ending line wrapped after a bare `resolved` into `others` ahead of text above the directive,
+  keeping declarative wrapped lines in `naming`; `isMatchedBy` reads each directive's resolved
+  line). Every other line, a reason or a note, may be plain prose about a finding
   the comment matched, so nothing is said against it (`answerAside`): it gets at most the directive
   for an open, unmatched finding whose `path:line` it opens with, after a bullet or the word. In a
   `resolved` comment, which the review reads whole, a closed finding it names is still listed. A

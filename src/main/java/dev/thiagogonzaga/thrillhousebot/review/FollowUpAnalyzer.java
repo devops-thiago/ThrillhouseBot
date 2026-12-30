@@ -1788,30 +1788,44 @@ public class FollowUpAnalyzer {
     if (spans.isEmpty()) {
       return listUnderMention(text, botIdentity);
     }
-    var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
+    var written = blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE));
+    var writtenLines = List.of(written.split("\n", -1));
+    var above = String.join("\n", writtenLines.subList(0, spans.getFirst().firstLine()));
     var uses = new ArrayList<DirectiveUse>();
     for (var i = 0; i < spans.size(); i++) {
       var span = spans.get(i);
-      var raw = ownNaming(text, lineStarts, spans, i);
-      var below = linesBelow(lines, spans, i);
+      var raw = ownNaming(written, lineStarts, spans, i);
+      var below = linesBelow(writtenLines, spans, i);
       if (span.clear()) {
-        // Lines wrapped after a bare resolved belong to its body, ahead of anything above the
-        // directive, so DirectiveFeedback.lineOf skips questions on them without letting earlier
-        // prose shadow the line right below the directive (#1924).
+        // Only a question line wrapped after a bare resolved moves to its body, ahead of anything
+        // above the directive, so DirectiveFeedback.lineOf skips unmatched questions while
+        // declarative wrapped lines stay in naming (#1924). Fenced blocks and blockquotes are
+        // blanked over the whole comment before slicing so a fence opening on the wrapped line
+        // cannot split across raw and below.
         var split = nthLineFeed(raw, span.wordLine() - span.firstLine() + 1);
         String naming;
         String others;
-        if (split >= 0) {
+        if (split >= 0 && raw.substring(split + 1).stripTrailing().endsWith("?")) {
           naming = raw.substring(0, split);
-          others = namingText(raw.substring(split + 1) + "\n" + below) + "\n" + namingText(above);
+          others = raw.substring(split + 1) + "\n" + below + "\n" + above;
         } else {
           naming = raw;
-          others = namingText(above + "\n" + below);
+          others = above + "\n" + below;
         }
-        uses.add(new DirectiveUse(CLEAR_WORD, true, namingText(naming), others));
+        uses.add(
+            new DirectiveUse(
+                CLEAR_WORD,
+                true,
+                MarkdownProse.withCodeSpans(naming),
+                MarkdownProse.withCodeSpans(others)));
         above = "";
       } else {
-        uses.add(new DirectiveUse(DECLINE_WORD, true, namingText(raw), namingText(below)));
+        uses.add(
+            new DirectiveUse(
+                DECLINE_WORD,
+                true,
+                MarkdownProse.withCodeSpans(raw),
+                MarkdownProse.withCodeSpans(below)));
       }
     }
     return uses;
