@@ -58,23 +58,27 @@ security limits. To report a vulnerability, see
   cookie cross it in the clear. Keep that link on one host or a private
   network. Dashboard session cookies are marked `Secure`, so the browser must
   reach the dashboard over HTTPS either way.
-- Dashboard sessions and the WebSocket tickets that open live sockets are stored in
-  PostgreSQL. A session row holds the SHA-256 of the opaque session id, the GitHub token
-  AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, the login, avatar URL and display name in
-  clear, and the creation and expiry times; a ticket row holds the SHA-256 of the ticket and the
-  session id inside it, encrypted the same way, with its expiry. The key is required at boot while
-  dashboard OAuth login is enabled, and rotating it signs users out at their next request. Rotate
-  it on every replica together, in one step: a replica that holds a different key reads the
-  sessions encrypted with the other key as signed out, so users bounce between replicas until
-  every replica holds the same key. If the database was down during a logout, the session row
-  stays valid until it expires and the GitHub token is not revoked; the browser no longer holds
-  the cookie, so the signed-in user on that browser cannot use it. A live connection already open
-  for that session, such as another tab, keeps receiving events once the database answers, until
-  the session expires or that tab reloads. The 30-second WebSocket
-  ticket and the 8-hour session expiry are judged by the clock of the replica that reads the
-  row, so replicas need synchronized clocks (NTP): a replica whose clock runs ahead refuses
-  tickets minted elsewhere. Some review state still
-  lives in memory in a single process (see Known limitations in the README).
+- Dashboard sessions and the WebSocket tickets that open live sockets are stored
+  in PostgreSQL. A session row holds the SHA-256 of the opaque session id, the
+  GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, the login,
+  avatar URL and display name in clear, and the creation and expiry times; a
+  ticket row holds the SHA-256 of the ticket and the session id inside it,
+  encrypted the same way, with its expiry. The key is required at boot while
+  dashboard OAuth login is enabled, and rotating it signs users out at their
+  next request. More than one replica is not supported yet; if you run several
+  anyway, rotate the key on all of them together, in one step: a replica that
+  holds a different key reads the sessions encrypted with the other key as
+  signed out, so users bounce between replicas until every replica holds the
+  same key. If the database was down during a logout, the session row stays
+  valid until it expires and the GitHub token is not revoked; the browser no
+  longer holds the cookie, so the signed-in user on that browser cannot use it.
+  A live connection already open for that session, such as another tab, keeps
+  receiving events once the database answers, until the session expires or that
+  tab reloads. The 30-second WebSocket ticket and the 8-hour session expiry are
+  judged by the clock of the replica that reads the row, so replicas need
+  synchronized clocks (NTP): a replica whose clock runs ahead refuses tickets
+  minted elsewhere. Some review state still lives in memory in a single process
+  (see Known limitations in the README).
 - The bot's approval of an earlier commit can stay after a push. It stays
   when the bot did not receive the push event (the bot was down, or the
   delivery failed and was not redelivered); when the repository's account was
@@ -231,9 +235,9 @@ seconds). On the same replica, the session's other sockets stop receiving events
 at once and are closed at their next access re-check. If the session row cannot be deleted at that moment, it stays until a
 later check of that session deletes it, or until it expires and is purged; there
 is no automatic retry. Another replica learns of the rejection only when its own
-cached answer from GitHub expires: within 5 minutes, or, while that replica
-cannot reach GitHub, it keeps serving the last answer for up to 30 minutes after
-GitHub gave it, plus up to one minute until it asks again, so 31 minutes at most.
+cached answer from GitHub expires, within 5 minutes. While that replica cannot
+reach GitHub, it keeps serving the last answer for up to 30 minutes after GitHub
+gave it, plus up to one minute until it asks again: 31 minutes at most.
 That is the same bound as for detecting a revoked token at all.
 Organization membership is granted only on GitHub's explicit answer. Optional context and outgoing
 notifications are off until enabled, and a manual `/review` needs write access

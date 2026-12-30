@@ -1445,9 +1445,9 @@ public interface ThrillhouseConfig {
      * Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds
      * and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled
      * ({@code GITHUB_CLIENT_ID} and {@code GITHUB_CLIENT_SECRET} are set); generate one with {@code
-     * openssl rand -base64 32}. Rotating it signs every user out at their next request; rotate it
-     * on every replica together, in one step, so no replica is left reading sessions with an old
-     * key.
+     * openssl rand -base64 32}. Rotating it signs every user out at their next request. More than
+     * one replica is not supported yet; if you run several anyway, rotate it on all of them
+     * together, so none is left reading sessions with an old key.
      */
     @WithName("session-key")
     Optional<String> sessionKey();

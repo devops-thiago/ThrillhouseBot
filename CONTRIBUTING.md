@@ -31,9 +31,8 @@ To run the dashboard against mock data, without a backend, use
 
 ## Branches
 
-Open pull requests against `main`. While a release is being prepared, the
-maintainer may ask for a pull request to target that release's
-`release/vX.Y.Z` branch instead; see
+Open pull requests against `main`; releases are prepared there too. The
+maintainer may ask for a backport to target a `release/**` branch instead; see
 [RELEASING.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/RELEASING.md).
 
 ## Before you open a pull request
