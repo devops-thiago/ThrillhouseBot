@@ -4,6 +4,8 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
 ### Breaking changes
 
 Check these before you upgrade an existing installation. The
