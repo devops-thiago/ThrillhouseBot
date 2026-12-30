@@ -215,6 +215,18 @@ class DescriptionGapCarryoverTest {
           DescriptionGapCarryover.listedGaps(body));
     }
 
+    /** #1772: stored before the notes were removed, the gap was posted with it every round. */
+    @Test
+    void aGapPostedWithANoteAboutItsListingIsCarriedWithoutIt() {
+      var body =
+          PrSummaryGenerator.GAPS_HEADING
+              + "\nThe PR description or its linked issue does not fully match the change:\n- "
+              + CAP_GAP
+              + " (already listed, not repeated here)\n";
+
+      assertEquals(List.of(CAP_GAP), DescriptionGapCarryover.listedGaps(body));
+    }
+
     @Test
     void aSectionThatCollapsedOntoFindingsCarriesNothing() {
       // The line a summary posted before #964 rendered when every gap collapsed onto a finding.
