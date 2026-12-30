@@ -59,19 +59,17 @@ public final class DescriptionGapLabels {
           Pattern.compile("^\\s*G\\d{1,3}\\s*(?::|[-–—](?=\\s|$)|$)"));
 
   /**
-   * {@code gaps} in order, each without its leading label; a gap that was only a label is dropped.
-   * Every other gap, a blank one included, is kept as it is.
+   * {@code gaps} in order, each without its leading label and without what it says about its own
+   * listing ({@link GapListingNotes}, #1772); a gap that was only that is dropped. Every other gap,
+   * a blank one included, is kept as it is. Every summary built and every gap read back from a
+   * posted one comes through here, so a gap carried with such a note loses it too.
    */
   public static List<String> stripAll(List<String> gaps) {
     var stripped = new ArrayList<String>(gaps.size());
     for (var gap : gaps) {
       var end = labelEnd(gap);
-      if (end < 0) {
-        stripped.add(gap);
-        continue;
-      }
-      var text = gap.substring(end).strip();
-      if (!text.isEmpty()) {
+      var text = GapListingNotes.strip(end < 0 ? gap : gap.substring(end).strip());
+      if (!text.isEmpty() || gap.isEmpty()) {
         stripped.add(text);
       }
     }
@@ -100,7 +98,7 @@ public final class DescriptionGapLabels {
    * Not followed by an all-caps word: "G1 GC", "G1 JVM" name the garbage collector, not a gap, even
    * in a round that issued G1.
    */
-  private static final String NOT_A_NAME = "(?!\\s+[A-Z]{2,}\\b)";
+  static final String NOT_A_NAME = "(?!\\s+[A-Z]{2,}\\b)";
 
   /** The words that point the reader at a label, in a parenthetical or a closing phrase alike. */
   private static final String POINTERS = "as in|as with|as per|same as|like|see|cf\\.?|per";

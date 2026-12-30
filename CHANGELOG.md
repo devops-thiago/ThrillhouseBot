@@ -544,6 +544,11 @@ This release needs no new GitHub App permission or webhook event.
   reads, gets the same help instead of a generated answer. A question that names open findings by
   `path:line` still gets one, which now sees those findings. When the stored findings cannot be
   read, the reply says so. What a comment clears or declines is unchanged.
+- **A description gap no longer says that it was listed before** (#1772): the summary call added notes
+  to itself, such as "(already listed, not repeated here)", "(already reported as G-labeled review
+  feedback ...)" or "and stays open", and the bullet repeated them in every later review. The note is
+  now removed and the claim before it is kept, also in a gap an earlier review posted. The same words
+  about the code, in a code span or in quoted text stay.
 
 - **A walkthrough recovery that drops most file summaries records the shape that arrived** (#1769):
   when `file_summaries` did not match the schema and only a few of its entries could be read, the
