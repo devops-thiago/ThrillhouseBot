@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -2384,6 +2385,295 @@ class PurposeConformityTest {
   }
 
   /**
+   * Under CommonMark, only a non-empty list item starting with 1 can interrupt a paragraph: a
+   * wrapped numeral (such as "25.", "2026.", "2)", or an empty "1.") inside a paragraph — including
+   * inside a blockquote or indented inside a list item's own paragraph — stays prose (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("wrappedNumeralsInsideParagraph")
+  void wrappedNumeralsInsideAParagraphAreNotTreatedAsListMarkers(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> wrappedNumeralsInsideParagraph() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Updated for
+            2026. It implements what the issue asks.""",
+            """
+            Updated for
+            2026."""),
+        // Without a period after "2)", OverviewScreen.sentences keeps the paragraph as one
+        // sentence; matching main, a closing free-relative claim cuts the whole sentence, while a
+        // clause-level cut preserves "(step\n2)".
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses step
+            2) It implements what the issue asks.""",
+            ""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses (step
+            2) — the features the PR description states.""",
+            """
+            It uses (step
+            2)."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "It moves the build to Java\r\n25. It implements what the issue asks.",
+            "It moves the build to Java\r\n25."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            Atualiza o build para Java
+            25. Implementa o que a issue pede.""",
+            """
+            Atualiza o build para Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > It moves the build to Java
+            > 25. It implements what the issue asks.""",
+            """
+            > It moves the build to Java
+            > 25."""),
+        // Two wrapped numerals in one paragraph both stay prose (matching main).
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It implements what the issue asks.
+            26. It delivers everything the issue requires.""",
+            """
+            It moves the build to Java
+            25.
+            26."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It upgrades the runtime to
+            26. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            25. It upgrades the runtime to
+            26."""),
+        // A blank line ends the preceding list and starts a fresh paragraph, so "25." stays prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+
+            It moves the build to Java
+            25."""),
+        // Indented inside a bullet or numbered item's own paragraph, "25." stays prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+              25. It implements what the issue asks.""",
+            """
+            - It moves the build to Java
+              25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It moves the build to Java
+               25. It implements what the issue asks.""",
+            """
+            1. It moves the build to Java
+               25."""),
+        // An empty "1." cannot interrupt a paragraph in CommonMark, so "1." and "2." stay prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            1.
+            2. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            1.
+            2."""),
+        // When a list follows a wrapped numeral, binary search walks before the accepted line.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It adds the store.
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            It moves the build to Java
+            25. It adds the store.
+
+            2. It adds the tests."""),
+        // A wrapped numeral is prose, so EnglishStubs drops a bare stub sentence after it.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            It moves the build to Java
+            25."""));
+  }
+
+  /**
+   * Lists starting with 1 interrupting a paragraph, lists starting after a blank line (or blank
+   * blockquote line), multi-line list continuations (indented or lazy), and lists after headings or
+   * bullets still drop cut item numbers cleanly (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("paragraphInterruptionAndBlockBoundaryLists")
+  void listsInterruptedByOneOrBlockBoundariesDropCutItemNumbers(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> paragraphInterruptionAndBlockBoundaryLists() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It adds the store.
+            2. It implements what the issue asks.""",
+            """
+            Changes:
+            1. It adds the store."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1) It adds the store.
+            2) It implements what the issue asks.""",
+            """
+            Changes:
+            1) It adds the store."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+
+            2. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It adds the store.
+            3. It implements what the issue asks.""",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > Changes:
+            >
+            > 2. It implements what the issue asks.""",
+            "> Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > > Changes:
+            > >
+            > > 2. It implements what the issue asks.""",
+            "> > Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > Changes:
+            >
+            > 2. It implements what the issue asks.
+            >
+            > 3. It adds the tests.""",
+            """
+            > Changes:
+            >
+            > 3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+               Wrapped detail for item one.
+            2. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+               Wrapped detail for item one."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            More detail for item one.
+            2. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+            More detail for item one."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It adds the store.
+               Wrapped detail.
+            3. It implements what the issue asks.""",
+            """
+            2. It adds the store.
+               Wrapped detail."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            2. It implements what the issue asks.""",
+            "- It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            ## Changes
+            2. It implements what the issue asks.""",
+            "## Changes"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            > 2. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - Changes:
+              1. It adds the store.
+              2. It implements what the issue asks.""",
+            """
+            - Changes:
+              1. It adds the store."""));
+  }
+
+  /**
    * A list or quote with no cut claim, a bare number with nothing cut, or a stub right after a
    * numbered marker is returned unchanged (#1886).
    */
@@ -2394,6 +2684,14 @@ class PurposeConformityTest {
     assertKept("> Some quote.");
     assertKept("2) It explains as the issue describes.");
     assertKept("> 2. It explains as the issue describes.");
+    assertKept(
+        """
+        Changes:
+        1. It explains as the issue describes.""");
+    assertKept(
+        """
+        It moves the build to Java
+        25. It explains the change.""");
     assertKept(
         """
         1. It adds the store.
@@ -2407,6 +2705,18 @@ class PurposeConformityTest {
     var items = "1. It adds the store.\n".repeat(1_000) + "2. It implements what the issue asks.";
     var quotedItem = "> ".repeat(5_000) + "2. It implements what the issue asks.";
     var quotedText = "> ".repeat(5_000) + "Some quote.";
+    var wrapped =
+        String.join(
+            "\n",
+            "It moves the build to Java",
+            String.join("\n", Collections.nCopies(2_000, "25. It adds a helper.")),
+            "26. It implements what the issue asks.");
+    var blankQuoted =
+        String.join(
+            "\n",
+            "> Changes:",
+            String.join("\n", Collections.nCopies(5_000, ">")),
+            "> 2. It implements what the issue asks.");
 
     assertTimeoutPreemptively(
         Duration.ofSeconds(10),
@@ -2417,6 +2727,10 @@ class PurposeConformityTest {
               PurposeConformity.screen(answer(items), true, PATHS).prPurpose().endsWith("2."));
           assertEquals("", PurposeConformity.screen(answer(quotedItem), true, PATHS).prPurpose());
           assertKept(quotedText);
+          assertTrue(
+              PurposeConformity.screen(answer(wrapped), true, PATHS).prPurpose().endsWith("26."));
+          assertEquals(
+              "> Changes:", PurposeConformity.screen(answer(blankQuoted), true, PATHS).prPurpose());
         });
   }
 

@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -125,10 +126,11 @@ import java.util.stream.Stream;
  * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
  * own, so the sentence goes. When a whole numbered list item goes, its list number (including any
  * blockquote markers before it) goes with it so no bare list number is posted; an item with text
- * left keeps its number (#1886). When the first sentence goes, "What this PR does" opens with a
- * lead computed from the changed files ({@link PurposeLead}), also when no sentence is left
- * (#1844). Nothing else in the summary is touched: findings, gaps and file summaries are carried
- * through as they were.
+ * left keeps its number, and inside a paragraph only a non-empty list item starting with {@code 1}
+ * can begin a list (CommonMark), so a wrapped numeral such as {@code 25.} stays prose (#1886). When
+ * the first sentence goes, "What this PR does" opens with a lead computed from the changed files
+ * ({@link PurposeLead}), also when no sentence is left (#1844). Nothing else in the summary is
+ * touched: findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -631,6 +633,9 @@ final class PurposeConformity {
   /** Horizontal whitespace: tabs and Unicode space separators (including ASCII space). */
   private static final String HORIZONTAL_SPACE = "[\\t\\p{Zs}]";
 
+  /** Unicode line break characters (same set as Java's {@code \R}). */
+  private static final String LINE_BREAK_CHARS = "\n\r\u000B\f\u0085\u2028\u2029";
+
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
@@ -650,9 +655,37 @@ final class PurposeConformity {
               + HORIZONTAL_SPACE
               + "++[^\\s\\p{Zs}])");
 
+  /**
+   * A numbered list marker at the start of a line's content (after leading indentation and any
+   * blockquote markers), followed either by the end of the trimmed line or by horizontal space and
+   * text.
+   */
+  private static final Pattern ORDERED_ITEM =
+      Pattern.compile("(\\d{1,9})[.)](?:\\z|(" + HORIZONTAL_SPACE + "++)[^\\s\\p{Zs}])");
+
+  /** A bullet list marker at the start of a line's content. */
+  private static final Pattern BULLET_ITEM = Pattern.compile("[-*+]" + HORIZONTAL_SPACE + "++");
+
+  /** A non-paragraph Markdown block at the start of a line's content: fence, heading or table. */
+  private static final Pattern NON_PARAGRAPH_BLOCK =
+      Pattern.compile("(?:```|~~~|\\||#{1,6}(?:\\z|" + HORIZONTAL_SPACE + "))");
+
   /** A single line break followed by horizontal indentation: a wrapped list item's continuation. */
   private static final Pattern INDENTED_BREAK =
       Pattern.compile(HORIZONTAL_SPACE + "*+\\R" + HORIZONTAL_SPACE + "++\\z");
+
+  /** Block context carried across lines for CommonMark's paragraph-interruption rule. */
+  private enum BlockState {
+    NONE,
+    PARAGRAPH,
+    LIST
+  }
+
+  /** Where a line's content starts after optional blockquote markers and horizontal indentation. */
+  private record LinePrefix(int quoteDepth, int indent, int contentStart) {}
+
+  /** Half-open character range {@code [start, end)} of one line in the normalized purpose text. */
+  private record LineSpan(int start, int end) {}
 
   /** One sentence or numbered list marker and where it sits in the normalized purpose text. */
   private record Part(String text, int start, int end, boolean listNumber) {}
@@ -1382,35 +1415,120 @@ final class PurposeConformity {
   /**
    * {@code text} split into sentences ({@link OverviewScreen#sentences}) and numbered list markers,
    * each with its span in {@code text}. A list number the sentence splitter kept inside a sentence
-   * ("2. implements…", "2) It…", "Changes:\n1.") is split out here outside code spans so its item
-   * can lose all its sentences without leaving the number behind (#1886).
+   * ("2. implements…", "2) It…", "Changes:\n1.") is split out here outside code spans only on lines
+   * where CommonMark opens or continues an ordered list, so a wrapped numeral inside a paragraph
+   * ("Java\n25.") stays prose while a cut list item never leaves its number behind (#1886).
    */
   private static List<Part> parts(String text) {
     var sentences = OverviewScreen.sentences(text);
+    var orderedLines = new BlockTracker().orderedListLines(text, CodeSpans.spans(text));
     var parts = new ArrayList<Part>(sentences.size());
     var cursor = 0;
     for (var sentence : sentences) {
       var start = text.indexOf(sentence, cursor);
-      addParts(sentence, start, parts);
+      addParts(sentence, start, orderedLines, parts);
       cursor = start + sentence.length();
     }
     return parts;
   }
 
-  /** Splits any line-opening list number out of {@code sentence} into {@code out}. */
-  private static void addParts(String sentence, int offset, List<Part> out) {
-    var codeSpans = CodeSpans.spans(sentence);
+  /**
+   * Tracks CommonMark paragraph and list boundaries line by line so a line-opening number is read
+   * as a list marker only where CommonMark allows an ordered list to start or continue (#1886).
+   */
+  private static final class BlockTracker {
+    private BlockState state = BlockState.NONE;
+    private int quoteDepth;
+    private int listIndent = -1;
+
+    List<LineSpan> orderedListLines(String text, List<CodeSpans.Span> codeSpans) {
+      var accepted = new ArrayList<LineSpan>();
+      var breaks = LINE_BREAK.matcher(text);
+      var lineStart = 0;
+      while (breaks.find()) {
+        if (acceptsOrderedItem(text, lineStart, breaks.start(), codeSpans)) {
+          accepted.add(new LineSpan(lineStart, breaks.start()));
+        }
+        lineStart = breaks.end();
+      }
+      if (acceptsOrderedItem(text, lineStart, text.length(), codeSpans)) {
+        accepted.add(new LineSpan(lineStart, text.length()));
+      }
+      return accepted;
+    }
+
+    private boolean acceptsOrderedItem(
+        String text, int lineStart, int lineEnd, List<CodeSpans.Span> codeSpans) {
+      var trimmedEnd = trimTrailingHorizontalSpace(text, lineStart, lineEnd);
+      var prefix = linePrefix(text, lineStart, trimmedEnd);
+      if (prefix.quoteDepth() > quoteDepth) {
+        reset();
+      }
+      quoteDepth = prefix.quoteDepth();
+      var pos = prefix.contentStart();
+      if (pos == trimmedEnd) {
+        reset();
+        return false;
+      }
+      if (CodeSpans.inside(pos, codeSpans)) {
+        return false;
+      }
+      var ordered = ORDERED_ITEM.matcher(text).region(pos, trimmedEnd);
+      if (ordered.lookingAt()) {
+        return acceptOrdered(text, prefix, ordered);
+      }
+      advanceNonOrdered(text, prefix, trimmedEnd);
+      return false;
+    }
+
+    private boolean acceptOrdered(String text, LinePrefix prefix, Matcher ordered) {
+      var hasContent = ordered.start(2) >= 0;
+      if (insideParagraph(prefix.indent()) && !("1".equals(ordered.group(1)) && hasContent)) {
+        return false;
+      }
+      state = BlockState.LIST;
+      var markerEnd = hasContent ? ordered.end(2) : ordered.end();
+      listIndent = advanceColumn(prefix.indent(), text, prefix.contentStart(), markerEnd);
+      return true;
+    }
+
+    private boolean insideParagraph(int indent) {
+      return state == BlockState.PARAGRAPH || (state == BlockState.LIST && indent >= listIndent);
+    }
+
+    private void advanceNonOrdered(String text, LinePrefix prefix, int trimmedEnd) {
+      var pos = prefix.contentStart();
+      var bullet = BULLET_ITEM.matcher(text).region(pos, trimmedEnd);
+      if (bullet.lookingAt()) {
+        state = BlockState.LIST;
+        listIndent = advanceColumn(prefix.indent(), text, pos, bullet.end());
+      } else if (NON_PARAGRAPH_BLOCK.matcher(text).region(pos, trimmedEnd).lookingAt()) {
+        reset();
+      } else if (state == BlockState.NONE) {
+        state = BlockState.PARAGRAPH;
+      }
+    }
+
+    private void reset() {
+      state = BlockState.NONE;
+      listIndent = -1;
+    }
+  }
+
+  /** Splits any accepted list number out of {@code sentence} into {@code out}. */
+  private static void addParts(
+      String sentence, int offset, List<LineSpan> orderedLines, List<Part> out) {
     var matcher = LINE_LIST_NUMBER.matcher(sentence);
     var cursor = 0;
     while (matcher.find()) {
       var markerStart = matcher.start(1);
       var markerEnd = matcher.end(1);
-      if (CodeSpans.inside(markerStart, codeSpans)) {
+      if (!inOrderedListLine(offset + markerStart, orderedLines)) {
         continue;
       }
       addBeforeMarker(sentence, cursor, matcher.start(), offset, out);
       out.add(new Part(matcher.group(1), offset + markerStart, offset + markerEnd, true));
-      cursor = skipHorizontalSpace(sentence, markerEnd);
+      cursor = skipHorizontalSpace(sentence, markerEnd, sentence.length());
     }
     if (cursor < sentence.length()) {
       out.add(
@@ -1418,21 +1536,108 @@ final class PurposeConformity {
     }
   }
 
-  /** Adds the text in {@code [from, to)} before a line-opening marker, without trailing space. */
+  /** Whether {@code pos} falls on one of the sorted, non-overlapping {@code orderedLines}. */
+  private static boolean inOrderedListLine(int pos, List<LineSpan> orderedLines) {
+    var low = 0;
+    var high = orderedLines.size() - 1;
+    while (low <= high) {
+      var mid = (low + high) >>> 1;
+      var line = orderedLines.get(mid);
+      if (pos < line.start()) {
+        high = mid - 1;
+      } else if (pos >= line.end()) {
+        low = mid + 1;
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Adds the text in {@code [from, to)} before a line-opening marker, without trailing space or
+   * trailing blank blockquote lines ({@code >}).
+   */
   private static void addBeforeMarker(
       String sentence, int from, int to, int offset, List<Part> out) {
-    var end = to;
-    while (end > from && isUnicodeSpace(sentence.charAt(end - 1))) {
-      end--;
-    }
+    var end = trimTrailingBlankLines(sentence, from, to);
     if (end > from) {
       out.add(new Part(sentence.substring(from, end), offset + from, offset + end, false));
     }
   }
 
-  private static int skipHorizontalSpace(String text, int index) {
-    var at = index;
-    while (at < text.length() && isHorizontalSpace(text.charAt(at))) {
+  /** {@code to} moved back past trailing whitespace and trailing blank blockquote lines. */
+  private static int trimTrailingBlankLines(String text, int from, int to) {
+    var end = to;
+    while (true) {
+      while (end > from && isUnicodeSpace(text.charAt(end - 1))) {
+        end--;
+      }
+      if (end == from) {
+        return from;
+      }
+      var lineStart = lastLineStart(text, from, end);
+      if (!isBlankBlockquote(text, lineStart, end)) {
+        return end;
+      }
+      end = lineStart;
+    }
+  }
+
+  private static int lastLineStart(String text, int from, int end) {
+    var at = end;
+    while (at > from && LINE_BREAK_CHARS.indexOf(text.charAt(at - 1)) < 0) {
+      at--;
+    }
+    return at;
+  }
+
+  private static boolean isBlankBlockquote(String text, int from, int end) {
+    for (int i = from; i < end; i++) {
+      var c = text.charAt(i);
+      if (c != '>' && !isHorizontalSpace(c)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static LinePrefix linePrefix(String text, int lineStart, int lineEnd) {
+    var pos = lineStart;
+    var quoteDepth = 0;
+    while (pos < lineEnd) {
+      var afterSpaces = skipHorizontalSpace(text, pos, lineEnd);
+      if (text.charAt(afterSpaces) != '>') {
+        return new LinePrefix(quoteDepth, advanceColumn(0, text, pos, afterSpaces), afterSpaces);
+      }
+      quoteDepth++;
+      pos = afterSpaces + 1;
+      if (pos < lineEnd && isHorizontalSpace(text.charAt(pos))) {
+        pos++;
+      }
+    }
+    return new LinePrefix(quoteDepth, 0, lineEnd);
+  }
+
+  private static int advanceColumn(int column, String text, int from, int to) {
+    var col = column;
+    for (int i = from; i < to; i++) {
+      col = text.charAt(i) == '\t' ? col + 4 - (col % 4) : col + 1;
+    }
+    return col;
+  }
+
+  private static int trimTrailingHorizontalSpace(String text, int start, int end) {
+    var at = end;
+    while (at > start && isHorizontalSpace(text.charAt(at - 1))) {
+      at--;
+    }
+    return at;
+  }
+
+  private static int skipHorizontalSpace(String text, int from, int end) {
+    var at = from;
+    while (at < end && isHorizontalSpace(text.charAt(at))) {
       at++;
     }
     return at;
