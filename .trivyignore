@@ -6,3 +6,15 @@
 # distroless base has no package manager to apply the update. Remove when the distroless base ships
 # libssl3 >= 3.0.22-1~deb12u2.
 CVE-2026-84782
+# libc6 2.36-9+deb12u14 in the debian12-based images (CVE-2026-146838): a buffer overflow when wide
+# characters are converted to multibyte strings (wcrtomb and the functions built on it). The native
+# binary imports none of glibc's wide-character functions (`nm -D --undefined-only` on it lists
+# none), and the image runs no other program. Debian has no fixed package yet. The default image has
+# the fix. Remove when the distroless base ships a fixed libc6.
+CVE-2026-146838
+# libc6 2.36-9+deb12u14 in the debian12-based images (CVE-2026-136270): OUTPUT_CHARSET is not cleared
+# for programs that run with raised privileges (setuid). The image runs one program, the bot, as the
+# user nonroot. Debian fixed it in 2.36-9+deb12u15, but gcr.io/distroless/base-debian12 has not been
+# rebuilt with it. The default image has the fix. Remove when the distroless base ships
+# libc6 >= 2.36-9+deb12u15.
+CVE-2026-136270
