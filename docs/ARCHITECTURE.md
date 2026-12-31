@@ -414,24 +414,36 @@ and `FindingPipeline` does the same to the summary the summary call wrote.
 ### Files whose content is withheld
 
 `REVIEW_WITHHELD_FILES` and a repository's `review.withheld-files` name files whose content is never
-sent to a model (`WithheldFiles`, held by `ReviewDiffFormatter`). Each place that loads a list of
-changed files passes it through `WithheldFiles.Globs.screen` first: the review
-(`ReviewContextLoader.load`, and its base comparison), the commands and `/fix` (`SoftLoaders.files`)
-and a reply to a mention (`MaintainerReplyService.fetchDiff`). A withheld file is replaced by a copy
-whose patch keeps the hunks and the side of each line and no text, so nothing that works from the
-list can send it. `ReviewDiffFormatter.formatFileSection` writes its path, change type and line
-counts with a note in place of the patch. The readers of file content at a commit ask
-`Globs.withholds` before they read (`HeadFileLines`, `CitedLocationResolver`,
-`ConfigKeyContextResolver`, `FixService`), and a reply on a thread of such a file is sent without the
-diff hunk GitHub attaches to the comment.
+sent to a model (`WithheldFiles`, held by `ReviewDiffFormatter`), matched without regard to case.
+Each place that loads a list of changed files passes it through `WithheldFiles.Globs.screen` first:
+the review (`ReviewContextLoader.load`, and its base comparison), the commands and `/fix`
+(`SoftLoaders.files`) and a reply to a mention (`MaintainerReplyService.fetchDiff`). A withheld file
+is replaced by a copy whose patch keeps the hunks and the side of each line and no text, so nothing
+that works from the list can send it. `ReviewDiffFormatter.formatFileSection` writes its path,
+change type and line counts with a note in place of the patch. The readers of file content at a
+commit ask before they read (`HeadFileLines`, `CitedLocationResolver`, `ConfigKeyContextResolver`,
+`FixService`), by the list and by either name of a withheld file the pull request renames
+(`WithheldFiles.Screened.refuses`), and a reply on a thread of such a file is sent without the diff
+hunk GitHub attaches to the comment. What earlier rounds stored or posted about such a file is
+listed for a model by its place and, for a finding of a fixed rule, the rule's title
+(`WithheldFiles.forPrompt`, `commentForPrompt`).
 
 The files as GitHub gave them stay in `ReviewContext.withheld()` for the bot's own checks.
-`SecurityScan` reads them for the scrub, for the secret rules when those are on, and for two rules
-that are always on (`SecurityRule.Category.WITHHELD_FILE`): a key file the pull request adds, and an
-added line that writes out a credential (`CredentialRedactions.added`). Their findings go through
-`SecurityScan.merge` like any scan finding. A pull request whose every reviewable file is withheld
-makes no model call (`FindingPipeline.checkedWithoutModel`) and is held from approval
+`SecurityScan` reads them for the scrub, for the secret rules when those are on (whose findings on
+such a file name the rule only), and for two rules that are always on
+(`SecurityRule.Category.WITHHELD_FILE`): a key file the pull request adds, and an added line that
+writes out a credential which no secret rule reported (`CredentialRedactions.added`). Their
+findings go through `SecurityScan.merge` like any scan finding. A withheld file GitHub gave no diff
+content for, which no rule reported by name, was read by nothing: it holds the approval and is
+named with the files without diff content (`SecurityScan.withheldCoverage`, from
+`VerdictBuilder.build`). A pull request whose every reviewable file is withheld makes no model call
+(`FindingPipeline.checkedWithoutModel`) and is held from approval
 (`ReviewResult.onlyWithheldFiles`).
+
+A repository's list is read with its other settings. When that read fails or the file does not
+parse, `RepoSettingsResolver` gives the list it read last for the repository, kept in memory for up
+to `MAX_KEPT_WITHHELD_LISTS` repositories, and marks the settings when it has none
+(`RepoSettings.withheldFilesUnread`), which the summary's scope note states.
 
 The merge runs after verification, so no model grades a pattern match and the verifier's
 fail-open marking never applies to one. A model finding that reports the same defect nearby is

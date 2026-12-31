@@ -2605,31 +2605,62 @@ block and does not see its fence, so never bound a block for one budget and then
   (`FakeCredentials`), never as literals.
 - **A reader of changed files or of file content goes through the withheld list** (#1959).
   The content of a file on `REVIEW_WITHHELD_FILES`, or on a repository's `review.withheld-files`,
-  never reaches a model. A list of changed files is passed through `WithheldFiles.Globs.screen`
-  where it is loaded and before anything else reads it: `ReviewContextLoader.load` and its base
-  comparison, `SoftLoaders.files` for the commands and `/fix`, `MaintainerReplyService.fetchDiff`.
-  A new load of changed files does the same, and takes its list from
-  `ReviewDiffFormatter.withheld(repoSettings)`. A screened file is marked `FileDiff.withheld()`
-  and its patch holds the hunks and the side of each line with no text, so the line numbers still
-  resolve and nothing can be read; `ReviewDiffFormatter.formatFileSection` writes a note for it,
-  and the planner does not class it as a file with no diff content. A new reader of a file's
-  content at a commit asks `Globs.withholds(path)` before it reads, as `HeadFileLines`,
-  `CitedLocationResolver.Round.fetch`, `ConfigKeyContextResolver` (through its ignore globs) and
-  `FixService.loadFileContent` do, also for a file the pull request does not change. The diff
-  hunk GitHub sends with a review comment is content too (`MaintainerReplyService.threadHunk`).
-  The instructions file and the project stack pass through `Globs.instructions` and
-  `Globs.projectStack`. Only the bot's own checks read the files as GitHub gave them
+  never reaches a model. The list is matched without regard to case (`WithheldFiles.compiled`
+  lowers the patterns and `Globs.withholds` the path; `ignored-files` keeps its matching). A list
+  of changed files is passed through `WithheldFiles.Globs.screen` where it is loaded and before
+  anything else reads it: `ReviewContextLoader.load` and its base comparison, `SoftLoaders.files`
+  for the commands and `/fix`, `MaintainerReplyService.fetchDiff`. A new load of changed files
+  does the same, and takes its list from `ReviewDiffFormatter.withheld(repoSettings)`. A screened
+  file is marked `FileDiff.withheld()` and its patch holds the hunks and the side of each line
+  with no text, so the line numbers still resolve and nothing can be read;
+  `ReviewDiffFormatter.formatFileSection` writes a note for it. A new reader of a file's content
+  at a commit asks before it reads, by the list and by either name of a withheld file the pull
+  request renames, which a path alone does not show (`WithheldFiles.Screened.refuses`,
+  `WithheldFiles.namesOf`): `HeadFileLines`, `CitedLocationResolver.Round.fetch`,
+  `ConfigKeyContextResolver` (its `skipped` predicate) and `FixService.loadContext` do, also for a
+  file the pull request does not change. The diff hunk GitHub sends with a review comment is
+  content too, and so is what the bot wrote on such a thread before the file was on the list:
+  `MaintainerReplyService.onWithheldFile` decides for a thread, listing the pull request's files
+  for the rename case, and counts a thread whose file is not known as one only while a list is in
+  force. The instructions file and the project stack pass through `Globs.instructions` and
+  `Globs.projectStack`. The one thing of such a file that is used for a prompt is the names of
+  the keys its added lines assign, to look their definitions up (`Screened.withKeyNames`, #108).
+  **Stored findings are content.** A round stored before a file was on the list, or before the
+  upgrade, can quote it. Wherever a stored finding or a comment of the bot's is rendered for a
+  model, one on a withheld file goes through `WithheldFiles.forPrompt` or `commentForPrompt`: its
+  place and grade, and its title only as a fixed rule wrote it (a secret rule's without first
+  characters, length and key name), else `UNNAMED_FINDING`. The key printed beside a numbered
+  entry stays the finding's own. Today that is `FollowUpAnalyzer.appendNumberedEntry`,
+  `formatOpenEarlier`, `appendAnsweredEntry` and `appendReplies` (through
+  `ReplyThreads.withheld`), `UnitTestGenerator.priorFindings`, `FixService.findingBody`,
+  `MaintainerReplyService` (the root comment, the bot's replies, `DirectiveFeedback.openNamedIn`),
+  and the review-body fallback, which the loader leaves out beside a withheld changed file. A new
+  renderer of stored findings joins this list.
+  **The bot's own checks.** Only they read the files as GitHub gave them
   (`ReviewContext.scanFiles()`): `SecurityScan` for the scrub, the secret rules and the two
-  `SecurityRule.Category.WITHHELD_FILE` rules, which are always on and whose findings hold no
-  value, no redacted form and no anchor. Never pass `scanFiles()` or
-  `ReviewContext.withheld().originals()` to anything that renders, logs or sends text. A check
-  that decides by what a line says leaves a finding on such a file alone
-  (`DiffLineResolver.isTextWithheld`), as the stand-in screen does. A pull request whose every
-  reviewable file is withheld makes no model call (`FindingPipeline.checkedWithoutModel`) and is
-  not approved (`ReviewResult.onlyWithheldFiles`, which no CI reading lifts).
+  `SecurityRule.Category.WITHHELD_FILE` rules, which are always on. No finding on a withheld file
+  holds a value, a redacted form, a key name or an anchor: a secret rule's finding there is
+  titled by the rule alone (`secretFindingOnWithheldFile`), and two of one rule on one file are
+  told apart by line and fingerprint. The fixed rule is quiet only about the lines a secret rule
+  reported, so a file can carry the secret rules' findings and one of the fixed rule's. Never
+  pass `scanFiles()` or `ReviewContext.withheld().originals()` to anything that renders, logs or
+  sends text. A check that decides by what a line says leaves a finding on such a file alone
+  (`DiffLineResolver.isTextWithheld`), as the stand-in screen does.
+  **Coverage.** A pull request whose every reviewable file is withheld makes no model call
+  (`FindingPipeline.checkedWithoutModel`) and is not approved (`ReviewResult.onlyWithheldFiles`,
+  which no CI reading lifts). A withheld file GitHub gave no diff content for, not removed and not
+  reported by the key file rule, was read by nothing: `SecurityScan.withheldCoverage` classes it
+  as unread and `VerdictBuilder.build` adds it to the files without diff content, which hold the
+  approval. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
+  **A repository's list survives a failed read.** `RepoSettingsResolver` keeps the list it read
+  last for each repository and gives it when the config cannot be read or parsed; a 404 ends it.
+  With none kept, `RepoSettings.withheldFilesUnread` is set and the scope note says that only the
+  deployment's list applied. Every other repository setting still fails soft, and a caller that
+  catches a failure of the resolver asks `afterFailedRead` (`SoftLoaders.repoSettings`).
   `WithheldFilesEndToEndTest` reads the requests the packaged application makes to its model,
-  and each command's test checks what its assistant is called with (`CredentialFiles`). The note
-  a model reads follows the prompt wording rule: "not included in this review", never "withheld".
+  with the scan off and on, and each command's test checks what its assistant is called with
+  (`CredentialFiles`). The note a model reads follows the prompt wording rule: "not included in
+  this review", never "withheld".
 - **The bot's own mention goes into code spans unescaped, and the start-up check is what makes
   that safe.** `@` and `BotIdentity.primaryMention()` are written into code spans without
   `MarkdownSafe` (the clearing instruction, the Agent next steps block, the notes and replies
