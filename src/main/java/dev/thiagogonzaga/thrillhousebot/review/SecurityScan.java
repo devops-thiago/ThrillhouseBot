@@ -1276,9 +1276,11 @@ public class SecurityScan {
             contentFingerprint(MAC_ALGORITHM, webhookKey(webhookSecret), hit.rule(), flagged),
             identifierOf(hit),
             Set.of(),
-            file.withheld()
-                ? finding.title()
-                : secretTitle(hit, SecretScanner.redactInUnits(hit))));
+            // Held in memory to know a stored finding again, never posted: on a withheld file,
+            // the title such a finding had before it lost its redacted form.
+            secretTitle(
+                hit,
+                file.withheld() ? SecretScanner.redact(hit) : SecretScanner.redactInUnits(hit))));
     if (hit.rule() == SecurityRule.PRIVATE_KEY) {
       pemBlock(lines, index).forEach(keyLine -> addPemMaterial(keyLine.text(), redactions));
     } else {

@@ -566,4 +566,22 @@ class WithheldFileRulesTest {
     assertEquals(
         List.of("Security scan: hardcoded private key"), on.stream().map(f -> f.title()).toList());
   }
+
+  @Test
+  void aFindingStoredUnderTheEarlierTitleIsKnownAgainAfterTheUpgrade() {
+    // A round stored before this file's findings lost their redacted form holds the longer title.
+    var scan = scan(true);
+    var token = fake.githubToken();
+    var files = scanFiles(CredentialFiles.added(".env", "API_TOKEN=" + token));
+    var now = scan.scan(files).detections().getFirst().finding();
+    var stored =
+        now.toBuilder()
+            .title(now.title() + " (" + token.substring(0, 4) + "…, " + token.length() + " chars)")
+            .build();
+
+    var next = merged(scan, files, List.of(stored));
+
+    assertTrue(next.findings().isEmpty(), "not raised a second time under the new title");
+    assertEquals("unresolved", next.previousFindingsStatus().getFirst().status());
+  }
 }
