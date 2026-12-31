@@ -694,7 +694,7 @@ public class DashboardSessionStore {
    * re-check round and the 25 s access re-check (which keeps the last scope) read it as "could not
    * check". The cause is kept.
    */
-  private static <T> T storeCall(java.util.function.Supplier<T> operation) {
+  private static <T> T storeCall(Supplier<T> operation) {
     try {
       return operation.get();
     } catch (RuntimeException e) {

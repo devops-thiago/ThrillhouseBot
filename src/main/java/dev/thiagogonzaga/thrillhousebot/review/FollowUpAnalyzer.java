@@ -762,7 +762,7 @@ public class FollowUpAnalyzer {
   /**
    * Bot root comments on the finding's file whose marker carries {@code findingId}, oldest first.
    */
-  private static java.util.stream.Stream<GitHubReviewClient.PullRequestComment> markedOnFile(
+  private static Stream<GitHubReviewClient.PullRequestComment> markedOnFile(
       ReviewResponse.Finding finding,
       int findingId,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
@@ -6966,8 +6966,7 @@ public class FollowUpAnalyzer {
   }
 
   /** {@code index} advanced past the run of lines from it that satisfy {@code matching}. */
-  private static int skipWhile(
-      List<String> lines, int index, java.util.function.Predicate<String> matching) {
+  private static int skipWhile(List<String> lines, int index, Predicate<String> matching) {
     var at = index;
     while (at < lines.size() && matching.test(lines.get(at))) {
       at++;

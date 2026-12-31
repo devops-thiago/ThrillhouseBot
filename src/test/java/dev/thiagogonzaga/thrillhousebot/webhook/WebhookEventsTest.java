@@ -43,7 +43,11 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipEmitter;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
 import io.quarkiverse.githubapp.GitHubEvent;
 import io.quarkiverse.githubapp.runtime.SimpleGitHubEvent;
+import io.quarkus.runtime.configuration.DurationConverter;
+import io.smallrye.config.WithDefault;
 import io.vertx.core.json.JsonObject;
+import jakarta.enterprise.event.Event;
+import jakarta.enterprise.inject.spi.BeanManager;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -58,6 +62,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -104,8 +109,8 @@ class WebhookEventsTest {
 
   @Mock private CiHoldRegistry ciHoldRegistry;
 
-  @Mock private jakarta.enterprise.inject.spi.BeanManager beanManager;
-  @Mock private jakarta.enterprise.event.Event<Object> installationEvents;
+  @Mock private BeanManager beanManager;
+  @Mock private Event<Object> installationEvents;
   @Mock private FixService fixService;
 
   @Mock private ThrillhouseConfig.FixConfig fixConfig;
@@ -245,13 +250,13 @@ class WebhookEventsTest {
   }
 
   private InstallationChange firedChange() {
-    var captor = org.mockito.ArgumentCaptor.forClass(InstallationChange.class);
+    var captor = ArgumentCaptor.forClass(InstallationChange.class);
     verify(installationEvents).fire(captor.capture());
     return captor.getValue();
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.CsvSource({
+  @ParameterizedTest
+  @CsvSource({
     "deleted, GONE, true",
     "suspend, GONE, false",
     "unsuspend, BACK, false",
@@ -287,7 +292,7 @@ class WebhookEventsTest {
             + "\"repositories_removed\":[{\"id\":70,\"full_name\":\"owner/a\"},{\"id\":0},null],"
             + "\"repositories_added\":[{\"id\":71,\"full_name\":\"owner/b\"}]}");
 
-    var captor = org.mockito.ArgumentCaptor.forClass(InstallationChange.class);
+    var captor = ArgumentCaptor.forClass(InstallationChange.class);
     verify(installationEvents, times(2)).fire(captor.capture());
     assertEquals(
         List.of(
@@ -315,8 +320,8 @@ class WebhookEventsTest {
     verifyNoInteractions(installationEvents);
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(strings = {"renamed", "transferred"})
+  @ParameterizedTest
+  @ValueSource(strings = {"renamed", "transferred"})
   void aRenamedOrTransferredRepositoryIsAnnouncedWithItsNewName(String action) {
     deliver(
         "repository",
@@ -1250,10 +1255,10 @@ class WebhookEventsTest {
       throws NoSuchMethodException {
     // The interval an operator gets without setting anything.
     var shipped =
-        io.quarkus.runtime.configuration.DurationConverter.parseDuration(
+        DurationConverter.parseDuration(
             ThrillhouseConfig.ReviewConfig.class
                 .getMethod("autoReviewMinInterval")
-                .getAnnotation(io.smallrye.config.WithDefault.class)
+                .getAnnotation(WithDefault.class)
                 .value());
     when(reviewConfig.autoReviewMinInterval()).thenReturn(shipped);
     var limiter = limiterWithInterval(shipped);
@@ -1783,7 +1788,7 @@ class WebhookEventsTest {
 
     deliver("issue_comment", event("issue_comment", DELIVERY, body));
 
-    var ctx = org.mockito.ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
+    var ctx = ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
     verify(commentCommandService).handle(ctx.capture());
     assertEquals(CommentCommand.HELP, ctx.getValue().command());
     assertEquals("owner", ctx.getValue().owner());
@@ -1807,7 +1812,7 @@ class WebhookEventsTest {
 
     deliver("issue_comment", event("issue_comment", DELIVERY, body));
 
-    var ctx = org.mockito.ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
+    var ctx = ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
     verify(commentCommandService).handle(ctx.capture());
     assertEquals(CommentCommand.ADD_DOCS, ctx.getValue().command());
     assertEquals(77, ctx.getValue().prNumber());
@@ -1828,7 +1833,7 @@ class WebhookEventsTest {
 
     deliver("issue_comment", event("issue_comment", DELIVERY, body));
 
-    var ctx = org.mockito.ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
+    var ctx = ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
     verify(commentCommandService).handle(ctx.capture());
     assertEquals(CommentCommand.IMPROVE, ctx.getValue().command());
     assertEquals(77, ctx.getValue().prNumber());
@@ -1853,7 +1858,7 @@ class WebhookEventsTest {
 
     deliver("issue_comment", event("issue_comment", DELIVERY, body));
 
-    var ctx = org.mockito.ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
+    var ctx = ArgumentCaptor.forClass(CommentCommandService.CommandContext.class);
     verify(commentCommandService).handle(ctx.capture());
     assertEquals(CommentCommand.GENERATE_TESTS, ctx.getValue().command());
     assertEquals(77, ctx.getValue().prNumber());

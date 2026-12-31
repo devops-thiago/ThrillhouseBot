@@ -27,6 +27,7 @@ import jakarta.websocket.server.ServerEndpoint;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -241,7 +242,7 @@ public class DashboardWebSocket {
     private final String sessionToken;
     private final DashboardSessionValidator sessionValidator;
     private final WarningRateLimit refreshFailureWarning;
-    private final java.util.concurrent.atomic.AtomicReference<RepositoryScope> scope;
+    private final AtomicReference<RepositoryScope> scope;
 
     ScopedReader(
         String sessionToken,
@@ -250,9 +251,7 @@ public class DashboardWebSocket {
       this.sessionToken = sessionToken;
       this.sessionValidator = sessionValidator;
       this.refreshFailureWarning = refreshFailureWarning;
-      this.scope =
-          new java.util.concurrent.atomic.AtomicReference<>(
-              sessionValidator.repositoryScope(sessionToken));
+      this.scope = new AtomicReference<>(sessionValidator.repositoryScope(sessionToken));
     }
 
     @Override

@@ -1999,7 +1999,7 @@ class SummaryAcrossRoundsTest {
         .path(finding.file())
         .body(
             "**🟠 "
-                + finding.risk().toUpperCase(java.util.Locale.ROOT)
+                + finding.risk().toUpperCase(Locale.ROOT)
                 + " — "
                 + finding.title()
                 + "**\n\n"

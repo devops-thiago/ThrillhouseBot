@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -72,7 +73,7 @@ final class SecretScanner {
   private static final Map<SecurityRule, Pattern> KNOWN_FORMATS = knownFormats();
 
   private static Map<SecurityRule, Pattern> knownFormats() {
-    var formats = new java.util.LinkedHashMap<SecurityRule, Pattern>();
+    var formats = new LinkedHashMap<SecurityRule, Pattern>();
     formats.put(
         SecurityRule.AWS_ACCESS_KEY,
         Pattern.compile(TOKEN_START + "((?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16})" + TOKEN_END));
@@ -574,7 +575,7 @@ final class SecretScanner {
     while (start > 0 && Character.isJavaIdentifierPart(line.charAt(start - 1))) {
       start--;
     }
-    var name = line.substring(start, end).toLowerCase(java.util.Locale.ROOT);
+    var name = line.substring(start, end).toLowerCase(Locale.ROOT);
     return name.contains("fixture") || name.contains("sample") || name.contains("example");
   }
 

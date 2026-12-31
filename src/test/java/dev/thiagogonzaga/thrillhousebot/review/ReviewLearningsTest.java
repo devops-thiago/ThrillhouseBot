@@ -24,6 +24,7 @@ import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService.LearningInput;
@@ -32,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService.RecordOutco
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -445,7 +447,7 @@ class ReviewLearningsTest {
   private ReviewLearnings.DeclineCapture capture(
       ReviewResponse.Finding finding,
       String status,
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment> comments,
+      List<GitHubReviewClient.PullRequestComment> comments,
       String code) {
     return new ReviewLearnings.DeclineCapture(
         "token",
@@ -463,7 +465,7 @@ class ReviewLearningsTest {
 
   @Test
   void anUnresolvableRepositoryIsTreatedAsNoAccess() throws Exception {
-    doThrow(new java.io.IOException("not found")).when(gitHub).getRepository("o/r");
+    doThrow(new IOException("not found")).when(gitHub).getRepository("o/r");
 
     assertEquals(
         0,
@@ -669,7 +671,7 @@ class ReviewLearningsTest {
 
   @Test
   void aJoinedReasonIsStoredOnlyWhenEveryContributorHoldsWriteAccess() throws Exception {
-    var comments = new java.util.ArrayList<>(thread(NESTED, 500L, FLAT_THREADS));
+    var comments = new ArrayList<>(thread(NESTED, 500L, FLAT_THREADS));
     comments.add(comment(502L, 500L, NESTED_FILE, "See the REST docs.", "member", "MEMBER"));
     doReturn(GHPermissionType.WRITE).when(repository).getPermission("maintainer");
     doReturn(GHPermissionType.READ).when(repository).getPermission("member");

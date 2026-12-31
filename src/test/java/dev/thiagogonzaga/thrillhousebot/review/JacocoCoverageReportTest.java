@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ import java.util.zip.ZipOutputStream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,9 +114,7 @@ class JacocoCoverageReportTest {
             // Nothing to release.
           }
         };
-    var logger =
-        org.jboss.logmanager.LogContext.getLogContext()
-            .getLogger(JacocoCoverageReport.class.getName());
+    var logger = LogContext.getLogContext().getLogger(JacocoCoverageReport.class.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
     logger.setLevel(Level.ALL);
@@ -146,8 +146,8 @@ class JacocoCoverageReportTest {
       var report = parse(REPORT);
 
       assertEquals(
-          java.util.List.of(13, 14),
-          java.util.List.copyOf(
+          List.of(13, 14),
+          List.copyOf(
               report.uncoveredLines(
                   "src/main/java/dev/thiagogonzaga/thrillhousebot/review/CiStatusEvaluator.java")),
           "only ci=0: a fully covered line, a partially covered one (mi>0 but ci>0), and a"
@@ -517,7 +517,7 @@ class JacocoCoverageReportTest {
     @Test
     void degradesToEmptyWhenTheArchiveIsTruncatedMidEntry() throws IOException {
       var whole = zipOf(Map.of("jacoco.xml", REPORT));
-      var truncated = java.util.Arrays.copyOf(whole, whole.length / 2);
+      var truncated = Arrays.copyOf(whole, whole.length / 2);
 
       var report = JacocoCoverageReport.fromArtifactZip(truncated);
 

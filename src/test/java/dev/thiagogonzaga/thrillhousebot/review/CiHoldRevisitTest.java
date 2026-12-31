@@ -37,6 +37,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,8 +63,7 @@ class CiHoldRevisitTest {
   private final ReviewPublisher reviewPublisher = mock(ReviewPublisher.class);
   private final CiHoldRegistry registry = new CiHoldRegistry();
   private final OutdatedOutputHider outdatedOutput = mock(OutdatedOutputHider.class);
-  private final ReviewSkipEmitter skipEmitter =
-      new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
+  private final ReviewSkipEmitter skipEmitter = new ReviewSkipEmitter(OpenTelemetry.noop());
 
   /** The real stand-down over the check-run mock, with the gate's reads stubbed per test. */
   private final PullRequestLabelGate labelGate =
@@ -147,7 +147,7 @@ class CiHoldRevisitTest {
     assertEquals(PullRequestLabelGate.CHECK_TITLE, update.getValue().title());
     assertTrue(update.getValue().summary().startsWith("PR carries a gated label"));
     assertEquals(DETAILS_URL, update.getValue().detailsUrl());
-    assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("EXCLUDED_LABEL"));
+    assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("EXCLUDED_LABEL"));
     assertTrue(registry.pullRequestsAt("owner", "repo", HEAD).isEmpty());
   }
 
@@ -160,8 +160,7 @@ class CiHoldRevisitTest {
     revisit.revisit(RECHECK);
 
     verifyNoInteractions(reviewPublisher);
-    assertEquals(
-        1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("MISSING_REQUIRED_LABEL"));
+    assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("MISSING_REQUIRED_LABEL"));
     assertTrue(registry.pullRequestsAt("owner", "repo", HEAD).isEmpty());
   }
 

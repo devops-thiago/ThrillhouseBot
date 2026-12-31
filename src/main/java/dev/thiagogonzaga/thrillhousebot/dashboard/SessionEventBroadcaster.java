@@ -20,6 +20,9 @@ import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.websocket.CloseReason;
+import jakarta.websocket.Session;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -68,8 +71,7 @@ public final class SessionEventBroadcaster {
   }
 
   /** Each open dashboard connection with the repositories it may receive events for. */
-  private final ConcurrentHashMap<jakarta.websocket.Session, RepositoryReader> sessions =
-      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Session, RepositoryReader> sessions = new ConcurrentHashMap<>();
 
   private final ConcurrentHashMap<Long, SessionState> sessionStateById = new ConcurrentHashMap<>();
 
@@ -80,7 +82,7 @@ public final class SessionEventBroadcaster {
     this.mapper = mapper;
   }
 
-  public void addSession(jakarta.websocket.Session session, RepositoryReader reader) {
+  public void addSession(Session session, RepositoryReader reader) {
     sessions.put(session, reader);
     replayActiveSessions(session, reader);
     log.debug("WebSocket client connected (total: {})", sessions.size());
@@ -101,17 +103,15 @@ public final class SessionEventBroadcaster {
         });
   }
 
-  private static void closeQuietly(jakarta.websocket.Session session) {
+  private static void closeQuietly(Session session) {
     try {
-      session.close(
-          new jakarta.websocket.CloseReason(
-              jakarta.websocket.CloseReason.CloseCodes.VIOLATED_POLICY, "Access ended"));
-    } catch (java.io.IOException | RuntimeException e) {
+      session.close(new CloseReason(CloseReason.CloseCodes.VIOLATED_POLICY, "Access ended"));
+    } catch (IOException | RuntimeException e) {
       log.debug("Failed to close a WebSocket whose access ended", e);
     }
   }
 
-  public void removeSession(jakarta.websocket.Session session) {
+  public void removeSession(Session session) {
     sessions.remove(session);
     log.debug("WebSocket client disconnected (total: {})", sessions.size());
   }
@@ -188,7 +188,7 @@ public final class SessionEventBroadcaster {
         || SessionEvent.TYPE_SKIPPED.equals(eventType);
   }
 
-  private void replayActiveSessions(jakarta.websocket.Session wsSession, RepositoryReader reader) {
+  private void replayActiveSessions(Session wsSession, RepositoryReader reader) {
     if (!wsSession.isOpen()) {
       return;
     }
@@ -217,7 +217,7 @@ public final class SessionEventBroadcaster {
             });
   }
 
-  private void sendText(jakarta.websocket.Session session, String json) {
+  private void sendText(Session session, String json) {
     session
         .getAsyncRemote()
         .sendText(

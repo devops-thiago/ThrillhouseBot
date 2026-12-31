@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import tools.jackson.databind.ObjectMapper;
 
@@ -102,7 +103,7 @@ final class AuthResourceTestFixtures {
     }
 
     /** A resource whose logout warning is rate-limited on the given monotonic clock. */
-    AuthResource build(java.util.function.LongSupplier nanoClock) {
+    AuthResource build(LongSupplier nanoClock) {
       return new AuthResource(
           config, objectMapper, accessChecker, sessionStore, httpClient, nanoClock);
     }

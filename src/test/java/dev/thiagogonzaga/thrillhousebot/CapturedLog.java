@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
@@ -72,7 +73,7 @@ public final class CapturedLog implements AutoCloseable {
     var parameters = entry.getParameters();
     return parameters == null
         ? entry.getMessage()
-        : entry.getMessage() + " " + java.util.Arrays.toString(parameters);
+        : entry.getMessage() + " " + Arrays.toString(parameters);
   }
 
   /** The raw records logged at {@code level}, for tests that need the thrown object. */

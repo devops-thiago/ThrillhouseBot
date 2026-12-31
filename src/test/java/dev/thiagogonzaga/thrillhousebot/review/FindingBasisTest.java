@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
@@ -638,9 +639,7 @@ class FindingBasisTest {
     var cited = finding("A issue vinculada #42 exige 'Rejeitar valores negativos'.");
 
     assertEquals(
-        "Grounded in linked issue",
-        basis.provenance(
-            cited, linkedIssue, dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR));
+        "Grounded in linked issue", basis.provenance(cited, linkedIssue, ReviewLanguage.PT_BR));
     assertEquals("", basis.provenance(cited, linkedIssue, ENGLISH));
   }
 

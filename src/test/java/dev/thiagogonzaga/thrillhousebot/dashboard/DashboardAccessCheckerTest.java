@@ -35,9 +35,11 @@ import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
@@ -180,7 +182,7 @@ class DashboardAccessCheckerTest {
         new InstallationChange(
             kind,
             installationId,
-            java.util.Arrays.stream(repositoryIds)
+            Arrays.stream(repositoryIds)
                 .mapToObj(id -> new InstallationChange.Repository(id, "x/" + id))
                 .toList()));
   }
@@ -337,7 +339,7 @@ class DashboardAccessCheckerTest {
 
     assertTrue(scope.installations().get(20L).installationWide(), "her own account");
     assertTrue(scope.installations().get(10L).installationWide(), "a member of acme");
-    assertEquals(java.util.Set.of(10L, 20L), scope.installationWideIds());
+    assertEquals(Set.of(10L, 20L), scope.installationWideIds());
   }
 
   @ParameterizedTest
@@ -571,7 +573,7 @@ class DashboardAccessCheckerTest {
         .thenReturn(
             new GitHubUserClient.UserInstallations(
                 3,
-                java.util.Arrays.asList(
+                Arrays.asList(
                     new Installation(30L, null, null),
                     new Installation(31L, new Installation.Account(null, "User"), null),
                     installation(20L, "alice", "User"))));

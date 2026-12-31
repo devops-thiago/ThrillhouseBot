@@ -21,13 +21,18 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import jakarta.websocket.CloseReason;
+import jakarta.websocket.RemoteEndpoint;
 import jakarta.websocket.Session;
+import java.io.IOException;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,14 +40,21 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.stream.Stream;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 
 /**
@@ -64,8 +76,7 @@ class DashboardWebSocketTest {
    * Monotonic time for the warning limiters: they measure with System.nanoTime()-style values, so
    * the tests drive them with a strictly increasing fake.
    */
-  private final java.util.concurrent.atomic.AtomicLong nanos =
-      new java.util.concurrent.atomic.AtomicLong(0);
+  private final AtomicLong nanos = new AtomicLong(0);
 
   @BeforeEach
   void setUp() {
@@ -92,13 +103,12 @@ class DashboardWebSocketTest {
   }
 
   /** The handshake runs inline, like Vert.x does for a task that finishes without failing. */
-  private static void inline(Runnable task, java.util.function.Consumer<Throwable> onFailure) {
+  private static void inline(Runnable task, Consumer<Throwable> onFailure) {
     task.run();
   }
 
   /** Vert.x turns a Throwable from the task into a failed future, so it reaches onFailure. */
-  private static void inlineFailing(
-      Runnable task, java.util.function.Consumer<Throwable> onFailure) {
+  private static void inlineFailing(Runnable task, Consumer<Throwable> onFailure) {
     try {
       task.run();
     } catch (Throwable t) {
@@ -107,7 +117,7 @@ class DashboardWebSocketTest {
   }
 
   /** Queues the task without running it: the handshake waits for a worker that never comes. */
-  private void queueOnly(Runnable task, java.util.function.Consumer<Throwable> onFailure) {
+  private void queueOnly(Runnable task, Consumer<Throwable> onFailure) {
     queued.add(task);
   }
 
@@ -199,7 +209,7 @@ class DashboardWebSocketTest {
   @MethodSource("handshakesThatCannotAuthenticate")
   void aSocketWithoutOneUsableTicketIsClosedAtOnceWithoutARunnerCall(
       Map<String, List<String>> parameters) throws Exception {
-    var runnerCalls = new java.util.concurrent.atomic.AtomicInteger();
+    var runnerCalls = new AtomicInteger();
     var counting = webSocketWith((task, onFailure) -> runnerCalls.incrementAndGet());
     var session = sessionWithParameters("ws-bad-ticket", parameters);
 
@@ -352,8 +362,8 @@ class DashboardWebSocketTest {
   /** A handshake whose worker task is refused fails closed, without running the task. */
   @Test
   void aRefusedHandshakeTaskClosesTheSocketOnce() throws Exception {
-    var taskRuns = new java.util.concurrent.atomic.AtomicInteger();
-    var refuse = new java.util.concurrent.atomic.AtomicBoolean(true);
+    var taskRuns = new AtomicInteger();
+    var refuse = new AtomicBoolean(true);
     var refusing =
         webSocketWith(
             (task, onFailure) -> {
@@ -485,7 +495,7 @@ class DashboardWebSocketTest {
     when(sessionValidator.repositoryScope("scoped-token"))
         .thenReturn(TestScopes.readable(false, "acme/allowed"));
     when(sessionValidator.isSessionOpen("scoped-token")).thenReturn(true);
-    var remote = mock(jakarta.websocket.RemoteEndpoint.Async.class);
+    var remote = mock(RemoteEndpoint.Async.class);
     var session = sessionWithTicket("ws-scoped", "scoped-token");
     when(session.getAsyncRemote()).thenReturn(remote);
     webSocket.onOpen(session);
@@ -495,7 +505,7 @@ class DashboardWebSocketTest {
     when(sessionValidator.isSessionOpen("scoped-token")).thenReturn(false);
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(review(3L, "acme/allowed")));
 
-    var payload = org.mockito.ArgumentCaptor.forClass(String.class);
+    var payload = ArgumentCaptor.forClass(String.class);
     verify(remote).sendText(payload.capture(), any());
     assertTrue(payload.getValue().contains("\"sessionId\":2"));
   }
@@ -508,7 +518,7 @@ class DashboardWebSocketTest {
         .thenReturn(Optional.of(TestScopes.readable(false, "acme/secret")))
         .thenReturn(Optional.of(RepositoryScope.NONE));
     when(sessionValidator.isSessionOpen("moving-token")).thenReturn(true);
-    var remote = mock(jakarta.websocket.RemoteEndpoint.Async.class);
+    var remote = mock(RemoteEndpoint.Async.class);
     var session = sessionWithTicket("ws-moving", "moving-token");
     when(session.getAsyncRemote()).thenReturn(remote);
     webSocket.onOpen(session);
@@ -517,7 +527,7 @@ class DashboardWebSocketTest {
     broadcaster.refreshReaders();
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(review(1L, "acme/allowed")));
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(review(2L, "acme/secret")));
-    var payload = org.mockito.ArgumentCaptor.forClass(String.class);
+    var payload = ArgumentCaptor.forClass(String.class);
     verify(remote).sendText(payload.capture(), any());
     assertTrue(payload.getValue().contains("\"sessionId\":2"));
 
@@ -549,7 +559,7 @@ class DashboardWebSocketTest {
         .thenReturn(TestScopes.readable(false, "acme/allowed"));
     when(sessionValidator.refreshedScope("outage-token")).thenReturn(Optional.empty());
     when(sessionValidator.isSessionOpen("outage-token")).thenReturn(true);
-    var remote = mock(jakarta.websocket.RemoteEndpoint.Async.class);
+    var remote = mock(RemoteEndpoint.Async.class);
     var session = sessionWithTicket("ws-outage", "outage-token");
     when(session.getAsyncRemote()).thenReturn(remote);
     webSocket.onOpen(session);
@@ -569,7 +579,7 @@ class DashboardWebSocketTest {
     when(sessionValidator.isSessionOpen("broken-token")).thenReturn(true);
     var session = sessionWithTicket("ws-broken", "broken-token");
     webSocket.onOpen(session);
-    doThrow(new java.io.IOException("gone")).when(session).close(any(CloseReason.class));
+    doThrow(new IOException("gone")).when(session).close(any(CloseReason.class));
 
     assertDoesNotThrow(() -> broadcaster.refreshReaders());
     assertEquals(0, broadcaster.getConnectedCount());
@@ -587,7 +597,7 @@ class DashboardWebSocketTest {
     when(sessionValidator.refreshedScope("store-outage-token"))
         .thenThrow(new DashboardSessionStoreException(new IllegalStateException("db down")));
     when(sessionValidator.isSessionOpen("store-outage-token")).thenReturn(false);
-    var remote = mock(jakarta.websocket.RemoteEndpoint.Async.class);
+    var remote = mock(RemoteEndpoint.Async.class);
     var session = sessionWithTicket("ws-store-outage", "store-outage-token");
     when(session.getAsyncRemote()).thenReturn(remote);
     webSocket.onOpen(session);
@@ -681,7 +691,7 @@ class DashboardWebSocketTest {
     var realValidator = new DashboardSessionValidator(sessionStore, accessChecker);
     var session =
         new DashboardSessionStore.DashboardSession(
-            "octocat", "gho_live", "", "Octocat", java.time.Instant.now().plusSeconds(3600));
+            "octocat", "gho_live", "", "Octocat", Instant.now().plusSeconds(3600));
     when(sessionStore.findSession("tombstoned-token")).thenReturn(Optional.of(session));
     when(sessionStore.isLive("tombstoned-token")).thenReturn(false);
     when(accessChecker.resolve("octocat", "gho_live"))
@@ -734,7 +744,7 @@ class DashboardWebSocketTest {
     var realValidator = new DashboardSessionValidator(sessionStore, accessChecker);
     var session =
         new DashboardSessionStore.DashboardSession(
-            "octocat", "gho_revoked", "", "Octocat", java.time.Instant.now().plusSeconds(3600));
+            "octocat", "gho_revoked", "", "Octocat", Instant.now().plusSeconds(3600));
     when(sessionStore.findSession("dead-token")).thenReturn(Optional.of(session));
     when(sessionStore.isLive("dead-token")).thenReturn(true);
     when(accessChecker.resolve("octocat", "gho_revoked"))
@@ -795,7 +805,7 @@ class DashboardWebSocketTest {
             (task, onFailure) -> onFailure.accept(runnerFailure),
             new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet),
             new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet));
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+    try (var log = CapturedLog.of(DashboardWebSocket.class)) {
       refusingWs.onOpen(sessionWithTicket("ws-runner-err", "valid-token"));
 
       var warns = log.recordsAt(Level.WARNING);
@@ -808,13 +818,13 @@ class DashboardWebSocketTest {
     }
 
     var authFailure =
-        new DashboardSessionStoreException(new java.sql.SQLException("ws-auth-secret", "57P01"));
+        new DashboardSessionStoreException(new SQLException("ws-auth-secret", "57P01"));
     when(sessionValidator.redeemSocketTicket("failing-ticket")).thenThrow(authFailure);
     var authSession = mock(Session.class);
     when(authSession.getId()).thenReturn("ws-auth-err");
     when(authSession.getRequestParameterMap())
         .thenReturn(Map.of(DashboardWebSocket.TICKET_PARAMETER, List.of("failing-ticket")));
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+    try (var log = CapturedLog.of(DashboardWebSocket.class)) {
       webSocket.onOpen(authSession);
 
       var warns = log.recordsAt(Level.WARNING);
@@ -827,7 +837,7 @@ class DashboardWebSocketTest {
     }
 
     var refreshFailure =
-        new DashboardSessionStoreException(new java.sql.SQLException("ws-refresh-secret", "08001"));
+        new DashboardSessionStoreException(new SQLException("ws-refresh-secret", "08001"));
     when(sessionValidator.repositoryScope("refresh-secret-token"))
         .thenReturn(TestScopes.readable(false, "acme/allowed"));
     when(sessionValidator.refreshedScope("refresh-secret-token")).thenThrow(refreshFailure);
@@ -836,7 +846,7 @@ class DashboardWebSocketTest {
             "refresh-secret-token",
             sessionValidator,
             new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet));
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+    try (var log = CapturedLog.of(DashboardWebSocket.class)) {
       assertTrue(reader.refresh());
 
       var warns = log.recordsAt(Level.WARNING);
@@ -853,7 +863,7 @@ class DashboardWebSocketTest {
   private static void capturing(Class<?> source, List<String> into, Runnable body) {
     var records = new CopyOnWriteArrayList<LogRecord>();
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
           public void publish(LogRecord logRecord) {
             records.add(logRecord);
@@ -869,7 +879,7 @@ class DashboardWebSocketTest {
             // Nothing to release.
           }
         };
-    var logger = org.jboss.logmanager.LogContext.getLogContext().getLogger(source.getName());
+    var logger = LogContext.getLogContext().getLogger(source.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
     logger.setLevel(Level.ALL);

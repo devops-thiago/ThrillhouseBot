@@ -24,6 +24,7 @@ import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,7 +230,7 @@ class ReviewThreadServiceTest {
 
   @Test
   void graphQLRequestShouldCopyVariablesDefensively() {
-    var variables = new java.util.HashMap<String, Object>();
+    var variables = new HashMap<String, Object>();
     variables.put("owner", "o");
 
     var request = new GitHubGraphQLClient.GraphQLRequest("query", variables);

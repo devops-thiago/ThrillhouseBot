@@ -25,7 +25,10 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Handler;
 import java.util.logging.LogRecord;
+import org.jboss.logmanager.Level;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -104,7 +107,7 @@ class DashboardSessionStoreExceptionMapperTest {
   private static List<LogRecord> capture(Runnable body) {
     var records = new CopyOnWriteArrayList<LogRecord>();
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
           public void publish(LogRecord logRecord) {
             records.add(logRecord);
@@ -121,11 +124,10 @@ class DashboardSessionStoreExceptionMapperTest {
           }
         };
     var logger =
-        org.jboss.logmanager.LogContext.getLogContext()
-            .getLogger(DashboardSessionStoreExceptionMapper.class.getName());
+        LogContext.getLogContext().getLogger(DashboardSessionStoreExceptionMapper.class.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
-    logger.setLevel(org.jboss.logmanager.Level.ALL);
+    logger.setLevel(Level.ALL);
     try {
       body.run();
     } finally {

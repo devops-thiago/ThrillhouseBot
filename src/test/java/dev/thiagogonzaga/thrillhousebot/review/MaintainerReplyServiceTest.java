@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.webhook.ManualReviewAuthorizer;
 import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +49,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import tools.jackson.databind.node.JsonNodeFactory;
 
@@ -549,7 +551,7 @@ class MaintainerReplyServiceTest {
   @Test
   void aClearDirectiveOnAThreadOnRemovedLinesMayNameItsFindingsLine() {
     for (var naming : List.of("src/Foo.java:10", "src/Foo.java:50")) {
-      org.mockito.Mockito.clearInvocations(reviewClient, reviewThreadService);
+      Mockito.clearInvocations(reviewClient, reviewThreadService);
       authorize();
       when(reviewClient.listPullRequestComments(
               eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
@@ -1700,7 +1702,7 @@ class MaintainerReplyServiceTest {
 
   private String ackFor(String question, FindingLedger.Row... rows) {
     authorize();
-    var stored = new java.util.LinkedHashMap<String, FindingLedger.Row>();
+    var stored = new LinkedHashMap<String, FindingLedger.Row>();
     for (var row : rows) {
       stored.put(row.key(), row);
     }

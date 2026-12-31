@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -1064,8 +1065,7 @@ class ReviewPromptAssemblerTest {
       assertTrue(guidance.indexOf("### CodeQL") < issues, guidance);
       assertTrue(guidance.indexOf("### Issue #7") > issues, guidance);
       assertTrue(guidance.indexOf("[L4]") > learned, guidance);
-      var fences =
-          guidance.split(java.util.regex.Pattern.quote(PromptTemplateEscaper.fencePrefix()), -1);
+      var fences = guidance.split(Pattern.quote(PromptTemplateEscaper.fencePrefix()), -1);
       assertTrue(
           fences.length - 1 >= 8,
           "each of the four sections has its own opening and closing fence");

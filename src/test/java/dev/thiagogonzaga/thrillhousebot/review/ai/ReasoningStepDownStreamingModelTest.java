@@ -24,6 +24,7 @@ import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
 import java.util.ArrayList;
@@ -183,8 +184,7 @@ class ReasoningStepDownStreamingModelTest {
       }
 
       @Override
-      public void onCompleteResponse(
-          dev.langchain4j.model.chat.response.ChatResponse completeResponse) {
+      public void onCompleteResponse(ChatResponse completeResponse) {
         // never invoked: the recording delegate does not complete
       }
 

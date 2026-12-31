@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -116,7 +117,7 @@ class EvalCorpusTest {
         corpus.stream()
             .filter(EvalCase::judgesTheFix)
             .map(c -> c.spec().expectation())
-            .collect(java.util.stream.Collectors.toSet());
+            .collect(Collectors.toSet());
     assertEquals(
         Set.of(EvalCase.SUGGESTION_FIXED, EvalCase.CLAIM_CUT),
         fixes,

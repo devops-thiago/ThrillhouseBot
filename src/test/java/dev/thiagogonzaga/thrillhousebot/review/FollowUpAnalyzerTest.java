@@ -31,8 +31,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -1613,7 +1615,7 @@ class FollowUpAnalyzerTest {
                 List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
             .build();
     var openedAgain = ReviewResponse.builder().unrecordedFindings(List.of(finding)).build();
-    var bot = dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]"));
+    var bot = BotIdentity.from(List.of("bot[bot]"));
     var threads =
         List.of(
             GitHubReviewClient.PullRequestComment.builder(7L)
@@ -3192,7 +3194,7 @@ class FollowUpAnalyzerTest {
       """;
 
   private static List<GitHubReviewClient.PullRequestComment> raceThread(String... humanReplies) {
-    var comments = new java.util.ArrayList<GitHubReviewClient.PullRequestComment>();
+    var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(comment(700L, null, PAUSE_FILE, "**MEDIUM — " + RACE_TITLE + "**", BOT));
     for (var i = 0; i < humanReplies.length; i++) {
       comments.add(comment(701L + i, 700L, PAUSE_FILE, humanReplies[i], "maintainer"));
@@ -5922,7 +5924,7 @@ class FollowUpAnalyzerTest {
             List.of(),
             DiffLineResolver.HeadFiles.NONE,
             (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
-    var starts = List.of(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+    var starts = List.of(Instant.parse("2026-01-01T00:00:00Z"));
 
     assertEquals(
         List.of(SHARED_TITLE),
@@ -8306,10 +8308,9 @@ class FollowUpAnalyzerTest {
             new ReviewResult.PreviousFindingStatus(
                 0, "justified", "settled", new ReviewResult.EarlierRound(item, null)),
             item);
-    Set<ReviewResponse.Finding> replaced =
-        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    Set<ReviewResponse.Finding> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
     replaced.add(item);
-    Map<ReviewResponse.Finding, ReviewResponse.Finding> now = new java.util.IdentityHashMap<>();
+    Map<ReviewResponse.Finding, ReviewResponse.Finding> now = new IdentityHashMap<>();
     now.put(item, item);
 
     assertSame(hold, FollowUpAnalyzer.carriedByReplacement(hold, Set.of(), Map.of()));
@@ -8436,8 +8437,7 @@ class FollowUpAnalyzerTest {
   @Test
   void withoutReplacedDropsOnlyTheUnresolvedStatusOfAReplacedItem() {
     var previous = List.of(LISTED, LISTED_INLINE);
-    Set<ReviewResponse.Finding> replaced =
-        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    Set<ReviewResponse.Finding> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
     replaced.add(LISTED);
     var statuses =
         List.of(
@@ -8748,8 +8748,8 @@ class FollowUpAnalyzerTest {
         "real finding", FollowUpAnalyzer.withoutClosedFindingNames(delta + "\n\nreal finding"));
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
+  @ParameterizedTest
+  @ValueSource(
       strings = {
         "",
         "\n\n",
@@ -8953,8 +8953,7 @@ class FollowUpAnalyzerTest {
             .build();
 
     assertEquals(
-        java.util.Optional.of(42L),
-        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+        Optional.of(42L), FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
   }
 
   @Test
@@ -8973,8 +8972,7 @@ class FollowUpAnalyzerTest {
             .build();
 
     assertEquals(
-        java.util.Optional.of(43L),
-        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+        Optional.of(43L), FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
   }
 
   @Test
@@ -9139,7 +9137,7 @@ class FollowUpAnalyzerTest {
                         new GitHubReviewClient.ReviewResponse.User("maintainer"),
                         "MEMBER",
                         "2026-01-02T00:00:00Z")),
-                List.of(java.time.Instant.parse("2026-01-01T00:00:00Z"))),
+                List.of(Instant.parse("2026-01-01T00:00:00Z"))),
             unchanged,
             BOT_ID,
             KnownWriters.ALL);

@@ -41,6 +41,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.Test;
 
 /** #806: the hand-off from a run that stood down for HEAD_MOVED to the run that replaces it. */
@@ -92,9 +93,7 @@ class SupersededFindingsCarryoverTest {
             // Nothing to release.
           }
         };
-    var logger =
-        org.jboss.logmanager.LogContext.getLogContext()
-            .getLogger(SupersededFindingsCarryover.class.getName());
+    var logger = LogContext.getLogContext().getLogger(SupersededFindingsCarryover.class.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
     logger.setLevel(Level.ALL);

@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -221,7 +222,7 @@ class OpenThreadDuplicateGuardTest {
             .confidence("high")
             .file(offByOne.file())
             .line(offByOne.line())
-            .title("  " + offByOne.title().toUpperCase(java.util.Locale.ROOT) + " ")
+            .title("  " + offByOne.title().toUpperCase(Locale.ROOT) + " ")
             .description("Different words entirely.")
             .build();
     var lower =

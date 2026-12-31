@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.AutoReviewSlots.Outcome;
+import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -118,7 +119,7 @@ class AutoReviewSlotsTest {
     var slots = new AutoReviewSlots(1, 0);
     slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
 
-    var waiters = new java.util.ArrayList<Waiter>();
+    var waiters = new ArrayList<Waiter>();
     for (int i = 1; i <= 5; i++) {
       waiters.add(Waiter.start(slots, REPO));
       awaitWaiting(slots, i);

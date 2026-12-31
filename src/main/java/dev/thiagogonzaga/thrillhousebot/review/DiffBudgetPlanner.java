@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -167,9 +168,9 @@ public class DiffBudgetPlanner {
       List<String> runtimeUncoveredFiles,
       List<String> spendCeilingSkippedFiles,
       List<String> responseCutFiles,
-      java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
-      java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef,
-      java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef,
+      AtomicReference<SummaryDegradation> summaryDegradationRef,
+      AtomicReference<VerificationCoverage> verificationCoverageRef,
+      AtomicReference<ReasoningStepDown> reasoningStepDownRef,
       Map<String, String> callFailureCauses) {
     public BudgetPlan {
       batches = List.copyOf(batches);
@@ -187,15 +188,15 @@ public class DiffBudgetPlanner {
       responseCutFiles = responseCutFiles == null ? new CopyOnWriteArrayList<>() : responseCutFiles;
       summaryDegradationRef =
           summaryDegradationRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.NONE)
+              ? new AtomicReference<>(SummaryDegradation.NONE)
               : summaryDegradationRef;
       verificationCoverageRef =
           verificationCoverageRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(VerificationCoverage.EMPTY)
+              ? new AtomicReference<>(VerificationCoverage.EMPTY)
               : verificationCoverageRef;
       reasoningStepDownRef =
           reasoningStepDownRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(ReasoningStepDown.NONE)
+              ? new AtomicReference<>(ReasoningStepDown.NONE)
               : reasoningStepDownRef;
       callFailureCauses = callFailureCauses == null ? new ConcurrentHashMap<>() : callFailureCauses;
     }
@@ -290,9 +291,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordVerificationCoverage} and read through {@link #verificationCoverage()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<VerificationCoverage>
-        verificationCoverageRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(verificationCoverageRef.get());
+    public AtomicReference<VerificationCoverage> verificationCoverageRef() {
+      return new AtomicReference<>(verificationCoverageRef.get());
     }
 
     /**
@@ -332,8 +332,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordReasoningStepDown} and read through {@link #reasoningStepDown()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(reasoningStepDownRef.get());
+    public AtomicReference<ReasoningStepDown> reasoningStepDownRef() {
+      return new AtomicReference<>(reasoningStepDownRef.get());
     }
 
     /** Defensive copy: the mutable runtime-gap backing must never escape the plan. */
@@ -359,8 +359,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordSummaryDegradation} and read through {@link #summaryDegradation()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(summaryDegradationRef.get());
+    public AtomicReference<SummaryDegradation> summaryDegradationRef() {
+      return new AtomicReference<>(summaryDegradationRef.get());
     }
 
     /** Why each file a failed call left unreviewed was not covered, by filename. */

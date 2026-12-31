@@ -40,7 +40,10 @@ import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -191,8 +194,8 @@ class ResponseRepairServiceTest {
     when(ai.reasoning()).thenReturn(reasoning);
     when(reasoning.enabled()).thenReturn(false);
     when(reasoning.effort()).thenReturn("max");
-    when(reasoning.conciseEffort()).thenReturn(java.util.Optional.empty());
-    var effortPerCall = new java.util.ArrayList<String>();
+    when(reasoning.conciseEffort()).thenReturn(Optional.empty());
+    var effortPerCall = new ArrayList<String>();
     when(summaryRepairer.repair(anyString(), anyString(), anyString()))
         .thenAnswer(
             invocation -> {
@@ -205,7 +208,7 @@ class ResponseRepairServiceTest {
     var repaired = service.repair(SESSION, ModelLane.CONCISE, "{\"summary\": [", refusal());
 
     assertEquals("Adds paging.", repaired.orElseThrow().response().summary().prPurpose());
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
     verify(ledger).recordReasoningStepDown(SESSION);
   }
 

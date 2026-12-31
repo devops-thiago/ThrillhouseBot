@@ -30,12 +30,14 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -844,11 +846,10 @@ public class ReviewPublisher {
       boolean priorReviewsRead,
       boolean summaryNotUpdated) {
     PostReviewRequest {
-      followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
-      priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
-      basis = java.util.Objects.requireNonNullElse(basis, InlineFindingThreads.NO_BASIS);
-      provenance =
-          java.util.Objects.requireNonNullElse(provenance, InlineFindingThreads.NO_PROVENANCE);
+      followUpDeltaSection = Objects.requireNonNullElse(followUpDeltaSection, "");
+      priorReviews = List.copyOf(Objects.requireNonNullElse(priorReviews, List.of()));
+      basis = Objects.requireNonNullElse(basis, InlineFindingThreads.NO_BASIS);
+      provenance = Objects.requireNonNullElse(provenance, InlineFindingThreads.NO_PROVENANCE);
     }
 
     /**
@@ -1325,7 +1326,7 @@ public class ReviewPublisher {
     }
     return latest != null
         && REVIEW_APPROVED.equals(latest.state())
-        && java.util.Objects.equals(commitSha, latest.commitId());
+        && Objects.equals(commitSha, latest.commitId());
   }
 
   /** {@link ApprovalWithdrawals#afterPush}, for {@link ApprovalOnPush}. */
@@ -2228,7 +2229,7 @@ public class ReviewPublisher {
   private static boolean isRefusal(RuntimeException rejection) {
     return webApplicationFailure(rejection)
         .map(WebApplicationException::getResponse)
-        .map(jakarta.ws.rs.core.Response::getStatus)
+        .map(Response::getStatus)
         .filter(status -> status >= 400 && status < 500)
         .isPresent();
   }

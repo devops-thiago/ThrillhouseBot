@@ -47,6 +47,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -1269,7 +1270,7 @@ class BatchedInlineReviewTest {
     var perPage = GitHubReviewClient.REVIEWS_PER_PAGE;
     when(reviewClient.listReviews(any(), any(), any(), any(), anyInt())).thenCallRealMethod();
     when(reviewClient.lastReviewPage(any(), any(), any(), any(), anyInt()))
-        .thenThrow(new jakarta.ws.rs.ProcessingException("no Link header"));
+        .thenThrow(new ProcessingException("no Link header"));
     when(reviewClient.listReviewsPage(any(), any(), any(), any(), eq(7), eq(perPage), anyInt()))
         .thenAnswer(
             call -> {

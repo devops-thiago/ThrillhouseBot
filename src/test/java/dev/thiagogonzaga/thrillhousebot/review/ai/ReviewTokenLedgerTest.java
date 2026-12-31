@@ -25,6 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -214,9 +215,9 @@ class ReviewTokenLedgerTest {
     // nullable never reaches a primitive parameter — the gate in runWithRetries included, which
     // previously unboxed session.id raw and would NPE on the first attempt even with the ceiling
     // off, before the short-circuit was consulted.
-    var unpersisted = new dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession();
+    var unpersisted = new ReviewSession();
     unpersisted.id = null;
-    var persisted = new dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession();
+    var persisted = new ReviewSession();
     persisted.id = 42L;
 
     assertEquals(Long.MIN_VALUE, ReviewTokenLedger.keyFor(unpersisted));
@@ -227,7 +228,7 @@ class ReviewTokenLedgerTest {
   void gateToleratesAnUnpersistedSessionKey() {
     // The sentinel key flows through the whole gate lifecycle without throwing while the ceiling
     // is off — the exact call shape AiReviewService.runWithRetries now uses.
-    var unpersisted = new dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession();
+    var unpersisted = new ReviewSession();
     unpersisted.id = null;
     var ledger = ledger(0L);
 

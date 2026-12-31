@@ -94,7 +94,7 @@ class ReviewResponseParserTest {
                 + "\"suggested_labels\":[\"bug\",\"area/api\"]}}");
 
     assertNotNull(response.summary());
-    assertEquals(java.util.List.of("bug", "area/api"), response.summary().suggestedLabels());
+    assertEquals(List.of("bug", "area/api"), response.summary().suggestedLabels());
   }
 
   @Test
@@ -115,8 +115,8 @@ class ReviewResponseParserTest {
                 + "\"description_gaps\":[null,\"missing tests\"]}}");
 
     assertNotNull(response.summary());
-    assertEquals(java.util.List.of("bug", "area/api"), response.summary().suggestedLabels());
-    assertEquals(java.util.List.of("missing tests"), response.summary().descriptionGaps());
+    assertEquals(List.of("bug", "area/api"), response.summary().suggestedLabels());
+    assertEquals(List.of("missing tests"), response.summary().descriptionGaps());
   }
 
   @Test
@@ -330,7 +330,7 @@ class ReviewResponseParserTest {
             """);
 
     assertNotNull(response.summary());
-    assertEquals(java.util.List.of(), response.summary().descriptionGaps());
+    assertEquals(List.of(), response.summary().descriptionGaps());
   }
 
   @Test
@@ -347,8 +347,7 @@ class ReviewResponseParserTest {
             """);
 
     assertNotNull(response.summary());
-    assertEquals(
-        java.util.List.of("the stated cap is never sent"), response.summary().descriptionGaps());
+    assertEquals(List.of("the stated cap is never sent"), response.summary().descriptionGaps());
   }
 
   @Test
@@ -372,7 +371,7 @@ class ReviewResponseParserTest {
     assertEquals(1, response.previousFindingsStatus().size());
     assertNotNull(response.summary());
     assertEquals(
-        java.util.List.of("Additional Notes: 'no max_tokens is sent': maxTokens is always set"),
+        List.of("Additional Notes: 'no max_tokens is sent': maxTokens is always set"),
         response.summary().descriptionGaps());
     // Nothing else about the summary changed
     assertEquals(1, response.summary().totalFindings());
@@ -389,7 +388,7 @@ class ReviewResponseParserTest {
               "description_gaps": [{"code": "the code", "claim": "the claim"}]}}
             """);
 
-    assertEquals(java.util.List.of("the claim: the code"), response.summary().descriptionGaps());
+    assertEquals(List.of("the claim: the code"), response.summary().descriptionGaps());
   }
 
   @Test
@@ -404,7 +403,7 @@ class ReviewResponseParserTest {
             """);
 
     assertEquals(
-        java.util.List.of("already a string", "42", "[\"a\",\"b\"]", "{\"n\":7}"),
+        List.of("already a string", "42", "[\"a\",\"b\"]", "{\"n\":7}"),
         response.summary().descriptionGaps());
   }
 
@@ -417,7 +416,7 @@ class ReviewResponseParserTest {
               "description_gaps": {"claim": "c1", "code": "c2"}}}
             """);
 
-    assertEquals(java.util.List.of("c1: c2"), response.summary().descriptionGaps());
+    assertEquals(List.of("c1: c2"), response.summary().descriptionGaps());
   }
 
   @Test
@@ -429,7 +428,7 @@ class ReviewResponseParserTest {
               "description_gaps": "just one gap"}}
             """);
 
-    assertEquals(java.util.List.of("just one gap"), response.summary().descriptionGaps());
+    assertEquals(List.of("just one gap"), response.summary().descriptionGaps());
   }
 
   @Test
@@ -446,16 +445,15 @@ class ReviewResponseParserTest {
 
     assertEquals("p", response.summary().prPurpose());
     assertEquals(
-        java.util.List.of("G1: the doc now covers it", "2", "G3: fixed"),
-        response.summary().addressedGaps());
+        List.of("G1: the doc now covers it", "2", "G3: fixed"), response.summary().addressedGaps());
     var single =
         parser.parseSummary(
             """
             {"summary": {"total_findings": 0, "addressed_gaps": "G2"}}
             """);
-    assertEquals(java.util.List.of("G2"), single.summary().addressedGaps());
+    assertEquals(List.of("G2"), single.summary().addressedGaps());
     var absent = parser.parseSummary("{\"summary\": {\"total_findings\": 0}}");
-    assertEquals(java.util.List.of(), absent.summary().addressedGaps());
+    assertEquals(List.of(), absent.summary().addressedGaps());
   }
 
   @Test
@@ -470,9 +468,9 @@ class ReviewResponseParserTest {
             {"summary": {"total_findings": 0, "file_summaries": null, "description_gaps": null}}
             """);
 
-    for (var summary : java.util.List.of(omitted.summary(), nulls.summary())) {
-      assertEquals(java.util.List.of(), summary.fileSummaries());
-      assertEquals(java.util.List.of(), summary.descriptionGaps());
+    for (var summary : List.of(omitted.summary(), nulls.summary())) {
+      assertEquals(List.of(), summary.fileSummaries());
+      assertEquals(List.of(), summary.descriptionGaps());
     }
   }
 
@@ -490,10 +488,9 @@ class ReviewResponseParserTest {
             """);
 
     assertEquals(
-        java.util.List.of("Linked issue #119: beds — no check", "Gateway retries are unbounded"),
+        List.of("Linked issue #119: beds — no check", "Gateway retries are unbounded"),
         response.summary().descriptionGaps());
-    assertEquals(
-        java.util.List.of("G2: the doc now covers it"), response.summary().addressedGaps());
+    assertEquals(List.of("G2: the doc now covers it"), response.summary().addressedGaps());
   }
 
   @Test
@@ -860,7 +857,7 @@ class ReviewResponseParserTest {
 
     // Normalization must be a no-op on a conforming response — identical to a plain mapping.
     assertEquals(direct, response);
-    assertEquals(java.util.List.of("gap one", "gap two"), response.summary().descriptionGaps());
+    assertEquals(List.of("gap one", "gap two"), response.summary().descriptionGaps());
   }
 
   /**
@@ -941,7 +938,7 @@ class ReviewResponseParserTest {
             """);
 
     assertEquals(
-        java.util.List.of("first", "second", "third"),
+        List.of("first", "second", "third"),
         response.findings().stream().map(ReviewResponse.Finding::title).toList());
     assertEquals("first", response.summary().prPurpose());
     assertEquals(1, response.previousFindingsStatus().size());
@@ -1148,11 +1145,10 @@ class ReviewResponseParserTest {
             .low(1)
             .overallAssessment("One critical issue in the token check.")
             .prPurpose("Validate webhook signatures before dispatch")
-            .descriptionGaps(java.util.List.of("adds tests: no test changed"))
-            .suggestedLabels(java.util.List.of("security"))
+            .descriptionGaps(List.of("adds tests: no test changed"))
+            .suggestedLabels(List.of("security"))
             .fileSummaries(
-                java.util.List.of(
-                    new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")))
+                List.of(new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")))
             .walkthroughDiagram("graph TD; A-->B")
             .build(),
         response.summary());
@@ -1227,7 +1223,7 @@ class ReviewResponseParserTest {
 
   // --- #894: anchoring on the answer, not on the first bracket in the body ---
 
-  private static final java.util.List<String> KEYS = ReviewResponseParser.REVIEW_ROOT_KEYS;
+  private static final List<String> KEYS = ReviewResponseParser.REVIEW_ROOT_KEYS;
 
   /** The answer the production response carried after its deliberation, fenced as it was. */
   private static final String FENCED_ANSWER =
@@ -1261,7 +1257,7 @@ class ReviewResponseParserTest {
     var response = parser.parse(raw);
 
     assertEquals(
-        java.util.List.of("CreateIntegrationTests.swift", "Sources/Registry.swift"),
+        List.of("CreateIntegrationTests.swift", "Sources/Registry.swift"),
         response.findings().stream().map(ReviewResponse.Finding::file).toList());
     assertEquals(1, response.previousFindingsStatus().size());
     assertEquals("report pull progress", response.summary().prPurpose());
@@ -1332,7 +1328,7 @@ class ReviewResponseParserTest {
   @Test
   void shouldFallBackToTheFirstBracketWhenNoObjectOpensOnARootKey() {
     for (var raw :
-        java.util.List.of(
+        List.of(
             "Here is the list: [1, 2, 3]", "```json\n{\"verdicts\": []}\n```", "no json at all")) {
       assertEquals(
           ReviewResponseParser.extractJson(raw), ReviewResponseParser.extractJson(raw, KEYS));
@@ -1375,7 +1371,7 @@ class ReviewResponseParserTest {
     var response = parser.parse(raw);
 
     assertEquals(
-        java.util.List.of("CreateIntegrationTests.swift", "Sources/Registry.swift"),
+        List.of("CreateIntegrationTests.swift", "Sources/Registry.swift"),
         response.findings().stream().map(ReviewResponse.Finding::file).toList());
   }
 
@@ -1411,7 +1407,7 @@ class ReviewResponseParserTest {
     // not a broken excerpt, so a recap earlier in the body must not be preferred to them.
     var recap = "[x] {\"findings\": []} then {bad}\n";
     for (var cut :
-        java.util.List.of(
+        List.of(
             "{\"findings\": [{\"risk\": nul",
             "{\"findings\": [{\"ok\": tr",
             "{\"findings\": [{\"ok\": fals",
@@ -1491,7 +1487,7 @@ class ReviewResponseParserTest {
     assertNotNull(summary);
     assertEquals("Adds a cache layer", summary.prPurpose());
     assertEquals(
-        java.util.List.of(new ReviewResponse.FileSummary("src/lib.rs", "adds cache")),
+        List.of(new ReviewResponse.FileSummary("src/lib.rs", "adds cache")),
         summary.fileSummaries());
     assertEquals(0, summary.high());
     assertEquals(2, summary.totalFindings());

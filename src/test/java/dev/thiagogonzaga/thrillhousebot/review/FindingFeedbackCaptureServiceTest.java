@@ -26,10 +26,15 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.io.IOException;
 import java.time.Duration;
+import java.util.AbstractList;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -159,7 +164,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void captureOnReviewReplyIgnoresUnresolvableRepository() throws Exception {
     when(authClient.getAuthHeader(9L, "repo")).thenReturn("Bearer t");
-    doThrow(new java.io.IOException("not found")).when(gitHub).getRepository("owner/repo");
+    doThrow(new IOException("not found")).when(gitHub).getRepository("owner/repo");
 
     assertDoesNotThrow(
         () ->
@@ -250,7 +255,7 @@ class FindingFeedbackCaptureServiceTest {
 
   @Test
   void captureReactionsIgnoresUnresolvableRepository() throws Exception {
-    doThrow(new java.io.IOException("not found")).when(gitHub).getRepository("owner/repo");
+    doThrow(new IOException("not found")).when(gitHub).getRepository("owner/repo");
     var body = "finding\n" + SuggestionFormatter.findingMarker(2);
 
     assertDoesNotThrow(
@@ -452,9 +457,9 @@ class FindingFeedbackCaptureServiceTest {
 
   @Test
   void captureOnPriorFindingsIgnoresUnresolvableRepository() throws Exception {
-    doThrow(new java.io.IOException("not found")).when(gitHub).getRepository("owner/repo");
+    doThrow(new IOException("not found")).when(gitHub).getRepository("owner/repo");
     var comments =
-        java.util.List.of(
+        List.of(
             GitHubReviewClient.PullRequestComment.builder(10L)
                 .path("A.java")
                 .body("old\n" + SuggestionFormatter.findingMarker(1))
@@ -534,7 +539,7 @@ class FindingFeedbackCaptureServiceTest {
     // non-finding bot root must be ignored. Empty previous-AI JSON is irrelevant — we scan
     // comments directly so reactions on older rounds are still polled.
     var comments =
-        java.util.Arrays.asList(
+        Arrays.asList(
             null, // null entries must not abort the scan
             GitHubReviewClient.PullRequestComment.builder(10L)
                 .path("A.java")
@@ -590,7 +595,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void captureOnPriorFindingsSwallowsIterationFailures() {
     var exploding =
-        new java.util.AbstractList<GitHubReviewClient.PullRequestComment>() {
+        new AbstractList<GitHubReviewClient.PullRequestComment>() {
           @Override
           public int size() {
             return 1;
@@ -650,7 +655,7 @@ class FindingFeedbackCaptureServiceTest {
     when(reactionClient.listReviewCommentReactions(
             anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(1)))
         .thenReturn(
-            java.util.Arrays.asList(
+            Arrays.asList(
                 null,
                 new GitHubReactionClient.Reaction(1L, "+1", null, "t"),
                 new GitHubReactionClient.Reaction(
@@ -686,7 +691,7 @@ class FindingFeedbackCaptureServiceTest {
 
   @Test
   void captureOnPriorFindingsStopsAtMaxFindingsInDeterministicIdOrder() {
-    var comments = new java.util.ArrayList<GitHubReviewClient.PullRequestComment>();
+    var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     int max = FindingFeedbackCaptureService.MAX_FINDINGS_PER_CAPTURE;
     // Insert higher ids first; newest roots are polled so recently added reaction-only feedback is
     // not starved behind the oldest roots forever.
@@ -888,7 +893,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void listAndRecordWalksReactionPages() {
     var page1 =
-        java.util.stream.IntStream.rangeClosed(1, 100)
+        IntStream.rangeClosed(1, 100)
             .mapToObj(
                 i ->
                     new GitHubReactionClient.Reaction(
@@ -926,7 +931,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void listAndRecordStopsAtMaxReactionPages() {
     var fullPage =
-        java.util.stream.IntStream.rangeClosed(1, GitHubReactionClient.REACTIONS_PER_PAGE)
+        IntStream.rangeClosed(1, GitHubReactionClient.REACTIONS_PER_PAGE)
             .mapToObj(
                 i ->
                     new GitHubReactionClient.Reaction(
