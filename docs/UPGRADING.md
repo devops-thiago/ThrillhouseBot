@@ -22,7 +22,7 @@ start. A database from before v0.9.0 has no migration history, so the bot
 records it as the v0.8.0 schema, which is why an older one has to be started on
 v0.8.0 first.
 
-CI upgrades databases created by the published v0.9.3 and v0.10.0 images on every
+CI upgrades databases created by the published v0.9.3 and v0.11.0 images on every
 pull request, on every code change to `main`, and before a release is published.
 
 ## Before you upgrade
