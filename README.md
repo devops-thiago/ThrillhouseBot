@@ -1541,6 +1541,48 @@ justified with no further check, as a second thread reply is.
 `REVIEW_DECLINE_RECHECK_ENABLED=false` makes the first comment final. The bot
 acknowledges the directive the same way it acknowledges `resolved`.
 
+### Files whose content is withheld
+
+Some files hold credentials as their whole content. For a file on
+`REVIEW_WITHHELD_FILES` the model gets the path, the change type and the line
+counts, with a note that the content was left out. Nothing else of the file is
+sent: not in a review, its verification or its summary, not in `/describe`,
+`/changelog`, `/add-docs`, `/improve`, `/generate-tests` or `/fix`, and not in a
+reply on a thread or to a mention. The file is not read at the head commit for a
+prompt either, also when the pull request does not change it.
+
+The default list is `.env`, `.env.*`, `.npmrc`, `.netrc`, `.pypirc`, `id_rsa`,
+`id_dsa`, `id_ecdsa`, `id_ed25519`, `*.key`, `*.p12`, `*.pfx` and `*.jks`, at any
+depth. Files named `.env.example`, `.env.sample` and `.env.template` are always
+reviewed. `*.pem` is not on the list, because it often holds a public
+certificate. A renamed file is withheld when its old or its new name is on the
+list. Setting `REVIEW_WITHHELD_FILES` replaces the list, an empty value sends
+every file as before, and a repository can add patterns under
+`review.withheld-files` (see
+[Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)).
+
+The bot checks these files itself, with the secret scan on or off:
+
+| Rule | Matches | Risk |
+|---|---|---|
+| Key file added | a file the pull request adds whose name is `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, or ends in `.key`, `.p12`, `.pfx` or `.jks` | high |
+| Credential in a settings file | an added line of a withheld file that writes out a credential, read as the review reads one to avoid repeating it (below) | high |
+
+A file gets one finding at most. It shows no value, not even a redacted one. The
+key file rule goes by the name alone, so decline its finding for a test key or a
+store of public certificates (`@thrillhousebot declined` on the thread). An
+`.npmrc` that holds only a registry address, a `.env` whose values are
+references such as `${API_TOKEN}`, and a removed file raise nothing. With
+`REVIEW_SECRET_SCAN_ENABLED` on the scan reads these files too, and a file it
+reports gets no second finding. `thrillhousebot:allow-secret` and
+`REVIEW_SECURITY_SCAN_SKIPPED_FILES` apply as they do to the scan, and a finding
+is followed across rounds, closed and declined like a scan finding.
+
+The summary's scope note names every withheld file. A pull request that changes
+nothing else is reviewed without any model call and is not approved, since no
+model read anything. The names of the configuration keys a withheld `.env` adds
+are still looked up in the repository, by name only.
+
 ### Security scan
 
 `REVIEW_SECRET_SCAN_ENABLED` and `REVIEW_IAC_SCAN_ENABLED` turn on a scan of the
@@ -2364,6 +2406,11 @@ review:
     - "**/*.snap"
     - "testdata/**"
 
+  # Extra files whose content is never sent to the model, on top of the deployment default.
+  withheld-files:
+    - "config/secrets.yml"
+    - "*.tfvars"
+
   # Review rules for one path only, on top of the prose in .github/thrillhousebot.md
   # (which keeps applying everywhere).
   path-instructions:
@@ -2390,6 +2437,13 @@ matches the deployment's `thrillhousebot.review.ignored-files` or a glob the
 repository declares. A repository can take more files out of review but never
 put back one the deployment excludes. A repository with no config file gets the
 deployment list unchanged.
+
+**Withheld list: deployment list plus repository list.** A file matching
+`REVIEW_WITHHELD_FILES` or a glob under `withheld-files` is still checked, and
+its content is never sent to the model: see
+[Files whose content is withheld](https://github.com/devops-thiago/ThrillhouseBot#files-whose-content-is-withheld).
+A repository can add files and never take one off the deployment's list. A file
+on both lists is ignored.
 
 **Globs are gitignore-style**, with the same meaning as in a root `.gitignore`,
 here and in the deployment setting:
@@ -2829,7 +2883,10 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   the summary's scope note; build manifests (`pom.xml`, `build.gradle`,
   `Cargo.toml`, `package.json`, `build.zig`) are reviewed. See
   `THRILLHOUSEBOT_REVIEW_IGNORED_FILES` and
-  [Repository configuration](#repository-configuration).
+  [Repository configuration](#repository-configuration). Credential files such
+  as `.env` and private keys are checked by fixed rules and their content is not
+  sent to the model: see
+  [Files whose content is withheld](#files-whose-content-is-withheld).
 - **Security scan.** The [security scan](#security-scan) matches a short list of
   patterns on added lines. It does not replace GitHub secret scanning or push
   protection: it reads neither git history nor unchanged lines, and a credential

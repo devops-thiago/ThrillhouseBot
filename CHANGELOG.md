@@ -4,6 +4,18 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Added
+
+- **The content of credential files is no longer sent to the model** (#1959): for `.env` files,
+  `.npmrc`, `.netrc`, `.pypirc`, SSH private keys and `*.key`, `*.p12`, `*.pfx` and `*.jks` files,
+  a review, a command or a reply now gives the model the path, the change type and the line counts
+  only. The bot checks these files itself and reports a key file a pull request adds or an added
+  line that writes out a credential, with the secret scan on or off and without showing a value.
+  The summary names the files, and a pull request that changes nothing else is not approved.
+  `.env.example`, `.env.sample` and `.env.template` are reviewed as before. `REVIEW_WITHHELD_FILES`
+  replaces the list, an empty value sends every file as before, and a repository can add patterns
+  under `review.withheld-files` in `.github/thrillhousebot.yml`.
+
 ### Fixed
 
 - **A tokenizer marker in a pull request no longer fails the review**: with text such as

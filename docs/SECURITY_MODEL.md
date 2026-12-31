@@ -52,7 +52,8 @@ security limits. To report a vulnerability, see
 - Review findings come from a language model. They can be wrong, and a review
   can miss real defects, including security defects.
 - The diff and the surrounding context are sent to the model endpoint you
-  configure. What that provider keeps or logs is outside the bot's control.
+  configure. What that provider keeps or logs is outside the bot's control. Only
+  the content of files on the withheld list is left out.
 - With `ALLOW_PLAIN_HTTP=true` the listener is plain HTTP and the link from
   your proxy to the bot is not encrypted: webhook payloads and the session
   cookie cross it in the clear. Keep that link on one host or a private
@@ -280,7 +281,20 @@ the secret scan is on. They are replaced by their first characters and length in
 the findings, the status notes and the summary, before the review is stored or
 posted. The match is by pattern, so a credential in an unknown form can still be
 quoted, and the replies to commands are not covered. The diff itself still goes
-to the configured model endpoint with its values in it.
+to the configured model endpoint with its values in it, except for the files on
+the withheld list.
+
+The content of a file matching `REVIEW_WITHHELD_FILES`, or a glob a repository
+adds under `review.withheld-files`, is not sent to the model endpoint: not in a
+review, its verification or its summary, not in a command and not in a reply.
+The model gets the path, the change type and the line counts. By default these
+are `.env` files (except `.env.example`, `.env.sample` and `.env.template`),
+`.npmrc`, `.netrc`, `.pypirc`, SSH private keys by name, and `*.key`, `*.p12`,
+`*.pfx` and `*.jks`. Such a file is not read at the head commit for a prompt
+either. The bot checks it with two fixed rules, whose findings show no value. A
+credential in any other file is still sent with the diff, and a file is withheld
+by its name alone: a secret in a file with another name is not. The pull
+request's title, description and comments are sent as written.
 
 A decline of a secret-scan finding covers the line it was recorded for and no
 other. Later rounds match it by a short keyed fingerprint of that line, held in

@@ -411,6 +411,28 @@ do since it raises nothing: values without quotes in configuration files, `.netr
 tokens, on removed and context lines too. The merge replaces them in the findings and status notes,
 and `FindingPipeline` does the same to the summary the summary call wrote.
 
+### Files whose content is withheld
+
+`REVIEW_WITHHELD_FILES` and a repository's `review.withheld-files` name files whose content is never
+sent to a model (`WithheldFiles`, held by `ReviewDiffFormatter`). Each place that loads a list of
+changed files passes it through `WithheldFiles.Globs.screen` first: the review
+(`ReviewContextLoader.load`, and its base comparison), the commands and `/fix` (`SoftLoaders.files`)
+and a reply to a mention (`MaintainerReplyService.fetchDiff`). A withheld file is replaced by a copy
+whose patch keeps the hunks and the side of each line and no text, so nothing that works from the
+list can send it. `ReviewDiffFormatter.formatFileSection` writes its path, change type and line
+counts with a note in place of the patch. The readers of file content at a commit ask
+`Globs.withholds` before they read (`HeadFileLines`, `CitedLocationResolver`,
+`ConfigKeyContextResolver`, `FixService`), and a reply on a thread of such a file is sent without the
+diff hunk GitHub attaches to the comment.
+
+The files as GitHub gave them stay in `ReviewContext.withheld()` for the bot's own checks.
+`SecurityScan` reads them for the scrub, for the secret rules when those are on, and for two rules
+that are always on (`SecurityRule.Category.WITHHELD_FILE`): a key file the pull request adds, and an
+added line that writes out a credential (`CredentialRedactions.added`). Their findings go through
+`SecurityScan.merge` like any scan finding. A pull request whose every reviewable file is withheld
+makes no model call (`FindingPipeline.checkedWithoutModel`) and is held from approval
+(`ReviewResult.onlyWithheldFiles`).
+
 The merge runs after verification, so no model grades a pattern match and the verifier's
 fail-open marking never applies to one. A model finding that reports the same defect nearby is
 dropped in favour of the scan's, and so is a model secret finding that names the identifier a
