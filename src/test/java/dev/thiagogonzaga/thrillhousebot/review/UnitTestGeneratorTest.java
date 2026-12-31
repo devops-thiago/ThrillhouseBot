@@ -118,12 +118,16 @@ class UnitTestGeneratorTest {
   }
 
   private UnitTestGenerator generatorWith(BotIdentity botIdentity) {
+    return generatorWith(diffFormatter, botIdentity);
+  }
+
+  private UnitTestGenerator generatorWith(ReviewDiffFormatter formatter, BotIdentity botIdentity) {
     return new UnitTestGenerator(
         prClient,
-        diffFormatter,
+        formatter,
         instructionsResolver,
         repoSettingsResolver,
-        new DiffBudgetPlanner(diffFormatter, new TokenCounter(), config, activeModel),
+        new DiffBudgetPlanner(formatter, new TokenCounter(), config, activeModel),
         activeModel,
         config,
         projectStackResolver,
@@ -941,5 +945,22 @@ class UnitTestGeneratorTest {
 
     assertNull(generate());
     verifyNoInteractions(testAssistant);
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNotSentToTheAssistant() {
+    // #1959: the call gets the path and a note for each credential file, and the other file whole.
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(foo()));
+    prDetails();
+    when(testAssistant.generate(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("{\"tests\":[],\"notes\":\"\"}"));
+    generator = generatorWith(CredentialFiles.formatter(), BotIdentity.of("thrillhousebot[bot]"));
+
+    generate();
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
+    credentials.assertNoneSentTo(testAssistant);
   }
 }

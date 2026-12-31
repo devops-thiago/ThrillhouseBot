@@ -75,6 +75,10 @@ public class SummaryCall {
    * Per-file summary-overview note for a file GitHub returned no patch text for (#628): the honest
    * reason, so the summary model never blames the review budget for it.
    */
+  /** Marks an overview row whose file was sent without its content (#1959). */
+  private static final String WITHHELD_OVERVIEW_MARKER =
+      "; content not included in this review by configuration, so describe it by its path only";
+
   private static final String PATCHLESS_OVERVIEW_NOTE =
       " (not analyzed — GitHub provided no diff content: binary, or too large to display)\n";
 
@@ -143,6 +147,29 @@ public class SummaryCall {
         ledgerSessionId(session), refined.findings().size());
     return persistWithSummary(
         session, refined, PriorOverviewCarryover.fillDegraded(ctx, refined.findings()), carry);
+  }
+
+  /** What the overview says of a pull request no model was given anything of (#1959). */
+  static final String ONLY_WITHHELD_PURPOSE =
+      "This pull request changes only files whose content is withheld from AI review by"
+          + " configuration.";
+
+  /**
+   * The summary of a review that made no model call because every file it could have read is one
+   * whose content is withheld (#1959): the findings the fixed rules raised, under a fixed sentence
+   * in place of the overview a summary call would have written. Nothing is degraded, so nothing is
+   * recorded on the plan.
+   */
+  ReviewResponse withoutCall(
+      ReviewSession session,
+      ReviewResponse refined,
+      ReviewContextLoader.ReviewContext ctx,
+      PromptInputs promptInputs) {
+    return persistWithSummary(
+        session,
+        refined,
+        ReviewResponse.Summary.builder().prPurpose(ONLY_WITHHELD_PURPOSE).build(),
+        carryFor(ctx, promptInputs));
   }
 
   /**
@@ -739,6 +766,7 @@ public class SummaryCall {
           .append(" -")
           .append(file.deletions())
           .append(fileCoverageMarker(file.filename(), responseCut, clipped))
+          .append(file.withheld() ? WITHHELD_OVERVIEW_MARKER : "")
           .append(")")
           // #920: what the file's added lines declare, the summary's evidence of what it does.
           .append(ChangeSymbols.overviewSuffix(file.filename(), file.patch()))

@@ -84,7 +84,12 @@ public record ReviewEvidence(
     var budget = new EvidenceBudget();
     return new ReviewEvidence(
         resolver.forReview(
-            auth, owner, repo, ref, ctx.reviewableFiles(), budget, ctx.repositoryListing()),
+            auth,
+            new CitedLocationResolver.Target(owner, repo, ref),
+            ctx.reviewableFiles(),
+            budget,
+            ctx.repositoryListing(),
+            ctx.withheld().globs()::withholds),
         ContextEvidenceResolver.forReview(
             ctx.patchCoverage(),
             ctx.pathInstructions(),

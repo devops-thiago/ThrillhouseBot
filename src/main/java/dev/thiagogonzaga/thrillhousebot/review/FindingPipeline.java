@@ -274,6 +274,9 @@ public class FindingPipeline {
     if (plan.multiCall()) {
       return runMultiCall(session, promptInputs, ctx, plan, lineResolver, evidence);
     }
+    if (ctx.onlyWithheldFiles()) {
+      return checkedWithoutModel(session, promptInputs, ctx, evidence);
+    }
     if (plan.budgeted()
         && plan.batches().isEmpty()
         && (!plan.omittedFiles().isEmpty() || !plan.patchlessFiles().isEmpty())) {
@@ -304,7 +307,7 @@ public class FindingPipeline {
       // #1200: taken here, before any step rebuilds the response without them.
       evidence
           .criterionVerdicts()
-          .collect(securityScan.scrubbed(aiResponse.linkedIssueCriteria(), ctx.reviewableFiles()));
+          .collect(securityScan.scrubbed(aiResponse.linkedIssueCriteria(), ctx.scanFiles()));
     } catch (AiResponseTruncatedException e) {
       // #580: the call was made and billed, and its body is well-formed up to the cut. Losing the
       // whole review to it would discard exactly the paid work the multi-call lane already keeps.
@@ -690,7 +693,7 @@ public class FindingPipeline {
             plan,
             mentions,
             () -> withheldMaterialNotice(ctx, plan));
-    var scrubbed = securityScan.withScrubbedSummary(summarized, ctx.reviewableFiles());
+    var scrubbed = securityScan.withScrubbedSummary(summarized, ctx.scanFiles());
     if (scrubbed != summarized) {
       persistAiResponse(session, scrubbed);
     }
@@ -843,9 +846,7 @@ public class FindingPipeline {
     // #1200: each batch judges the criteria from its own files; LinkedIssueCriteria combines them.
     run.evidence()
         .criterionVerdicts()
-        .collect(
-            securityScan.scrubbed(
-                batchResponse.linkedIssueCriteria(), run.ctx().reviewableFiles()));
+        .collect(securityScan.scrubbed(batchResponse.linkedIssueCriteria(), run.ctx().scanFiles()));
     return refineBatchOutcome(index, batch, batchInputs, batchResponse, run);
   }
 
@@ -984,6 +985,36 @@ public class FindingPipeline {
         ctx,
         plan,
         mentions);
+  }
+
+  /**
+   * The review of a pull request that changes only files whose content is withheld from the model
+   * (#1959): no call is made, the review call and the summary call included, since a call would be
+   * given the files' names and nothing to read. The fixed rules and the scan still read the files
+   * in {@link #finish}, and their findings face the same open-thread guard as on the other lanes.
+   */
+  private ReviewResponse checkedWithoutModel(
+      ReviewSession session,
+      PromptInputs promptInputs,
+      ReviewContextLoader.ReviewContext ctx,
+      ReviewEvidence evidence) {
+    Log.infof(
+        "Every reviewable file (%d) has its content withheld from the model; making no model call",
+        ctx.reviewableFiles().size());
+    var mentions = pathMentions(ctx, promptInputs, evidence);
+    return summaryCall.withoutCall(
+        session,
+        finish(
+            ReviewResponse.builder().build(),
+            new SupersededFindingsCarryover.Carry(
+                carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
+            ctx,
+            ctx.lineResolver(),
+            promptInputs.linkedIssues(),
+            evidence,
+            mentions),
+        ctx,
+        promptInputs);
   }
 
   /**

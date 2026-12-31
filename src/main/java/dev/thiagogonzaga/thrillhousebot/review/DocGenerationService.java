@@ -219,13 +219,19 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
       }
 
       var files =
-          SoftLoaders.files(prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
+          SoftLoaders.files(
+              prClient,
+              auth,
+              task.target(),
+              task.prNumber(),
+              COMMAND,
+              withheld(task.target(), COMMAND));
       // Resolved once and threaded downstream: the batches and the line map must agree on which
       // files are in scope. This command posts committable suggestions, so a file the repository
       // asked the bot to leave alone must reach neither a batch nor the anchor resolver.
       var reviewable =
           respectPerRepoIgnores(task.target(), COMMAND, diffFormatter().reviewableFiles(files));
-      if (reviewable.isEmpty()) {
+      if (nothingToRead(reviewable)) {
         postComment(auth, task, noFiles(botDisplayName()));
         return;
       }
@@ -287,13 +293,15 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
       List<GitHubPullRequestClient.FileDiff> reviewable) {
     try {
       String stack =
-          SoftLoaders.projectStack(
-              projectStackResolver,
-              task.owner(),
-              task.repo(),
-              task.defaultBranch(),
-              task.installationId(),
-              COMMAND);
+          withheld(task.target(), COMMAND)
+              .projectStack(
+                  SoftLoaders.projectStack(
+                      projectStackResolver,
+                      task.owner(),
+                      task.repo(),
+                      task.defaultBranch(),
+                      task.installationId(),
+                      COMMAND));
       var inputs =
           new Inputs(
               orEmpty(pr.title()),
@@ -662,13 +670,15 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
    */
   private String buildInstructionsSection(DocTask task) {
     var instructions =
-        SoftLoaders.instructions(
-            instructionsResolver,
-            task.owner(),
-            task.repo(),
-            task.defaultBranch(),
-            task.installationId(),
-            COMMAND);
+        withheld(task.target(), COMMAND)
+            .instructions(
+                SoftLoaders.instructions(
+                    instructionsResolver,
+                    task.owner(),
+                    task.repo(),
+                    task.defaultBranch(),
+                    task.installationId(),
+                    COMMAND));
     return PromptSections.instructionsSection(instructions, INSTRUCTIONS_GUIDANCE);
   }
 

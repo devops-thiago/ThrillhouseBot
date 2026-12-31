@@ -660,7 +660,7 @@ public class VerdictBuilder {
             SupersededFindingsCarryover.formatScopeNote(
                 ctx.carried(), effectiveResponse.findings()),
             plan.reasoningStepDown().scopeNote(),
-            securityScan.formatWaivers(ctx.reviewableFiles()),
+            securityScan.formatWaivers(ctx.scanFiles()),
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
@@ -703,7 +703,9 @@ public class VerdictBuilder {
                 ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
-            ctx.heldUntilPush()),
+            ctx.heldUntilPush(),
+            WithheldFiles.formatScopeNote(ctx.withheldFileNames()),
+            ctx.onlyWithheldFiles()),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -920,6 +922,9 @@ public class VerdictBuilder {
     if (result.priorRoundsUnreadable()) {
       return "Held: earlier rounds could not be read";
     }
+    if (result.onlyWithheldFiles()) {
+      return "Held: no file content was reviewed";
+    }
     return "No new findings";
   }
 
@@ -987,6 +992,11 @@ public class VerdictBuilder {
   private static String summaryWithoutInstruction(ReviewResult result) {
     if (result.priorRoundsUnreadable()) {
       return unreadableRoundsSummaryFor(result);
+    }
+    if (result.onlyWithheldFiles()) {
+      return result.ciHoldsApproval()
+          ? verdictSummaryFor(result) + " " + ReviewResult.ONLY_WITHHELD_BRIEF
+          : "No new issues found. " + ReviewResult.ONLY_WITHHELD_BRIEF;
     }
     if (!result.confidenceHeldTheVerdict()) {
       return verdictSummaryFor(result);
@@ -1361,9 +1371,10 @@ public class VerdictBuilder {
    * Inputs that only shape the summary: the file rows, the pure-rename rollup, the
    * unmatched-ignore-glob note, the refused-coverage-artifact note, the superseded-run carry-over
    * note, the reasoning step-down note, the note listing lines an allow marker exempted from the
-   * security scan, and the earlier rounds' findings still open. The notes share the review-scope
-   * blockquote — each answers "what did this review look at, or not, and why". The still-open
-   * findings shape the verdict too: it is computed over the same set the summary lists (#948).
+   * security scan, the note naming the files whose content was withheld from the model, and the
+   * earlier rounds' findings still open. The notes share the review-scope blockquote — each answers
+   * "what did this review look at, or not, and why". The still-open findings shape the verdict too:
+   * it is computed over the same set the summary lists (#948).
    */
   private record SummaryInputs(
       List<PrSummaryGenerator.ChangedFile> changedFiles,
@@ -1379,7 +1390,9 @@ public class VerdictBuilder {
       CiFailureCitations ciCitations,
       PrSummaryGenerator.SummaryInputs summaryInputs,
       ReviewResult.CheckRunSettings checkRunSettings,
-      boolean heldUntilPush) {}
+      boolean heldUntilPush,
+      String withheldFiles,
+      boolean onlyWithheldFiles) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1417,6 +1430,8 @@ public class VerdictBuilder {
             CiFailureCitations.NONE,
             PrSummaryGenerator.SummaryInputs.NONE,
             checkRunSettings,
+            false,
+            "",
             false),
         ciEvaluation,
         backstopStatuses,
@@ -1477,6 +1492,14 @@ public class VerdictBuilder {
       state = ReviewState.COMMENT;
     }
 
+    // #1959: every file the review could have read is one whose content is withheld, so no model
+    // read anything. The fixed rules raising nothing does not make that an approval, and no later
+    // CI reading lifts it.
+    var heldOnWithheldOnly = state == ReviewState.APPROVE && summaryInputs.onlyWithheldFiles();
+    if (heldOnWithheldOnly) {
+      state = ReviewState.COMMENT;
+    }
+
     if (state == ReviewState.APPROVE && ciHoldsApproval(ciEvaluation)) {
       state = ReviewState.COMMENT;
     }
@@ -1505,7 +1528,8 @@ public class VerdictBuilder {
                     state,
                     heldOnUnreadableRounds,
                     summaryInputs.checkRunSettings(),
-                    summaryInputs.heldUntilPush()))
+                    summaryInputs.heldUntilPush(),
+                    heldOnWithheldOnly))
             .criticalCount(tally.critical())
             .highCount(tally.high())
             .mediumCount(tally.medium())
@@ -1541,7 +1565,8 @@ public class VerdictBuilder {
     if (withheldByConfidence > 0) {
       summaryMarkdown = ReviewResult.confidenceHoldNotice(withheldByConfidence) + summaryMarkdown;
     }
-    summaryMarkdown = summaryRound.priorRoundsNotice() + summaryMarkdown;
+    summaryMarkdown =
+        summaryRound.priorRoundsNotice() + summaryRound.onlyWithheldNotice() + summaryMarkdown;
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
@@ -1559,6 +1584,7 @@ public class VerdictBuilder {
     var notes = new ArrayList<String>(4);
     addScopeNote(notes, summaryInputs.pureRenameRollup());
     addScopeNote(notes, summaryInputs.ignoredFiles());
+    addScopeNote(notes, summaryInputs.withheldFiles());
     addScopeNote(notes, summaryInputs.unmatchedIgnoreGlobs());
     addScopeNote(notes, summaryInputs.coverageArtifactNotRead());
     addScopeNote(notes, summaryInputs.carriedFromSupersededRun());

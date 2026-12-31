@@ -623,8 +623,32 @@ public interface ThrillhouseConfig {
     List<String> ignoredFiles();
 
     /**
-     * Read {@code .github/thrillhousebot.yml} from each repository (extra ignore globs, path-scoped
-     * rules, coverage artifact). See <a
+     * Comma-separated gitignore-style globs of files whose content is never sent to the model, in
+     * the syntax of {@code THRILLHOUSEBOT_REVIEW_IGNORED_FILES}. For such a file a review, a
+     * command or a reply gets the path, the change type and the line counts only, and the file is
+     * never read at the head commit for a prompt. The bot still checks it: a fixed rule reports a
+     * key file the pull request adds and an added line that writes out a credential, and the secret
+     * scan reads it when {@code REVIEW_SECRET_SCAN_ENABLED} is on. The summary's scope note names
+     * every such file, and a pull request that changes nothing else is not approved. Files named
+     * {@code .env.example}, {@code .env.sample} and {@code .env.template} are always reviewed.
+     * Setting it replaces the default list; an empty value withholds nothing. A file that is also
+     * on the ignore list stays ignored.
+     *
+     * <p>Compiled by {@code ReviewDiffFormatter.IgnoreGlobs}, which refuses negated patterns, so
+     * the three example names are an exception in {@code WithheldFiles} and not a pattern. {@code
+     * *.pem} is left out: it often holds a public certificate, and the scan's private key rule
+     * tells the two apart. Optional so that an empty value reads as no pattern: a plain list would
+     * refuse to start on one.
+     */
+    @WithDefault(
+        ".env,.env.*,.npmrc,.netrc,.pypirc,id_rsa,id_dsa,id_ecdsa,id_ed25519,"
+            + "*.key,*.p12,*.pfx,*.jks")
+    @WithName("withheld-files")
+    Optional<List<String>> withheldFiles();
+
+    /**
+     * Read {@code .github/thrillhousebot.yml} from each repository (extra ignore globs, extra
+     * withheld-file globs, path-scoped rules, coverage artifact). See <a
      * href="https://github.com/devops-thiago/ThrillhouseBot#repository-configuration">Repository
      * configuration</a>.
      *

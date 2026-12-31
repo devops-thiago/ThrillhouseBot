@@ -206,17 +206,16 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
     if (inputs == null) {
       return null;
     }
+    var target = new CommandTarget(owner, repo, defaultBranch, installationId);
     String stack =
-        SoftLoaders.projectStack(
-            projectStackResolver, owner, repo, defaultBranch, installationId, COMMAND);
+        withheld(target, COMMAND)
+            .projectStack(
+                SoftLoaders.projectStack(
+                    projectStackResolver, owner, repo, defaultBranch, installationId, COMMAND));
     // Resolved once and threaded downstream, so nothing later re-derives the in-scope file list.
     // This command writes code from what it reads, so a file the repository asked the bot to leave
     // alone must not reach a batch at all.
-    var reviewable =
-        respectPerRepoIgnores(
-            new CommandTarget(owner, repo, defaultBranch, installationId),
-            COMMAND,
-            inputs.reviewableFiles());
+    var reviewable = respectPerRepoIgnores(target, COMMAND, inputs.reviewableFiles());
     var extras =
         new ExtraSections(
             PromptTemplateEscaper.escape(stack),

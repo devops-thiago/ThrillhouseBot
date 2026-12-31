@@ -7105,6 +7105,7 @@ public class FollowUpAnalyzer {
         || line.startsWith(ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN)
         || line.startsWith(ReviewResult.TRUNCATION_NOTICE_LEAD_IN)
         || line.startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_LEAD_IN)
+        || line.startsWith(ReviewResult.ONLY_WITHHELD_LEAD_IN)
         || line.startsWith(ZERO_ISSUES_FIRST_LINE);
   }
 

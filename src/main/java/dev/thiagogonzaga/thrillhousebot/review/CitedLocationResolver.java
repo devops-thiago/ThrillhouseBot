@@ -36,6 +36,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -107,6 +108,9 @@ public class CitedLocationResolver {
   /** Character cap on one rendered source line, so a minified file cannot fill the prompt. */
   static final int MAX_LINE_CHARS = 200;
 
+  /** Withholds no file: every path may be read. */
+  private static final Predicate<String> ANY_FILE_READ = path -> false;
+
   /** The phrase joining a line number to the path it belongs to, used in every rendered note. */
   private static final String OF_PATH = " of `";
 
@@ -151,11 +155,29 @@ public class CitedLocationResolver {
       List<GitHubPullRequestClient.FileDiff> files,
       EvidenceBudget budget,
       RepositoryListing listing) {
+    return forReview(auth, new Target(owner, repo, ref), files, budget, listing, ANY_FILE_READ);
+  }
+
+  /** The repository and the revision a round reads files at. */
+  public record Target(String owner, String repo, String ref) {}
+
+  /**
+   * {@link #forReview(String, String, String, String, List, EvidenceBudget, RepositoryListing)}
+   * that reads no file {@code withheld} names: the content of such a file is never sent to a model
+   * (#1959), whether the pull request changes it or its description cites it.
+   */
+  public Round forReview(
+      String auth,
+      Target target,
+      List<GitHubPullRequestClient.FileDiff> files,
+      EvidenceBudget budget,
+      RepositoryListing listing,
+      Predicate<String> withheld) {
     var paths =
-        listing.isOf(owner, repo, ref)
+        listing.isOf(target.owner(), target.repo(), target.ref())
             ? listing
-            : RepositoryListing.of(prClient, auth, owner, repo, ref);
-    return new Round(prClient, auth, paths, files, budget);
+            : RepositoryListing.of(prClient, auth, target.owner(), target.repo(), target.ref());
+    return new Round(prClient, auth, paths, files, budget, withheld);
   }
 
   /**
@@ -170,7 +192,8 @@ public class CitedLocationResolver {
 
   /** A round that resolves nothing, for a caller with no repository access. */
   public static Round disabled() {
-    return new Round(null, null, RepositoryListing.NONE, List.of(), new EvidenceBudget());
+    return new Round(
+        null, null, RepositoryListing.NONE, List.of(), new EvidenceBudget(), ANY_FILE_READ);
   }
 
   /**
@@ -278,12 +301,17 @@ public class CitedLocationResolver {
     /** The repository listing, read on first use and shared with the review (#1076, #1659). */
     private final RepositoryListing listing;
 
+    /** The paths whose content is never read here (#1959). */
+    private final Predicate<String> withheld;
+
     private Round(
         GitHubPullRequestClient prClient,
         String auth,
         RepositoryListing listing,
         List<GitHubPullRequestClient.FileDiff> files,
-        EvidenceBudget budget) {
+        EvidenceBudget budget,
+        Predicate<String> withheld) {
+      this.withheld = withheld;
       this.prClient = prClient;
       this.auth = auth;
       this.owner = listing.owner;
@@ -588,7 +616,9 @@ public class CitedLocationResolver {
     }
 
     private Optional<List<String>> fetch(String path) {
-      return readLines(prClient, auth, owner, repo, path, ref);
+      return withheld.test(path)
+          ? Optional.empty()
+          : readLines(prClient, auth, owner, repo, path, ref);
     }
 
     /** Charges the review's evidence budget, dropping a note that no longer fits. */

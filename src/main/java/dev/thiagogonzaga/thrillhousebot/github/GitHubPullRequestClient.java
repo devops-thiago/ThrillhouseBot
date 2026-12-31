@@ -315,7 +315,10 @@ public interface GitHubPullRequestClient {
       String patch,
       String previousFilename,
       // The file's blob SHA at the pull request's head (#1319); null when GitHub gives none.
-      String sha) {
+      String sha,
+      // True for a file on the withheld list (#1959): nothing renders its patch. The copy every
+      // reader but the bot's own checks gets keeps the hunks and the side of each line, no text.
+      boolean withheld) {
 
     /**
      * Starts a file named as GitHub names it, with nothing else known: no status, no line counts,
@@ -340,7 +343,8 @@ public interface GitHubPullRequestClient {
           .changes(changes)
           .patch(patch)
           .previousFilename(previousFilename)
-          .sha(sha);
+          .sha(sha)
+          .withheld(withheld);
     }
 
     /** Builds a {@link FileDiff} by component name; see {@link FileDiff#builder}. */
@@ -353,6 +357,7 @@ public interface GitHubPullRequestClient {
       private String patch;
       private String previousFilename;
       private String sha;
+      private boolean withheld;
 
       private Builder(String filename) {
         this.filename = filename;
@@ -394,9 +399,23 @@ public interface GitHubPullRequestClient {
         return this;
       }
 
+      /** Marks a file whose content is never sent to a model; see {@code WithheldFiles}. */
+      public Builder withheld(boolean withheld) {
+        this.withheld = withheld;
+        return this;
+      }
+
       public FileDiff build() {
         return new FileDiff(
-            filename, status, additions, deletions, changes, patch, previousFilename, sha);
+            filename,
+            status,
+            additions,
+            deletions,
+            changes,
+            patch,
+            previousFilename,
+            sha,
+            withheld);
       }
     }
   }

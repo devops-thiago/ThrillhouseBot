@@ -32,6 +32,10 @@ import java.util.Set;
  * Confidence#HIGH} for every rule (#921): it answers whether the pattern is on the line, which a
  * match settles, so a scan finding never carries the "verify before acting" hedge.
  *
+ * <p>{@link #KEY_FILE_ADDED} and {@link #CREDENTIAL_FILE} are {@link RiskLevel#HIGH} (#1959): the
+ * first is a match on a file's name, which does not prove that the file holds a private key, and
+ * the second reads forms the secret rules leave alone.
+ *
  * <p>{@link #ROOT_USER} is {@link RiskLevel#MEDIUM}, the risk {@link SeverityCalibrator} gives the
  * model's missing-privilege-drop class (#773): a container that starts as root breaks nothing by
  * itself, but a compromise of it starts with root. Medium never blocks a merge under any {@link
@@ -168,12 +172,41 @@ enum SecurityRule {
           + " AWS storage service that exposes the flag and cannot be turned on later without"
           + " recreating the resource.",
       Set.of("encryption", "encrypted", "unencrypted", "rest", "kms", "storage"),
-      Set.of("encryption", "encrypted", "unencrypted"));
+      Set.of("encryption", "encrypted", "unencrypted")),
 
-  /** Which half of the scan a rule belongs to; each half has its own switch. */
+  KEY_FILE_ADDED(
+      Category.WITHHELD_FILE,
+      "key file added",
+      RiskLevel.HIGH,
+      "This pull request adds a file that is a private key or a key store by its name. Its content"
+          + " was not sent to the model and is not shown here. If it holds a private key, treat"
+          + " the key as leaked: replace it where it is used, since removing the file from the"
+          + " branch does not remove it from the git history, and keep keys in a secret store,"
+          + " out of the repository. If it is a test key or holds public certificates only,"
+          + " decline this finding.",
+      Topics.SECRET,
+      Set.of()),
+  CREDENTIAL_FILE(
+      Category.WITHHELD_FILE,
+      "credential written out in a settings file",
+      RiskLevel.HIGH,
+      "An added line of this file writes out a credential. The file's content was not sent to the"
+          + " model and no value is shown here. Treat the credential as leaked: revoke and rotate"
+          + " it where it was issued, since removing it from the branch does not remove it from"
+          + " the git history, and load it from a secret store or an environment variable"
+          + " instead.",
+      Topics.SECRET,
+      Set.of());
+
+  /**
+   * What a rule belongs to. The two halves of the scan have a switch each; the rules on files whose
+   * content is withheld from the model are always on, because nothing else reads those files
+   * (#1959).
+   */
   enum Category {
     SECRET,
-    IAC
+    IAC,
+    WITHHELD_FILE
   }
 
   /**
@@ -286,6 +319,11 @@ enum SecurityRule {
     return TITLE_PREFIX + label;
   }
 
+  /** The title of a finding on a file whose content is withheld; it names nothing of the file. */
+  String withheldFileTitle() {
+    return TITLE_PREFIX + label;
+  }
+
   /** The secret title head, which the redacted value and the key name follow. */
   String secretTitleHead() {
     return TITLE_PREFIX + "hardcoded " + label;
@@ -300,8 +338,8 @@ enum SecurityRule {
       return null;
     }
     for (SecurityRule rule : values()) {
-      if (rule.category == Category.IAC) {
-        if (title.equals(rule.iacTitle())) {
+      if (rule.category != Category.SECRET) {
+        if (title.equals(TITLE_PREFIX + rule.label)) {
           return rule;
         }
       } else if (title.startsWith(rule.secretTitleHead() + " (")

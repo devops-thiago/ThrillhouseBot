@@ -99,6 +99,14 @@ import javax.crypto.spec.SecretKeySpec;
  * again before the decline was remembered is reported {@code justified} under the same rule, so its
  * thread closes with the decline it repeats.
  *
+ * <p><b>Files whose content is withheld.</b> A file on the withheld list ({@link WithheldFiles}) is
+ * read here as GitHub gave it, and nowhere else: the model is sent none of it (#1959). Whatever the
+ * two switches say, it is held to the rules of {@link SecurityRule.Category#WITHHELD_FILE}: a key
+ * file the pull request adds, and an added line that writes out a credential. Such a file gets one
+ * finding at most, and none beside a finding of the secret rules on it. The finding shows no value
+ * and no redacted form, and is raised, tracked across rounds, declined and closed as any other scan
+ * finding is.
+ *
  * <p><b>Duplicates.</b> A model finding within {@link FindingDeduplicator#LINE_TOLERANCE} lines of
  * a detection in the same file is dropped when it is the same defect by {@link
  * FindingDeduplicator#sameDefect} or its title uses at least two of the rule's own words ({@link
@@ -252,8 +260,17 @@ public class SecurityScan {
   static boolean raisedByScan(String title, String description) {
     return SecurityRule.fromTitle(title) != null
         && description != null
-        && description.contains(PROVENANCE);
+        && (description.contains(PROVENANCE) || description.contains(WITHHELD_FILE_PROVENANCE));
   }
+
+  /**
+   * {@link #PROVENANCE} for a finding one of the rules on withheld files raised (#1959). Those run
+   * whatever the scan's switches say, so the line does not name the scan.
+   */
+  static final String WITHHELD_FILE_PROVENANCE =
+      "_Raised by a fixed rule on a file whose content is withheld from the model by"
+          + " configuration: a match on the file's name and added lines, not model output, so it"
+          + " is not put to the second-pass verifier._";
 
   private static final String STILL_DETECTED_NOTE =
       "Still detected by the deterministic security scan on an added line.";
@@ -525,15 +542,16 @@ public class SecurityScan {
   static final int WAIVERS_NAMED_CAP = 30;
 
   /**
-   * The summary's scope note for the lines an allow marker exempted (empty when there are none, or
-   * the scan is off). The marker is a comment anyone who can push to the pull request can write, so
-   * a match it silences is listed where a maintainer reads the review, in place of leaving no
-   * trace. The line's content is never shown.
+   * The summary's scope note for the lines an allow marker exempted (empty when there are none).
+   * The marker is a comment anyone who can push to the pull request can write, so a match it
+   * silences is listed where a maintainer reads the review, in place of leaving no trace. The
+   * line's content is never shown.
    */
   String formatWaivers(List<GitHubPullRequestClient.FileDiff> files) {
-    if (!enabled() || files == null || files.isEmpty()) {
+    if (files == null || files.isEmpty()) {
       return "";
     }
+    // With the scan off only a rule on a withheld file can have waived a line (#1959).
     var waivers = scanOnce(files).waivers();
     if (waivers.isEmpty()) {
       return "";
@@ -571,12 +589,14 @@ public class SecurityScan {
    */
   public ReviewResponse merge(
       ReviewResponse response, ReviewContextLoader.ReviewContext ctx, BotIdentity botIdentity) {
-    if (!enabled()) {
-      return scrub(response, scanOnce(ctx.reviewableFiles()));
+    // The rules on withheld files are always on (#1959), so a pull request that changes such a
+    // file is merged in full: its finding is raised, tracked and closed as a scan finding is.
+    if (!enabled() && ctx.withheld().originals().isEmpty()) {
+      return scrub(response, scanOnce(ctx.scanFiles()));
     }
     return merge(
         response,
-        scanOnce(ctx.reviewableFiles()),
+        scanOnce(ctx.scanFiles()),
         ctx.previousFindingsList(),
         FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses()),
         FollowUpAnalyzer.openEarlierRoundFindings(
@@ -698,8 +718,16 @@ public class SecurityScan {
             d -> d.finding().file(),
             Detection::identifier);
     var byAlias = byAlias(result.detections());
+    var onWithheldFiles =
+        PathIndex.of(
+            result.detections().stream()
+                .filter(d -> d.rule().category() == SecurityRule.Category.WITHHELD_FILE)
+                .toList(),
+            d -> d.finding().file(),
+            d -> "");
     for (var finding : response.findings()) {
-      if (duplicatesDetection(finding, detectionsByLine, detectionsByIdentifier, byAlias)) {
+      if (duplicatesDetection(finding, detectionsByLine, detectionsByIdentifier, byAlias)
+          || reportsWithheldFile(finding, onWithheldFiles)) {
         duplicates++;
       } else {
         kept.add(scrub(finding, scrubber));
@@ -729,6 +757,22 @@ public class SecurityScan {
         .previousFindingsStatus(statuses)
         .summary(scrub(FindingVerificationService.recount(response.summary(), kept), scrubber))
         .build();
+  }
+
+  /**
+   * Whether a model finding reports a credential in a file one of the rules on withheld files
+   * already raised a finding on (#1959). The model was given that file's name and nothing of its
+   * content, so it has no line to be near: a title with one of the rule's words is the same report,
+   * wherever in the file it is put.
+   */
+  private static boolean reportsWithheldFile(
+      ReviewResponse.Finding finding, PathIndex<Detection> onWithheldFiles) {
+    if (finding.file() == null) {
+      return false;
+    }
+    var titleWords = words(finding.title());
+    return onWithheldFiles.candidates(finding.file(), "").stream()
+        .anyMatch(detection -> topicWords(titleWords, detection.rule()) >= 1);
   }
 
   /** The identified detections by each of their {@linkplain Detection#aliases aliases}. */
@@ -796,7 +840,9 @@ public class SecurityScan {
    * rule.
    */
   boolean reportsStandInSecret(ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
-    return mayReportASecret(finding)
+    // #1959: the lines of a withheld file are not there to be read, so nothing is shown about it.
+    return !lineResolver.isTextWithheld(finding.file())
+        && mayReportASecret(finding)
         && reportsStandInSecret(finding, StandInLines.of(finding, lineResolver));
   }
 
@@ -867,7 +913,7 @@ public class SecurityScan {
    */
   boolean reportsCarriedStandInSecret(
       ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
-    if (!mayReportASecret(finding)) {
+    if (lineResolver.isTextWithheld(finding.file()) || !mayReportASecret(finding)) {
       return false;
     }
     var lines = StandInLines.of(finding, lineResolver);
@@ -960,22 +1006,29 @@ public class SecurityScan {
     return result;
   }
 
-  /** Reads every file the review covers, minus the skipped globs and files with no patch text. */
+  /**
+   * Reads every file the review covers, minus the skipped globs and files with no patch text. A
+   * file whose content is withheld from the model is also held to the rules of {@link
+   * SecurityRule.Category#WITHHELD_FILE}, whatever the scan's switches say and with or without
+   * patch text (#1959).
+   */
   Result scan(List<GitHubPullRequestClient.FileDiff> files) {
     var detections = new ArrayList<Detection>();
     var redactions = new ArrayList<Redaction>();
     var scanned = new ArrayList<String>();
     var waivers = new ArrayList<Waiver>();
     for (var file : files) {
-      if (file.patch() == null || file.patch().isBlank()) {
+      boolean hasPatch = file.patch() != null && !file.patch().isBlank();
+      if (!hasPatch && !file.withheld()) {
         continue;
       }
       var parsed = PatchIndex.parse(file.patch());
       CredentialRedactions.collect(file.filename(), parsed, scrubThreshold(), redactions);
-      if (!enabled() || skippedFiles.matches(file.filename())) {
+      if (skippedFiles.matches(file.filename()) || !(enabled() || file.withheld())) {
         continue;
       }
       scanned.add(file.filename());
+      int first = detections.size();
       var patch = PatchLines.of(parsed);
       if (secretsEnabled) {
         scanSecrets(file.filename(), patch, detections, redactions, waivers);
@@ -983,9 +1036,90 @@ public class SecurityScan {
       if (iacEnabled) {
         scanIac(file, patch, detections, waivers);
       }
+      if (file.withheld() && !raisedSecret(detections.subList(first, detections.size()))) {
+        scanWithheldFile(file, parsed, detections, waivers);
+      }
     }
     redactions.sort(Comparator.comparingInt((Redaction r) -> r.literal().length()).reversed());
     return new Result(detections, redactions.stream().distinct().toList(), scanned, waivers);
+  }
+
+  private static boolean raisedSecret(List<Detection> detections) {
+    return detections.stream()
+        .anyMatch(detection -> detection.rule().category() == SecurityRule.Category.SECRET);
+  }
+
+  /**
+   * The rules on a file whose content is withheld (#1959), at most one finding for the file and
+   * none beside a finding of the secret rules on it: a key file the pull request adds, by its name,
+   * or the first added line that writes out a credential, read as the scrub reads it ({@link
+   * CredentialRedactions#added}). A removed file raises nothing. A line under {@link
+   * #ALLOW_SECRET_MARKER} is listed as waived.
+   */
+  private void scanWithheldFile(
+      GitHubPullRequestClient.FileDiff file,
+      PatchIndex parsed,
+      List<Detection> detections,
+      List<Waiver> waivers) {
+    if ("removed".equals(file.status())) {
+      return;
+    }
+    var added = CredentialRedactions.added(file.filename(), parsed, scrubThreshold());
+    added
+        .waivedLines()
+        .forEach(line -> waivers.add(new Waiver(file.filename(), line, ALLOW_SECRET_MARKER)));
+    if ("added".equals(file.status()) && WithheldFiles.isKeyFile(file.filename())) {
+      int line =
+          parsed.lines().stream()
+              .filter(PatchIndex.Line::added)
+              .mapToInt(PatchIndex.Line::rightLine)
+              .findFirst()
+              .orElse(1);
+      var rule = SecurityRule.KEY_FILE_ADDED;
+      // The blob names the key: another key under the same name is another finding.
+      var content = Objects.toString(file.sha(), "");
+      detections.add(
+          new Detection(rule, withheldFileFinding(rule, file.filename(), line, content)));
+    } else if (!added.lines().isEmpty()) {
+      var rule = SecurityRule.CREDENTIAL_FILE;
+      detections.add(
+          new Detection(
+              rule,
+              withheldFileFinding(rule, file.filename(), added.lines().get(0), added.text())));
+    }
+  }
+
+  /**
+   * A finding of a rule on a withheld file. It shows nothing of the file: no value, no redacted
+   * form and no anchor. Its hidden marker holds the keyed fingerprint of {@code content}, so a
+   * maintainer's decline covers that content and no other.
+   */
+  private ReviewResponse.Finding withheldFileFinding(
+      SecurityRule rule, String filename, int line, String content) {
+    var waiver =
+        rule == SecurityRule.CREDENTIAL_FILE
+            ? " If it is a deliberate test value, add a `"
+                + ALLOW_SECRET_MARKER
+                + "` comment on the same line or the line above it."
+            : "";
+    var description =
+        rule.explanation()
+            + waiver
+            + "\n\n"
+            + WITHHELD_FILE_PROVENANCE
+            + "\n\n<!-- thrillhousebot:scan-content="
+            + FINGERPRINT_SCHEME
+            + ":"
+            + contentFingerprint(rule, content)
+            + " -->";
+    return ReviewResponse.Finding.builder()
+        .risk(rule.risk())
+        .confidence(rule.confidence())
+        .file(filename)
+        .line(line)
+        .title(rule.withheldFileTitle())
+        .description(description)
+        .build();
   }
 
   private void scanSecrets(
@@ -1530,7 +1664,11 @@ public class SecurityScan {
   }
 
   private boolean halfEnabled(SecurityRule rule) {
-    return rule.category() == SecurityRule.Category.SECRET ? secretsEnabled : iacEnabled;
+    return switch (rule.category()) {
+      case SECRET -> secretsEnabled;
+      case IAC -> iacEnabled;
+      case WITHHELD_FILE -> true;
+    };
   }
 
   /**

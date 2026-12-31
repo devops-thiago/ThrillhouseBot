@@ -75,7 +75,8 @@ public record ReviewResult(
               ReviewState.fromHighestRisk(highestRisk),
               verdict.priorRoundsUnreadable(),
               verdict.checkRunSettings(),
-              verdict.heldUntilPush());
+              verdict.heldUntilPush(),
+              verdict.onlyWithheldFiles());
     }
   }
 
@@ -91,14 +92,28 @@ public record ReviewResult(
     }
   }
 
+  /**
+   * @param onlyWithheldFiles whether the round was held from APPROVE because every file it could
+   *     have read is one whose content the configuration withholds from the model (#1959)
+   */
   @RegisterForReflection
   public record Verdict(
       ReviewState reviewState,
       boolean priorRoundsUnreadable,
       CheckRunSettings checkRunSettings,
-      boolean heldUntilPush) {
+      boolean heldUntilPush,
+      boolean onlyWithheldFiles) {
     public Verdict {
       checkRunSettings = checkRunSettings == null ? CheckRunSettings.DEFAULT : checkRunSettings;
+    }
+
+    /** A verdict of a round that read the content of at least one file. */
+    public Verdict(
+        ReviewState reviewState,
+        boolean priorRoundsUnreadable,
+        CheckRunSettings checkRunSettings,
+        boolean heldUntilPush) {
+      this(reviewState, priorRoundsUnreadable, checkRunSettings, heldUntilPush, false);
     }
 
     /** A verdict whose hold on unreadable rounds, if it has one, is for this round alone. */
@@ -143,6 +158,20 @@ public record ReviewResult(
     return verdict.heldUntilPush()
         ? PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF
         : PRIOR_ROUNDS_UNREADABLE_BRIEF;
+  }
+
+  /**
+   * True when this round was held from APPROVE because the pull request changes only files whose
+   * content is withheld from the model (#1959): no model read anything, so nothing was reviewed
+   * beyond what the fixed rules check.
+   */
+  public boolean onlyWithheldFiles() {
+    return verdict.onlyWithheldFiles();
+  }
+
+  /** The banner of a round {@linkplain #onlyWithheldFiles() held for that}, or an empty string. */
+  String onlyWithheldNotice() {
+    return onlyWithheldFiles() ? ONLY_WITHHELD_NOTICE : "";
   }
 
   public CheckRunSettings checkRunSettings() {
@@ -676,7 +705,8 @@ public record ReviewResult(
         && !hasIssues()
         && unresolvedPreviousCount() == 0
         && !truncated()
-        && !priorRoundsUnreadable();
+        && !priorRoundsUnreadable()
+        && !onlyWithheldFiles();
   }
 
   /**
@@ -690,7 +720,8 @@ public record ReviewResult(
         && !ciHoldsApproval()
         && !hasIssues()
         && unresolvedPreviousCount() == 0
-        && !priorRoundsUnreadable();
+        && !priorRoundsUnreadable()
+        && !onlyWithheldFiles();
   }
 
   /**
@@ -1000,6 +1031,26 @@ public record ReviewResult(
   /** The unreadable-CI sibling of {@link #CI_PENDING_ALSO_LEAD_IN}. */
   static final String CI_UNREADABLE_ALSO_LEAD_IN =
       "The CI status could not be read either, so approval is held until it can be confirmed.";
+
+  /** Lead-in of {@link #ONLY_WITHHELD_NOTICE}, shared with the recognizer of the bot's bodies. */
+  static final String ONLY_WITHHELD_LEAD_IN = "> ⚠️ **No file content was reviewed.**";
+
+  /**
+   * Banner of a round held from APPROVE because every file it could have read is one whose content
+   * the configuration withholds from the model (#1959). Prepended to the summary and carried in the
+   * review body.
+   */
+  static final String ONLY_WITHHELD_NOTICE =
+      ONLY_WITHHELD_LEAD_IN
+          + " This pull request changes only files whose content is withheld from AI review by"
+          + " configuration. They were checked by the fixed rules for committed keys and"
+          + " credentials, and nothing else was read, so approval is held. Review these files"
+          + " before merging.\n\n";
+
+  /** The one-sentence check-run form of {@link #ONLY_WITHHELD_NOTICE}. */
+  static final String ONLY_WITHHELD_BRIEF =
+      "This pull request changes only files whose content is withheld from AI review by"
+          + " configuration, so approval is held.";
 
   /**
    * Lead-in of {@link #PRIOR_ROUNDS_UNREADABLE_NOTICE}. Shared with the recognizer of the bot's own

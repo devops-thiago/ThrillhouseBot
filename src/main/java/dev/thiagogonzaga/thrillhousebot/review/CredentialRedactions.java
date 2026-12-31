@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -219,21 +220,81 @@ final class CredentialRedactions {
       double entropyThreshold,
       List<SecurityScan.Redaction> redactions) {
     var lines = patch.lines();
-    var style = AssignmentStyle.of(filename);
+    var reading = new Reading(AssignmentStyle.of(filename), entropyThreshold);
     boolean inKey = false;
     for (int i = 0; i < lines.size(); i++) {
-      if (waived(lines, i)) {
-        inKey = false;
-        continue;
-      }
+      inKey = !waived(lines, i) && reading.line(lines, i, inKey, redactions);
+    }
+  }
+
+  /**
+   * Where the added lines of a patch write out a credential.
+   *
+   * @param lines the lines no allow marker covers, each by its number in the new file
+   * @param text those lines, stripped and joined: what a fingerprint of them is taken from, never
+   *     shown
+   * @param waivedLines the lines an allow marker covers that would otherwise count
+   */
+  record Added(List<Integer> lines, String text, List<Integer> waivedLines) {
+    Added {
+      lines = List.copyOf(lines);
+      waivedLines = List.copyOf(waivedLines);
+    }
+  }
+
+  /**
+   * The added lines of {@code patch} that write out a credential, read as {@link #collect} reads
+   * them (#1959). A registry address or a value that only names a variable is no credential, so a
+   * file of those gives none.
+   */
+  static Added added(String filename, PatchIndex patch, double entropyThreshold) {
+    var lines = patch.lines();
+    var reading = new Reading(AssignmentStyle.of(filename), entropyThreshold);
+    var written = new ArrayList<Integer>();
+    var text = new StringBuilder();
+    var waivedLines = new ArrayList<Integer>();
+    boolean inKey = false;
+    for (int i = 0; i < lines.size(); i++) {
       var line = lines.get(i);
-      inKey = matched(lines, i, entropyThreshold, redactions) || inKey && goesOnWithKey(lines, i);
-      if (inKey) {
+      var found = new ArrayList<SecurityScan.Redaction>();
+      boolean inKeyAfter = reading.line(lines, i, inKey, found);
+      boolean waived = waived(lines, i);
+      inKey = !waived && inKeyAfter;
+      if (line.added() && (inKeyAfter || !found.isEmpty())) {
+        if (waived) {
+          waivedLines.add(line.rightLine());
+        } else {
+          written.add(line.rightLine());
+          text.append(line.text().strip()).append('\n');
+        }
+      }
+    }
+    return new Added(written, text.toString(), waivedLines);
+  }
+
+  /** How the lines of one file are read. */
+  private record Reading(AssignmentStyle style, double entropyThreshold) {
+
+    /**
+     * Adds what the line at {@code index} writes out; true when it is a line of a private key,
+     * given whether the line before it was.
+     */
+    boolean line(
+        List<PatchIndex.Line> lines,
+        int index,
+        boolean inKey,
+        List<SecurityScan.Redaction> redactions) {
+      var line = lines.get(index);
+      boolean key =
+          matched(lines, index, entropyThreshold, redactions)
+              || inKey && goesOnWithKey(lines, index);
+      if (key) {
         SecurityScan.addPemMaterial(line.text(), redactions);
       } else if (line.text().length() <= MAX_LINE_LENGTH) {
         // Without the carriage return a file with Windows line endings leaves on it.
         written(line.text().stripTrailing(), style, entropyThreshold, redactions);
       }
+      return key;
     }
   }
 

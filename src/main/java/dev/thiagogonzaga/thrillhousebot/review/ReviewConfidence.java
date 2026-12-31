@@ -94,7 +94,7 @@ record ReviewConfidence(Reason reason) {
     if (open.lowCount() > 0) {
       reasons.add(Reason.LOW_FINDING);
     }
-    if (round.truncated() || round.truncation().hasFileGaps()) {
+    if (round.truncated() || round.truncation().hasFileGaps() || round.onlyWithheldFiles()) {
       reasons.add(Reason.PARTIAL_COVERAGE);
     }
     if (round.priorRoundsUnreadable()) {

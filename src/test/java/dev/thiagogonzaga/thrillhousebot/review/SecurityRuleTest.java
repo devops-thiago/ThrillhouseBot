@@ -29,9 +29,11 @@ class SecurityRuleTest {
   void everyRuleIsRecognizedFromTheTitleItPublishes() {
     for (var rule : SecurityRule.values()) {
       var title =
-          rule.category() == SecurityRule.Category.IAC
-              ? rule.iacTitle()
-              : rule.secretTitleHead() + " (abcd…, 20 chars)";
+          switch (rule.category()) {
+            case IAC -> rule.iacTitle();
+            case WITHHELD_FILE -> rule.withheldFileTitle();
+            case SECRET -> rule.secretTitleHead() + " (abcd…, 20 chars)";
+          };
       assertEquals(rule, SecurityRule.fromTitle(title), title);
     }
     assertEquals(
@@ -56,6 +58,9 @@ class SecurityRuleTest {
     assertEquals("high", SecurityRule.GENERIC_SECRET.risk());
     // #773: the risk SeverityCalibrator gives the model's missing-privilege-drop class.
     assertEquals("medium", SecurityRule.ROOT_USER.risk());
+    // #1959: a file's name does not prove a private key, and a value may be a test one.
+    assertEquals("high", SecurityRule.KEY_FILE_ADDED.risk());
+    assertEquals("high", SecurityRule.CREDENTIAL_FILE.risk());
     for (var rule : SecurityRule.values()) {
       // #921: a match settles whether the pattern is on the line, so no rule posts hedged.
       assertEquals("high", rule.confidence(), rule.name());
@@ -63,8 +68,11 @@ class SecurityRuleTest {
       assertEquals(
           rule.category() == SecurityRule.Category.IAC, !rule.defectWords().isEmpty(), rule.name());
       assertTrue(rule.topic().containsAll(rule.defectWords()), rule.name());
+      // A secret finding's text names the redacted value, so the scanner writes it.
       assertEquals(
-          rule.category() == SecurityRule.Category.IAC, !rule.explanation().isEmpty(), rule.name());
+          rule.category() != SecurityRule.Category.SECRET,
+          !rule.explanation().isEmpty(),
+          rule.name());
       assertEquals(rule.label(), rule.label().strip());
     }
   }

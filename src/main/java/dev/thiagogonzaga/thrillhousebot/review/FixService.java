@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponse;
@@ -217,6 +218,7 @@ public class FixService {
   private final GitHubGitDataClient gitDataClient;
   private final ReviewDiffFormatter diffFormatter;
   private final InstructionsResolver instructionsResolver;
+  private final RepoSettingsResolver repoSettingsResolver;
   private final ProjectStackResolver projectStackResolver;
   private final FixGenerator fixGenerator;
   private final FixResponseParser parser;
@@ -235,6 +237,7 @@ public class FixService {
       @RestClient GitHubGitDataClient gitDataClient,
       ReviewDiffFormatter diffFormatter,
       InstructionsResolver instructionsResolver,
+      RepoSettingsResolver repoSettingsResolver,
       ProjectStackResolver projectStackResolver,
       FixGenerator fixGenerator,
       FixResponseParser parser,
@@ -250,6 +253,7 @@ public class FixService {
     this.gitDataClient = gitDataClient;
     this.diffFormatter = diffFormatter;
     this.instructionsResolver = instructionsResolver;
+    this.repoSettingsResolver = repoSettingsResolver;
     this.projectStackResolver = projectStackResolver;
     this.fixGenerator = fixGenerator;
     this.parser = parser;
@@ -348,7 +352,7 @@ public class FixService {
       }
 
       var files =
-          SoftLoaders.files(prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
+          SoftLoaders.files(prClient, auth, target(task), task.prNumber(), COMMAND, withheld(task));
       var reviewable = diffFormatter.reviewableFiles(files);
       var context = loadContext(auth, task, pr.head().sha(), reviewable);
       if (context.notUtf8().contains(task.path())) {
@@ -584,12 +588,17 @@ public class FixService {
   }
 
   /**
-   * One file's text at {@code ref}, or {@code null} when it cannot be read.
+   * One file's text at {@code ref}, or {@code null} when it cannot be read or its content is
+   * withheld from the model by configuration.
    *
    * @throws CharacterCodingException when its bytes are not valid UTF-8
    */
   private String loadFileContent(String auth, FixTask task, String path, String ref)
       throws CharacterCodingException {
+    if (withheld(task).withholds(path)) {
+      // #1959: its content is never sent, so it is not read, and what was not read is not edited.
+      return null;
+    }
     byte[] bytes;
     try {
       var file = prClient.getFileContent(auth, ACCEPT, task.owner(), task.repo(), path, ref);
@@ -648,13 +657,15 @@ public class FixService {
     try {
       var diff = diffFormatter.buildDiffStringWithStats(files, reviewable).text();
       var stack =
-          SoftLoaders.projectStack(
-              projectStackResolver,
-              task.owner(),
-              task.repo(),
-              task.defaultBranch(),
-              task.installationId(),
-              COMMAND);
+          withheld(task)
+              .projectStack(
+                  SoftLoaders.projectStack(
+                      projectStackResolver,
+                      task.owner(),
+                      task.repo(),
+                      task.defaultBranch(),
+                      task.installationId(),
+                      COMMAND));
       var instructions = buildInstructionsSection(task);
       var raw =
           AiResponses.textOrThrowOnTruncation(
@@ -1112,14 +1123,29 @@ public class FixService {
    */
   private String buildInstructionsSection(FixTask task) {
     var instructions =
-        SoftLoaders.instructions(
-            instructionsResolver,
-            task.owner(),
-            task.repo(),
-            task.defaultBranch(),
-            task.installationId(),
-            COMMAND);
+        withheld(task)
+            .instructions(
+                SoftLoaders.instructions(
+                    instructionsResolver,
+                    task.owner(),
+                    task.repo(),
+                    task.defaultBranch(),
+                    task.installationId(),
+                    COMMAND));
     return PromptSections.instructionsSection(instructions, INSTRUCTIONS_GUIDANCE);
+  }
+
+  private static AbstractPrSuggestionGenerator.CommandTarget target(FixTask task) {
+    return new AbstractPrSuggestionGenerator.CommandTarget(
+        task.owner(), task.repo(), task.defaultBranch(), task.installationId());
+  }
+
+  /**
+   * The files whose content is never sent to the model for the task's repository (#1959); the
+   * settings behind it are cached, so each reader asks for itself.
+   */
+  private WithheldFiles.Globs withheld(FixTask task) {
+    return SoftLoaders.withheld(diffFormatter, repoSettingsResolver, target(task), COMMAND);
   }
 
   /** Posts a reply into the finding thread; failures are logged, never propagated. */

@@ -89,6 +89,7 @@ class MaintainerReplyServiceTest {
     when(aiConfig.reasoning()).thenReturn(reasoning);
     when(reasoning.effort()).thenReturn("low");
     tokenLedger = new ReviewTokenLedger(config);
+    when(diffFormatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     service = serviceWith(diffFormatter);
     when(authClient.getAuthHeader(anyLong(), anyString())).thenReturn(AUTH);
   }
@@ -1316,6 +1317,7 @@ class MaintainerReplyServiceTest {
   void aCutReplyIsNotRepeatedOnceItReachedTheSpendCeiling() {
     when(reviewConfig.maxTokensPerReview()).thenReturn(9000L);
     tokenLedger = new ReviewTokenLedger(config);
+    when(diffFormatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     service = serviceWith(diffFormatter);
     authorize();
     when(reviewClient.listPullRequestComments(
@@ -2581,5 +2583,119 @@ class MaintainerReplyServiceTest {
       assertFalse(ack.contains("is declined"), ack);
       assertFalse(ack.contains("reason holds"), ack);
     }
+  }
+
+  /** A reply on thread 99, a finding on {@code path}, whose comment carries {@code hunk}. */
+  private MaintainerReplyService.ReplyTask replyOnThreadOf(String path, String hunk) {
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path(path)
+                    .body("**HIGH — finding**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build()));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+    return new MaintainerReplyService.ReplyTask(
+        "owner",
+        "repo",
+        42,
+        12345L,
+        67890L,
+        "octocat",
+        "OWNER",
+        "Why is this flagged?",
+        "PR Title",
+        "PR body",
+        true,
+        99L,
+        1000L,
+        true,
+        hunk);
+  }
+
+  @Test
+  void aReplyOnAThreadOfAWithheldFileIsSentNoneOfItsLines() {
+    // #1959: GitHub sends the lines around the comment with it, and those are the file's content.
+    authorize();
+    var credentials = new CredentialFiles(1959);
+    var hunk = "@@ -0,0 +1,4 @@\n+" + credentials.content(CredentialFiles.ENV).replace("\n", "\n+");
+
+    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf(CredentialFiles.ENV, hunk));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertEquals("", PromptTemplateEscaper.unfence(codeContext.getValue()).strip());
+    credentials.assertNoneSentTo(replyAssistant);
+  }
+
+  @Test
+  void aReplyOnAThreadOfAFileTheRepositoryAddedToTheListIsSentNoneOfItsLines() {
+    authorize();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn(
+            new RepoSettings(
+                List.of(), List.of(), "", null, "x.yml", "", List.of("config/secrets.yml")));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("config/secrets.yml", "@@ -1 +1 @@\n+token: first-value"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("first-value"), codeContext.getValue());
+  }
+
+  @Test
+  void aReplyOnAThreadOfAnyOtherFileKeepsItsHunk() {
+    authorize();
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("src/Foo.java", "@@ -1 +1 @@\n+int port = 8080;"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertTrue(codeContext.getValue().contains("int port = 8080;"), codeContext.getValue());
+  }
+
+  @Test
+  void aReplyWithNoHunkAsksNothingAboutItsFile() {
+    authorize();
+
+    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf(CredentialFiles.ENV, null));
+    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf(CredentialFiles.ENV, ""));
+
+    verify(replyAssistant, times(2)).reply(any(), any(), any(), any(), any());
+    verify(repoSettingsResolver, never()).resolve(any(), any(), any(), anyLong());
+  }
+
+  @Test
+  void aReplyWhoseThreadFileIsNotKnownIsSentNoHunk() {
+    authorize();
+    var task = replyOnThreadOf(null, "@@ -1 +1 @@\n+API_TOKEN=first-value");
+
+    serviceWith(CredentialFiles.formatter()).handle(task);
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("first-value"), codeContext.getValue());
+  }
+
+  @Test
+  void aMentionIsAnsweredFromADiffWithoutTheContentOfWithheldFiles() {
+    authorize();
+    var credentials = new CredentialFiles(1959);
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(credentials.with(fileDiff("src/Foo.java", "@@ -1 +1 @@\n+x", 1))));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(CredentialFiles.formatter()).handle(mentionTask());
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertTrue(
+        codeContext.getValue().contains("### .netrc (added, +1 -0)\n" + WithheldFiles.SECTION_NOTE),
+        codeContext.getValue());
+    credentials.assertNoneSentTo(replyAssistant);
   }
 }

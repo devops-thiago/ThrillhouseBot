@@ -52,20 +52,48 @@ final class SoftLoaders {
     }
   }
 
-  /** The PR's changed files, or an empty list if they could not be fetched. */
+  /**
+   * The PR's changed files, or an empty list if they could not be fetched. The content of every
+   * file {@code withheld} names is taken out before the list is returned (#1959), so no caller can
+   * render or send it.
+   */
   static List<GitHubPullRequestClient.FileDiff> files(
       GitHubPullRequestClient prClient,
       String auth,
-      String owner,
-      String repo,
+      AbstractPrSuggestionGenerator.CommandTarget target,
       int prNumber,
-      String context) {
+      String context,
+      WithheldFiles.Globs withheld) {
+    var owner = target.owner();
+    var repo = target.repo();
     try {
-      return prClient.getPullRequestFiles(auth, ACCEPT, owner, repo, prNumber);
+      return withheld
+          .screen(prClient.getPullRequestFiles(auth, ACCEPT, owner, repo, prNumber))
+          .files();
     } catch (RuntimeException e) {
       Log.warnf(e, "Failed to fetch PR files for %s on %s/%s #%d", context, owner, repo, prNumber);
       return List.of();
     }
+  }
+
+  /**
+   * The files whose content is never sent to the model for {@code target}'s repository: the
+   * deployment's list and what the repository adds. The settings come from the resolver's cache
+   * after the first read, so a command may ask more than once.
+   */
+  static WithheldFiles.Globs withheld(
+      ReviewDiffFormatter diffFormatter,
+      RepoSettingsResolver resolver,
+      AbstractPrSuggestionGenerator.CommandTarget target,
+      String context) {
+    return diffFormatter.withheld(
+        repoSettings(
+            resolver,
+            target.owner(),
+            target.repo(),
+            target.defaultBranch(),
+            target.installationId(),
+            context));
   }
 
   /** The detected project stack, or empty when it could not be resolved. */

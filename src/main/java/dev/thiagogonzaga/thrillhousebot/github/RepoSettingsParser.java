@@ -51,6 +51,8 @@ import tools.jackson.databind.node.ObjectNode;
  *   ignored-files:
  *     - "docs/generated/**"
  *     - "**''/''*.snap"
+ *   withheld-files:
+ *     - "config/secrets.yml"
  *   path-instructions:
  *     - path: "payments/**"
  *       instructions: |
@@ -153,19 +155,27 @@ final class RepoSettingsParser {
         return RepoSettings.EMPTY;
       }
       var review = root.path("review");
-      var ignoredFiles = readPatterns(review.path("ignored-files"), source);
+      var ignoredFiles = readPatterns(review, "ignored-files", source);
+      var withheldFiles = readPatterns(review, "withheld-files", source);
       var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
       var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
       var language = readLanguage(review.path("language"), source);
       var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
       return ignoredFiles.isEmpty()
+              && withheldFiles.isEmpty()
               && pathInstructions.isEmpty()
               && coverageArtifact.isEmpty()
               && language.isEmpty()
               && checkFailOn == null
           ? RepoSettings.EMPTY
           : new RepoSettings(
-              ignoredFiles, pathInstructions, coverageArtifact, checkFailOn, source, language);
+              ignoredFiles,
+              pathInstructions,
+              coverageArtifact,
+              checkFailOn,
+              source,
+              language,
+              withheldFiles);
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
@@ -320,11 +330,13 @@ final class RepoSettingsParser {
   }
 
   /**
-   * Reads {@code review.ignored-files} as a list of globs. A sequence of scalars is the documented
-   * form; a single scalar is also accepted and split on commas, matching how the global key is
-   * written as an environment variable. Anything else is ignored.
+   * Reads {@code review.ignored-files} or {@code review.withheld-files}, the list under {@code
+   * key}, as a list of globs. A sequence of scalars is the documented form; a single scalar is also
+   * accepted and split on commas, matching how the global key is written as an environment
+   * variable. Anything else is ignored.
    */
-  private static List<String> readPatterns(JsonNode node, String source) {
+  private static List<String> readPatterns(JsonNode review, String key, String source) {
+    var node = review.path(key);
     return switch (node.getNodeType()) {
       // path() yields a MissingNode when the key is absent, and `ignored-files:` with no value
       // yields a NullNode. Both mean the repository declared nothing — not a malformed config.
@@ -333,7 +345,7 @@ final class RepoSettingsParser {
       // A lone scalar is split on commas, matching how the global key is written as an env var.
       case STRING -> sanitize(splitPatternList(node.asString()), source);
       default -> {
-        log.warn("Repository config {}: review.ignored-files is not a list; ignoring it", source);
+        log.warn("Repository config {}: review.{} is not a list; ignoring it", source, key);
         yield List.of();
       }
     };

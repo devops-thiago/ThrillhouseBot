@@ -37,6 +37,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.RefRepo;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResults;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponseParser;
@@ -100,6 +102,7 @@ class FixServiceTest {
   @Mock private GitHubGitDataClient gitDataClient;
   @Mock private InstructionsResolver instructionsResolver;
   @Mock private ProjectStackResolver projectStackResolver;
+  @Mock private RepoSettingsResolver repoSettingsResolver;
   @Mock private FixGenerator fixGenerator;
   @Mock private ThrillhouseConfig config;
   @Mock private ThrillhouseConfig.ReviewConfig reviewConfig;
@@ -109,7 +112,7 @@ class FixServiceTest {
   @Mock private ActiveModelSettings activeModel;
   @Mock private ReviewTokenLedger tokenLedger;
 
-  private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
+  private final ReviewDiffFormatter diffFormatter = CredentialFiles.formatter();
   private final FixResponseParser parser = new FixResponseParser(TestMappers.strict());
 
   private FixService service;
@@ -139,6 +142,7 @@ class FixServiceTest {
         gitDataClient,
         diffFormatter,
         instructionsResolver,
+        repoSettingsResolver,
         projectStackResolver,
         fixGenerator,
         parser,
@@ -2060,5 +2064,71 @@ class FixServiceTest {
     assertTrue(service.handle(task()));
     verify(executor).execute(any());
     verifyNoInteractions(reviewClient);
+  }
+
+  // ---- Files whose content is withheld (#1959) ----
+
+  /** A pull request that changes Foo and adds the credential files, each readable at the head. */
+  private CredentialFiles prWithCredentialFiles() {
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(modified("src/Foo.java")));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    credentials.contents().forEach(this::stubFileContent);
+    return credentials;
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNeitherReadNorSentToTheModel() {
+    findingThreadExists();
+    var credentials = prWithCredentialFiles();
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertTrue(generatorArgument(1).contains("int x = 1;"), "the flagged file is still sent");
+    assertTrue(
+        generatorArgument(2).contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE),
+        generatorArgument(2));
+    credentials.assertNoneSentTo(fixGenerator);
+    for (var path : credentials.contents().keySet()) {
+      verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq(path), any());
+    }
+  }
+
+  @Test
+  void aFixAskedForOnAWithheldFileHasNothingToWorkFrom() {
+    var credentials = new CredentialFiles(1959);
+    rootComment(CredentialFiles.ENV, "**🔴 HIGH — credential written out**", "thrillhousebot[bot]");
+    prWithFiles(credentials.added(CredentialFiles.ENV));
+    credentials.contents().forEach(this::stubFileContent);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, CredentialFiles.ENV));
+
+    verifyNoInteractions(fixGenerator);
+    verifyNoGitWrites();
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq(CredentialFiles.ENV), any());
+  }
+
+  @Test
+  void aFileTheRepositoryAddsToTheListIsNotReadEither() {
+    findingThreadExists();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn(
+            new RepoSettings(List.of(), List.of(), "", null, "x.yml", "", List.of("config/**")));
+    prWithFiles(modified("src/Foo.java"), modified("config/secrets.yml"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("config/secrets.yml", "token: first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("config/secrets.yml"), any());
   }
 }

@@ -123,6 +123,42 @@ class RepoSettingsResolverTest {
     }
 
     @Test
+    void readsWithheldFilesBesideTheIgnoredOnes() throws Exception {
+      stubFile(
+          YML,
+          """
+          review:
+            ignored-files:
+              - "docs/generated/**"
+            withheld-files:
+              - "config/secrets.yml"
+              - "*.tfvars"
+          """);
+
+      var settings = resolve();
+
+      assertEquals(List.of("config/secrets.yml", "*.tfvars"), settings.withheldFiles());
+      assertEquals(List.of("docs/generated/**"), settings.ignoredFiles());
+    }
+
+    @Test
+    void withheldFilesAloneAreSettingsAndAcceptTheScalarForm() throws Exception {
+      stubFile(YML, "review:\n  withheld-files: \"config/secrets.yml, *.tfvars\"\n");
+
+      var settings = resolve();
+
+      assertEquals(List.of("config/secrets.yml", "*.tfvars"), settings.withheldFiles());
+      assertEquals(YML, settings.source());
+    }
+
+    @Test
+    void aWithheldFilesValueThatIsNoListIsIgnored() throws Exception {
+      stubFile(YML, "review:\n  withheld-files:\n    nested: true\n");
+
+      assertEquals(RepoSettings.EMPTY, resolve());
+    }
+
+    @Test
     void fallsBackToTheYamlExtension() throws Exception {
       stubMissing(YML);
       stubFile(
@@ -982,6 +1018,8 @@ class RepoSettingsResolverTest {
       when(reviewConfig.repoConfigEnabled()).thenReturn(false);
 
       assertEquals(RepoSettings.EMPTY, resolve());
+      // #1959: the repository's withheld-file patterns are off with the rest.
+      assertTrue(resolve().withheldFiles().isEmpty());
       verifyNoInteractions(clientProvider, repository);
     }
   }

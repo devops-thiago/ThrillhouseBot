@@ -222,6 +222,13 @@ final class BotNameReplies {
    * they cannot read, and a generator's heading, footer and the replies the generators write with
    * its name.
    */
+  /** A formatter that renders nothing and withholds no file's content. */
+  private static ReviewDiffFormatter withholdingNothing() {
+    var formatter = mock(ReviewDiffFormatter.class);
+    when(formatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
+    return formatter;
+  }
+
   static String generatorReplies(BotIdentity identity) {
     var comments = mock(GitHubCommentClient.class);
     new DocGenerationService(
@@ -229,7 +236,7 @@ final class BotNameReplies {
             mock(GitHubPullRequestClient.class),
             mock(GitHubReviewClient.class),
             comments,
-            mock(ReviewDiffFormatter.class),
+            withholdingNothing(),
             mock(SuggestionFormatter.class),
             mock(InstructionsResolver.class),
             mock(ProjectStackResolver.class),
@@ -246,7 +253,7 @@ final class BotNameReplies {
             mock(GitHubPullRequestClient.class),
             mock(GitHubReviewClient.class),
             comments,
-            mock(ReviewDiffFormatter.class),
+            withholdingNothing(),
             mock(SuggestionFormatter.class),
             mock(InstructionsResolver.class),
             mock(PrImproveAssistant.class),
@@ -261,7 +268,7 @@ final class BotNameReplies {
     var generator =
         new PrDescriptionGenerator(
             mock(GitHubPullRequestClient.class),
-            mock(ReviewDiffFormatter.class),
+            withholdingNothing(),
             mock(InstructionsResolver.class),
             mock(RepoSettingsResolver.class),
             mock(DiffBudgetPlanner.class),
@@ -293,6 +300,7 @@ final class BotNameReplies {
     var reviews = mock(GitHubReviewClient.class);
     var pulls = mock(GitHubPullRequestClient.class);
     var diffs = mock(ReviewDiffFormatter.class);
+    when(diffs.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     var fix =
         new FixService(
             inline(),
@@ -302,6 +310,7 @@ final class BotNameReplies {
             mock(GitHubGitDataClient.class),
             diffs,
             mock(InstructionsResolver.class),
+            mock(RepoSettingsResolver.class),
             mock(ProjectStackResolver.class),
             mock(FixGenerator.class),
             mock(FixResponseParser.class),

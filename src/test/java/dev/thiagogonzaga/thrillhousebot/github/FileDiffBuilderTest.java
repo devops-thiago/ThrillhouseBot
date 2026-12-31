@@ -26,14 +26,14 @@ class FileDiffBuilderTest {
 
   /** A file with every component away from the value the builder starts it at. */
   private static FileDiff full() {
-    return new FileDiff("New.java", "renamed", 3, 2, 5, "@@ -1 +1 @@", "Old.java", "abc123");
+    return new FileDiff("New.java", "renamed", 3, 2, 5, "@@ -1 +1 @@", "Old.java", "abc123", true);
   }
 
   @Test
   void aBuiltFileStartsWithNothingKnownButItsName() {
     var built = FileDiff.builder("A.java").build();
 
-    assertEquals(new FileDiff("A.java", null, 0, 0, 0, null, null, null), built);
+    assertEquals(new FileDiff("A.java", null, 0, 0, 0, null, null, null, false), built);
   }
 
   @Test
@@ -47,6 +47,7 @@ class FileDiffBuilderTest {
             .patch("@@ -1 +1 @@")
             .previousFilename("Old.java")
             .sha("abc123")
+            .withheld(true)
             .build();
 
     assertEquals(full(), built);

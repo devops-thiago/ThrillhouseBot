@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
@@ -672,6 +673,7 @@ class DocGenerationServiceTest {
     // Planning stays inside the command's own handler so a planner failure still surfaces the
     // failure notice to the maintainer rather than only a log line.
     var throwingFormatter = mock(ReviewDiffFormatter.class);
+    when(throwingFormatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     var foo = fooWithPatch();
     when(throwingFormatter.reviewableFiles(anyList())).thenReturn(List.of(foo));
     when(throwingFormatter.formatFileSection(any(), anySet()))
@@ -1282,5 +1284,29 @@ class DocGenerationServiceTest {
 
     verify(reviewClient).createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
     assertTrue(postedSummary().contains("**1**"), postedSummary());
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNotSentToTheGenerator() {
+    // #1959: the call gets the path and a note for each credential file, and the other file whole.
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(fooWithPatch()));
+    when(docGenerator.generate(any(), any(), any(), any())).thenReturn(aiOk("{\"docs\":[]}"));
+
+    serviceWith(CredentialFiles.formatter()).handle(task());
+
+    var diff = diffsSentToGenerator().getFirst();
+    assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
+    credentials.assertNoneSentTo(docGenerator);
+  }
+
+  @Test
+  void aPullRequestOfOnlyWithheldFilesHasNothingToDocument() {
+    prWithFiles(new CredentialFiles(1959).added().toArray(FileDiff[]::new));
+
+    serviceWith(CredentialFiles.formatter()).handle(task());
+
+    verifyNoInteractions(docGenerator);
+    assertEquals(DocGenerationService.noFiles(BOT_NAME), postedSummary());
   }
 }

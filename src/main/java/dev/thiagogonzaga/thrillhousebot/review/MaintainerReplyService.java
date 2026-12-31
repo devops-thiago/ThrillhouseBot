@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
@@ -220,7 +221,7 @@ public class MaintainerReplyService {
             task.question(),
             PromptSections.prContext(task.prTitle(), task.prDescription()),
             finding,
-            task.diffHunk() != null ? task.diffHunk() : "",
+            threadHunk(task, root),
             thread,
             root != null && root.path() != null ? Set.of(root.path()) : Set.of());
     if (reply == null) {
@@ -978,9 +979,40 @@ public class MaintainerReplyService {
     static final MentionDiff EMPTY = new MentionDiff("", "", Set.of());
   }
 
+  /**
+   * The diff hunk GitHub sends with a comment on a thread, for the reply's model. It is lines of
+   * the file the thread is on, so nothing is sent for a file whose content is withheld (#1959), nor
+   * when the thread's file is not known.
+   */
+  private String threadHunk(ReplyTask task, GitHubReviewClient.PullRequestComment root) {
+    var hunk = task.diffHunk();
+    if (hunk == null || hunk.isEmpty()) {
+      return "";
+    }
+    var path = root == null ? null : root.path();
+    if (path == null || diffFormatter.withheld(repoSettings(task)).withholds(path)) {
+      return "";
+    }
+    return hunk;
+  }
+
+  /**
+   * The repository's own settings, from the base repository's default branch (no ref pinned), so a
+   * fork cannot bring its own; the deployment's alone when they cannot be read.
+   */
+  private RepoSettings repoSettings(ReplyTask task) {
+    return SoftLoaders.repoSettings(
+        repoSettingsResolver,
+        task.owner(),
+        task.repo(),
+        null,
+        task.installationId(),
+        "mention reply");
+  }
+
   private MentionDiff fetchDiff(String auth, ReplyTask task) {
     try {
-      var files =
+      var listed =
           prClient.getPullRequestFiles(auth, ACCEPT, task.owner(), task.repo(), task.prNumber());
       // Honor the repository's own ignore globs (#51) — the same trust boundary the review path and
       // every on-request command respect (#468/#469). A path a maintainer excluded in
@@ -988,14 +1020,9 @@ public class MaintainerReplyService {
       // the base repo's default branch (no ref pinned), so a fork PR cannot inject its own ignore
       // list; fails soft to the global list, so a config load failure degrades rather than drops
       // the reply.
-      var repoSettings =
-          SoftLoaders.repoSettings(
-              repoSettingsResolver,
-              task.owner(),
-              task.repo(),
-              null,
-              task.installationId(),
-              "mention reply");
+      var repoSettings = repoSettings(task);
+      // #1959: the content of a withheld file is taken out before the diff is rendered.
+      var files = diffFormatter.withheld(repoSettings).screen(listed).files();
       var globs = diffFormatter.ignoreGlobs(repoSettings.ignoredFiles());
       var reviewable = diffFormatter.reviewableFiles(files, globs);
       // buildDiffStringWithStats keeps the omitted-file count the stats-free overload discarded, so
