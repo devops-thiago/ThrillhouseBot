@@ -30,10 +30,10 @@ export const BASELINES = [
     adds: { ALLOW_PLAIN_HTTP: 'true', DASHBOARD_SESSION_KEY: GENERATED_KEY },
   },
   {
-    version: 'v0.10.0',
-    image: `${IMAGE}@sha256:5008aae8c5c1343ae22a2223bca4ea933824e87f30a78b42e348eb721c40830e`,
-    seeds: ['seed-v0.9.3.sql'],
-    settings: { ALLOW_PLAIN_HTTP: 'true' },
-    adds: { DASHBOARD_SESSION_KEY: GENERATED_KEY },
+    version: 'v0.11.0',
+    image: `${IMAGE}@sha256:6517528cabfe7f214626dd65606c530046825385ac3e6d5067bf3019e837c0eb`,
+    seeds: ['seed-v0.9.3.sql', 'seed-v0.11.0.sql'],
+    settings: { ALLOW_PLAIN_HTTP: 'true', DASHBOARD_SESSION_KEY: GENERATED_KEY },
+    adds: {},
   },
 ];
