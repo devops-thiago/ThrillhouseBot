@@ -4,6 +4,13 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A tokenizer marker in a pull request no longer fails the review**: with text such as
+  `<|endoftext|>` or `<|fim_prefix|>` in the diff or the description, the bot could not count the
+  tokens of the prompt. The review ended with "ThrillhouseBot review could not be completed" before
+  any model call, and `/review` failed the same way. The marker is now counted as plain text.
+
 ## [0.11.0] - 2026-12-30
 
 ### Breaking changes

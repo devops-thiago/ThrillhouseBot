@@ -43,11 +43,15 @@ public class TokenCounter {
     this.encoding = Encodings.newLazyEncodingRegistry().getEncoding(EncodingType.CL100K_BASE);
   }
 
-  /** Estimated token count of {@code text}; 0 for null/empty. */
+  /**
+   * Estimated token count of {@code text}; 0 for null/empty. A special token's marker, such as
+   * {@code <|endoftext|>}, is counted as the plain text it is in a diff or a description; {@code
+   * countTokens} refuses text that holds one.
+   */
   public int estimateTokens(String text) {
     if (text == null || text.isEmpty()) {
       return 0;
     }
-    return encoding.countTokens(text);
+    return encoding.countTokensOrdinary(text);
   }
 }
