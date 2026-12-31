@@ -222,6 +222,42 @@ class CredentialRedactionsTest {
     assertFalse(shown(".env", "DB_PASSWORD=" + password).contains(password));
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    ".env, DB_PASSWORD=, ''",
+    ".env.production, 'export DB_PASSWORD=\"', '\"'",
+    ".env, '#DB_PASSWORD=', ''",
+    ".env, DB_PASSWORD=, ' # for staging'",
+    "app.properties, spring.datasource.password=, ''",
+    ".npmrc, //npm.example.org/:_authToken=, ''",
+    ".netrc, machine example.org login ci password , ''",
+  })
+  void aSettingsFileHidesAPasswordThatIsAWord(String name, String start, String end) {
+    for (var word :
+        List.of("production", "Welcome!", "Sunshine!", "MySecretPassword", "a-b-c-d-e")) {
+      var line = start + (start.endsWith("password") ? " " : "") + word + end;
+      assertFalse(shown(name, line).contains(word), word);
+    }
+  }
+
+  @Test
+  void aPassphraseInASettingsFileIsHiddenWhole() {
+    assertEquals(
+        "DB_PASSWORD=\"[redacted: corr…, 28 chars]\"",
+        shown(".env", "DB_PASSWORD=\"correct horse battery staple\""));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "app.yml, 'password: ', ''",
+    "app.yml, 'password: \"', '\"'",
+    "app.json, '{\"password\": \"', '\"},'",
+  })
+  void aWordWithAMarkIsAPasswordInData(String name, String start, String end) {
+    assertFalse(shown(name, start + "Welcome!" + end).contains("Welcome!"));
+    assertTrue(shown(name, start + "production" + end).contains("production"));
+  }
+
   @Test
   void aMarkThatEndsAPasswordIsHiddenWithIt() {
     var password = "k7" + fake.genericSecret(6) + "})";
@@ -356,6 +392,16 @@ class CredentialRedactionsTest {
     "values.yaml, existingSecret: grafanaAdminCreds",
     "values.yaml, secret: MyBackendService",
     "README.md, '# password: optional.'",
+    "README.md, 'password: Welcome!'",
+    ".env, '# password: optional.'",
+    ".env, DB_PASSWORD=password",
+    "messages.properties, label.password=Password:",
+    "login_de.properties, error.password=Fehlerhaft!",
+    "app.yml, 'password: *dbPassword'",
+    "app.yml, '# secret: disabled.'",
+    "app.yml, 'token_handler: src/handlers/tokenHandler.js'",
+    "app.yml, 'password_template: emails/PasswordReset.html'",
+    "src/NetrcParser.java, String password = credentials.getPassword1();",
     "README.md, - token: (optional) the API token",
     "README.md, - token: `string`",
     "README.md, 'password: **required**'",

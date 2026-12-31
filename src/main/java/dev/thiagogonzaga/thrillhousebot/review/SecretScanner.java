@@ -334,13 +334,12 @@ final class SecretScanner {
 
   /**
    * A file path of short names, which a base64 value that opens with {@code /} is not: absolute, or
-   * relative with the extension of a key or configuration file.
+   * relative with an extension in lower case.
    */
   private static final Pattern PATH =
       Pattern.compile(
           "[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?"
-              + "|(?=\\S{1,1000}\\.(?:pem|key|pub|crt|cer|der|p12|pfx|jks|gpg|asc|json|ya?ml|toml|xml"
-              + "|txt|env|conf|properties)$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
+              + "|(?=\\S{1,1000}\\.[a-z][a-z0-9]{1,9}$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
 
   /** A date with or without its time, or a number with its unit of time. */
   private static final Pattern TIME =
@@ -359,9 +358,28 @@ final class SecretScanner {
       Pattern.compile(
           "[A-Z]?[a-z]{1,15}+|[A-Z]{1,15}+|[A-Z]?[a-z]{1,15}+(?:[A-Z][a-z]{2,15}+){1,5}+");
 
-  /** What a sentence or Markdown puts around a word. */
-  private static final Pattern WORD_MARKS =
-      Pattern.compile("^[*_`\"'(\\[]{1,4}+|[*_`\"')\\].,;:!?]{1,6}+$");
+  /** What a sentence, Markdown or YAML puts before a word. */
+  private static final Pattern OPENING_MARKS = Pattern.compile("^[*&_`\"'(\\[{]{1,4}+");
+
+  /** What closes a value, and is not a mark a password would end with. */
+  private static final Pattern CLOSING_MARKS = Pattern.compile("[`\"')\\]},;]{1,6}+$");
+
+  /** What a sentence or Markdown puts after a word. */
+  private static final Pattern SENTENCE_MARKS = Pattern.compile("[*_`\"')\\]}.,;:!?]{1,6}+$");
+
+  /** A value that only repeats what its key says: {@code label.password=Password}. */
+  private static final Pattern CREDENTIAL_WORD_ALONE =
+      Pattern.compile("(?i)[*_\"'`(\\[]{0,4}+" + CREDENTIAL_WORD + "s?[*_\"'`)\\].,;:!?]{0,6}+");
+
+  /** Which names {@link #writesOutCredential} takes for no credential, by where a value stands. */
+  enum Names {
+    /** None: the whole value of a settings file is the credential, a plain word included. */
+    HIDDEN,
+    /** A name as it stands: in data, {@code Welcome!} is a value and not the end of a sentence. */
+    SHOWN,
+    /** A name with the marks a sentence or Markdown puts around it, too. */
+    SHOWN_IN_PROSE
+  }
 
   private static final Pattern NAME_SEPARATOR = Pattern.compile("[-_./:]");
 
@@ -890,29 +908,30 @@ final class SecretScanner {
    * Whether {@code value}, assigned to a credential-named key in a configuration file, is written
    * out there (#1958). It differs from {@link #looksLikeSecret} where a random password does from a
    * token: one may open with {@code $} or {@code /}, hold angle brackets, or use one kind of
-   * character only. A stand-in, a URL, a path, a header name and {@linkplain #isName a name} are
-   * none.
+   * character only. A stand-in, a URL, a path, a header name, a time and the credential word itself
+   * are none, nor is a name where {@code names} shows it.
    */
-  static boolean writesOutCredential(String value, double bar) {
+  static boolean writesOutCredential(String value, double bar, Names names) {
     return !isStandIn(value)
         && !value.contains("://")
         && !PATH.matcher(value).matches()
         && !HEADER_NAME.matcher(value).matches()
         && !TIME.matcher(value).matches()
-        && !isIdentifier(value)
+        && !CREDENTIAL_WORD_ALONE.matcher(value).matches()
         && !ARN.matcher(value).lookingAt()
-        && !isName(value)
+        && (names == Names.HIDDEN || !isIdentifier(value) && !isName(value, names))
         && entropy(value) >= bar;
   }
 
   /**
    * Whether {@code value} is one word, or lower-case words and numbers joined as a resource name
-   * joins them ({@code my-app-credentials-v2}), with or without the marks a sentence puts around
-   * it. A run of letters longer than a word is none, nor is a value with any other mark in it: a
-   * password may well be lower-case.
+   * joins them ({@code my-app-credentials-v2}), with or without the marks {@code names} allows
+   * around it. A run of letters longer than a word is none, nor is a value with any other mark in
+   * it: a password may well be lower-case.
    */
-  private static boolean isName(String value) {
-    var text = WORD_MARKS.matcher(value).replaceAll("");
+  private static boolean isName(String value, Names names) {
+    var after = names == Names.SHOWN ? CLOSING_MARKS : SENTENCE_MARKS;
+    var text = after.matcher(OPENING_MARKS.matcher(value).replaceFirst("")).replaceFirst("");
     if (text.isEmpty() || WORD.matcher(text).matches()) {
       return true;
     }

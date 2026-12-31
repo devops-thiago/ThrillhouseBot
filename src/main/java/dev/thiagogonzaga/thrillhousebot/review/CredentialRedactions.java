@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Collects the credentials a file's patch holds, for the text the bot writes to leave out (#1958).
@@ -58,8 +58,8 @@ final class CredentialRedactions {
           "(?:(?i:"
               + SecretScanner.CREDENTIAL_WORD
               + "|passphrase|pwd|_auth)|(?<![A-Za-z])(?i:pass))(?![a-z])"
-              + "[\\w.-]{0,40}+[\"']?\\s{0,4}+(?::=|=>|=|:)\\s{0,4}+"
-              + "(?:\"([^\"\\s]{8,1000}+)\"|'([^'\\s]{8,1000}+)'|(\\S{8,1000}+))");
+              + "[\\w.-]{0,40}+[\"']?\\s{0,4}+(?<operator>:=|=>|=|:)\\s{0,4}+"
+              + "(?:\"(?<double>[^\"\\s]{8,1000}+)\"|'(?<single>[^'\\s]{8,1000}+)'|(?<bare>\\S{8,1000}+))");
 
   /**
    * What may close a value without quotes in an inline map or a statement, and is not part of it.
@@ -140,6 +140,16 @@ final class CredentialRedactions {
   /** The shortest value hidden; one below eight characters only where it stands alone. */
   private static final int SHORTEST = 6;
 
+  private static final String OPERATOR = "operator";
+  private static final String DOUBLE_QUOTED = "double";
+  private static final String SINGLE_QUOTED = "single";
+  private static final String BARE = "bare";
+
+  /** What may follow a value that is all its key holds. */
+  private static final Pattern REST_OF_VALUE = Pattern.compile("[\\s,}\\]]{0,1000}+(?:#.*)?");
+
+  private static final Pattern COMMENT = Pattern.compile("\\s{0,1000}+(?:[#;!]|//(?!\\S))");
+
   /** How far back from a value its key is read. */
   private static final int KEY_REACH = 80;
 
@@ -156,6 +166,16 @@ final class CredentialRedactions {
           "(?:^|[\\s\"'])(?:machine\\s{1,20}+\\S{1,300}+|default)\\s{1,20}+login\\s{1,20}+\\S{1,300}+"
               + "\\s{1,20}+password\\s"
               + "|^\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+$");
+
+  private static final Set<String> PROSE_EXTENSIONS = Set.of("md", "mdx", "adoc", "rst");
+
+  private static final Set<String> DATA_EXTENSIONS = Set.of("yaml", "yml", "json");
+
+  /** {@code .env} in all its forms, {@code .npmrc}, and properties but for translated messages. */
+  private static final Pattern SETTINGS_FILE =
+      Pattern.compile(
+          "\\.env(?:[.-].*)?|.*\\.env|\\.npmrc"
+              + "|(?!.*(?:messages|labels|i18n|_[a-z]{2}\\.properties$)).*\\.properties");
 
   /** What parts a value into the runs {@link RedactedAnchor} can match: it reads no quote. */
   private static final Pattern QUOTE = Pattern.compile("[\"'`]");
@@ -246,7 +266,7 @@ final class CredentialRedactions {
             });
   }
 
-  /** A password shorter than an assigned one needs a digit or a mark, which a word has not. */
+  /** A password shorter than an assigned one is hidden unless it is a plain word. */
   private static void netrcPasswords(
       String line, AssignmentStyle style, List<SecurityScan.Redaction> redactions) {
     if (style != AssignmentStyle.NETRC && !NETRC_ENTRY.matcher(line).find()) {
@@ -254,7 +274,12 @@ final class CredentialRedactions {
     }
     Matcher password = NETRC_PASSWORD.matcher(line);
     while (password.find()) {
-      addBare(password.group(1), 0, redactions);
+      var value = password.group(1);
+      var names =
+          style == AssignmentStyle.NETRC && value.length() >= SecretScanner.MIN_GENERIC_LENGTH
+              ? SecretScanner.Names.HIDDEN
+              : SecretScanner.Names.SHOWN;
+      addBare(value, 0, names, redactions);
     }
   }
 
@@ -265,18 +290,65 @@ final class CredentialRedactions {
     }
     Matcher assigned = ASSIGNMENT.matcher(line);
     while (assigned.find()) {
-      int group =
-          IntStream.of(1, 2, 3).filter(i -> assigned.group(i) != null).findFirst().orElse(3);
-      if (assignsProperty(line, assigned.start(group))) {
-        continue;
+      if (!assignsProperty(line, startOf(assigned))) {
+        assignment(line, assigned, style, redactions);
       }
-      var value = assigned.group(group);
-      if (group < 3) {
-        addWrittenOut(value, UNQUOTED_ENTROPY_BAR, redactions);
-      } else if (!opensPhrase(line, assigned.end(group), value)
-          && (style != AssignmentStyle.EXPRESSION || !isExpression(value))) {
-        addBare(value, UNQUOTED_ENTROPY_BAR, redactions);
+    }
+  }
+
+  private static void assignment(
+      String line,
+      Matcher assigned,
+      AssignmentStyle style,
+      List<SecurityScan.Redaction> redactions) {
+    var bare = assigned.group(BARE);
+    var names = names(line, assigned, style);
+    double bar = names == SecretScanner.Names.HIDDEN ? 0 : UNQUOTED_ENTROPY_BAR;
+    if (bare == null) {
+      addWrittenOut(
+          assigned.group(DOUBLE_QUOTED) == null
+              ? assigned.group(SINGLE_QUOTED)
+              : assigned.group(DOUBLE_QUOTED),
+          bar,
+          names,
+          redactions);
+    } else if (opensPhrase(line, assigned.end(), bare)) {
+      if (style == AssignmentStyle.SETTINGS) {
+        phrase(line, assigned.start(BARE), redactions);
       }
+    } else if (style != AssignmentStyle.EXPRESSION || !isExpression(bare)) {
+      addBare(bare, bar, names, redactions);
+    }
+  }
+
+  /** Where the value starts, after the quote that opens it. */
+  private static int startOf(Matcher assigned) {
+    return Stream.of(DOUBLE_QUOTED, SINGLE_QUOTED, BARE)
+        .mapToInt(assigned::start)
+        .filter(start -> start >= 0)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  /** Which names the value just matched may be, from the file and what else its line holds. */
+  private static SecretScanner.Names names(String line, Matcher assigned, AssignmentStyle style) {
+    boolean whole = REST_OF_VALUE.matcher(line).region(assigned.end(), line.length()).matches();
+    boolean comment = COMMENT.matcher(line).lookingAt();
+    if (style == AssignmentStyle.SETTINGS && whole) {
+      return comment && !assigned.group(OPERATOR).contains("=")
+          ? SecretScanner.Names.SHOWN_IN_PROSE
+          : SecretScanner.Names.HIDDEN;
+    }
+    return style == AssignmentStyle.DATA && whole && !comment
+        ? SecretScanner.Names.SHOWN
+        : SecretScanner.Names.SHOWN_IN_PROSE;
+  }
+
+  /** Adds a quoted passphrase of several words, whose opening quote is at {@code start}. */
+  private static void phrase(String line, int start, List<SecurityScan.Redaction> redactions) {
+    int close = line.indexOf(line.charAt(start), start + 1);
+    if (close > 0) {
+      addWrittenOut(line.substring(start + 1, close), 0, SecretScanner.Names.HIDDEN, redactions);
     }
   }
 
@@ -300,20 +372,27 @@ final class CredentialRedactions {
    * map or a statement: a line does not say whether those belong to the password. One that is no
    * credential without them is none with them.
    */
-  private static void addBare(String value, double bar, List<SecurityScan.Redaction> redactions) {
+  private static void addBare(
+      String value,
+      double bar,
+      SecretScanner.Names names,
+      List<SecurityScan.Redaction> redactions) {
     var closed = CLOSING.matcher(value).replaceFirst("");
-    if (!closed.isEmpty() && !SecretScanner.writesOutCredential(closed, 0)) {
+    if (!closed.isEmpty() && !SecretScanner.writesOutCredential(closed, 0, names)) {
       return;
     }
-    addWrittenOut(value, bar, redactions);
+    addWrittenOut(value, bar, names, redactions);
     if (closed.length() >= SHORTEST) {
-      addWrittenOut(closed, bar, redactions);
+      addWrittenOut(closed, bar, names, redactions);
     }
   }
 
   private static void addWrittenOut(
-      String value, double bar, List<SecurityScan.Redaction> redactions) {
-    if (SecretScanner.writesOutCredential(value, bar)) {
+      String value,
+      double bar,
+      SecretScanner.Names names,
+      List<SecurityScan.Redaction> redactions) {
+    if (SecretScanner.writesOutCredential(value, bar, names)) {
       redactions.add(redaction(SecurityRule.GENERIC_SECRET, value));
     }
   }
@@ -354,7 +433,11 @@ final class CredentialRedactions {
     /** Configuration as code: a bare value may be a call or an index expression. */
     EXPRESSION,
     NETRC,
-    /** Any other file: {@code .env}, {@code .npmrc}, YAML, properties, a shell script, no name. */
+    /** A list of settings: what a credential-named key holds is the credential, whatever it is. */
+    SETTINGS,
+    /** YAML and JSON: a value may also be a name, or a word of a schema. */
+    DATA,
+    /** Any other file: a shell script, documentation, no name. */
     PLAIN;
 
     static AssignmentStyle of(String filename) {
@@ -362,12 +445,21 @@ final class CredentialRedactions {
           filename
               .substring(filename.replace('\\', '/').lastIndexOf('/') + 1)
               .toLowerCase(Locale.ROOT);
-      if (name.contains("netrc")) {
-        return NETRC;
-      }
       var extension = name.substring(name.lastIndexOf('.') + 1);
       if (ReviewDimensionRouter.SOURCE_EXTENSIONS.contains(extension) && name.indexOf('.') > 0) {
         return SOURCE;
+      }
+      if (PROSE_EXTENSIONS.contains(extension)) {
+        return PLAIN;
+      }
+      if (name.contains("netrc")) {
+        return NETRC;
+      }
+      if (SETTINGS_FILE.matcher(name).matches()) {
+        return SETTINGS;
+      }
+      if (DATA_EXTENSIONS.contains(extension)) {
+        return DATA;
       }
       return EXPRESSION_EXTENSIONS.contains(extension) ? EXPRESSION : PLAIN;
     }

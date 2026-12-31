@@ -1587,7 +1587,9 @@ properties, shell scripts), the `password` entry of a `.netrc` file and npm
 tokens. References and placeholders stay as they are, and so does a line under
 `thrillhousebot:allow-secret`. A replacement that repeats such a line is not
 offered as a committable suggestion. A credential in a form none of these
-patterns know, or one that is a plain word, can still be quoted, and the replies to commands such as
+patterns know can still be quoted, and so can one that reads as a name or a
+word (`password: production`) outside `.env`, `.npmrc`, `.netrc` and properties
+files, and the replies to commands such as
 `/improve` are not covered.
 
 A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a
