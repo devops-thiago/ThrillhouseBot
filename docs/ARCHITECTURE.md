@@ -424,7 +424,12 @@ change type and line counts with a note in place of the patch. The readers of fi
 commit ask before they read (`HeadFileLines`, `CitedLocationResolver`, `ConfigKeyContextResolver`,
 `FixService`), by the list and by either name of a withheld file the pull request renames
 (`WithheldFiles.Screened.refuses`), and a reply on a thread of such a file is sent without the diff
-hunk GitHub attaches to the comment. What earlier rounds stored or posted about such a file is
+hunk GitHub attaches to the comment. To know such a file under the name a rename gave it, a reply
+on a thread makes one extra read of GitHub, the pull request's files
+(`MaintainerReplyService.threadFile`), whenever a list is in force and the thread's path is not on
+it. When that read fails the reply is written without the thread's code and ends with a line that
+says so, and `/fix`, which reads the thread's file by its path, makes no model call and asks to be
+run again (`FixService.filesNotListed`). What earlier rounds stored or posted about such a file is
 listed for a model by its place and, for a finding of a fixed rule, the rule's title
 (`WithheldFiles.forPrompt`, `commentForPrompt`).
 
@@ -434,16 +439,20 @@ such a file name the rule only), and for two rules that are always on
 (`SecurityRule.Category.WITHHELD_FILE`): a key file the pull request adds, and an added line that
 writes out a credential which no secret rule reported (`CredentialRedactions.added`). Their
 findings go through `SecurityScan.merge` like any scan finding. A withheld file GitHub gave no diff
-content for, which no rule reported by name, was read by nothing: it holds the approval and is
+content for, which no rule reported by name, was read by nothing (a file with no line added or
+removed counts only when its name is a key file's, which may be binary): it holds the approval and is
 named with the files without diff content (`SecurityScan.withheldCoverage`, from
 `VerdictBuilder.build`). A pull request whose every reviewable file is withheld makes no model call
 (`FindingPipeline.checkedWithoutModel`) and is held from approval
 (`ReviewResult.onlyWithheldFiles`).
 
-A repository's list is read with its other settings. When that read fails or the file does not
-parse, `RepoSettingsResolver` gives the list it read last for the repository, kept in memory for up
-to `MAX_KEPT_WITHHELD_LISTS` repositories, and marks the settings when it has none
-(`RepoSettings.withheldFilesUnread`), which the summary's scope note states.
+A repository's list is read with its other settings. When that read fails, or the file does not
+parse, is over 1 MB or gives `review` in a shape that is no mapping, `RepoSettingsResolver` gives
+the list it read last for the repository. A later name of the chain read after one that could not
+be adds its list to the one kept and replaces nothing. The list is kept in memory for up
+to `MAX_KEPT_WITHHELD_LISTS` repositories, and the resolver marks the settings when it has none
+(`RepoSettings.withheldFilesUnread`), which the summary's scope note states. Only a config that is
+absent ends the list kept.
 
 The merge runs after verification, so no model grades a pattern match and the verifier's
 fail-open marking never applies to one. A model finding that reports the same defect nearby is

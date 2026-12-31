@@ -2620,9 +2620,11 @@ block and does not see its fence, so never bound a block for one budget and then
   `ConfigKeyContextResolver` (its `skipped` predicate) and `FixService.loadContext` do, also for a
   file the pull request does not change. The diff hunk GitHub sends with a review comment is
   content too, and so is what the bot wrote on such a thread before the file was on the list:
-  `MaintainerReplyService.onWithheldFile` decides for a thread, listing the pull request's files
-  for the rename case, and counts a thread whose file is not known as one only while a list is in
-  force. The instructions file and the project stack pass through `Globs.instructions` and
+  `MaintainerReplyService.threadFile` decides for a thread, listing the pull request's files for
+  the rename case, and counts a thread whose file is not known as one only while a list is in
+  force. A listing that fails closes: the reply is written without the thread's code and says so
+  (`FILES_NOT_LISTED_NOTE`), a mention's named findings all lose a model's title, and `/fix`
+  makes no model call (`FixService.filesNotListed`, through `SoftLoaders.listedFiles`). The instructions file and the project stack pass through `Globs.instructions` and
   `Globs.projectStack`. The one thing of such a file that is used for a prompt is the names of
   the keys its added lines assign, to look their definitions up (`Screened.withKeyNames`, #108).
   **Stored findings are content.** A round stored before a file was on the list, or before the
@@ -2634,7 +2636,9 @@ block and does not see its fence, so never bound a block for one budget and then
   `formatOpenEarlier`, `appendAnsweredEntry` and `appendReplies` (through
   `ReplyThreads.withheld`), `UnitTestGenerator.priorFindings`, `FixService.findingBody`,
   `MaintainerReplyService` (the root comment, the bot's replies, `DirectiveFeedback.openNamedIn`),
-  and the review-body fallback, which the loader leaves out beside a withheld changed file. A new
+  `ReviewLearnings.entry` (the title of a finding declined on such a file), and the review-body
+  fallback, which the loader leaves out beside a withheld changed file. Findings carried from a
+  superseded run are not reduced: they are this process's own, raised under the list in force. A new
   renderer of stored findings joins this list.
   **The bot's own checks.** Only they read the files as GitHub gave them
   (`ReviewContext.scanFiles()`): `SecurityScan` for the scrub, the secret rules and the two
@@ -2651,9 +2655,13 @@ block and does not see its fence, so never bound a block for one budget and then
   which no CI reading lifts). A withheld file GitHub gave no diff content for, not removed and not
   reported by the key file rule, was read by nothing: `SecurityScan.withheldCoverage` classes it
   as unread and `VerdictBuilder.build` adds it to the files without diff content, which hold the
-  approval. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
+  approval. A file with no line added or removed and no patch is empty and no gap, unless its
+  name is a key file's: a binary one, or one whose mode alone changed, is reported the same way. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
   **A repository's list survives a failed read.** `RepoSettingsResolver` keeps the list it read
-  last for each repository and gives it when the config cannot be read or parsed; a 404 ends it.
+  last for each repository and gives it when the config cannot be read or parsed, is over 1 MB or
+  has no content (`Fetched.NOT_GIVEN`), or gives `review` as anything but a mapping; only a 404
+  ends it. A later name of the chain read after one that could not be adds its list to the one
+  kept, replaces nothing and is not cached (`afterAnUnreadName`).
   With none kept, `RepoSettings.withheldFilesUnread` is set and the scope note says that only the
   deployment's list applied. Every other repository setting still fails soft, and a caller that
   catches a failure of the resolver asks `afterFailedRead` (`SoftLoaders.repoSettings`).

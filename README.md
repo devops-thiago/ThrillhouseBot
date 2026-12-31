@@ -1591,7 +1591,10 @@ The summary's scope note names every withheld file, in up to three groups:
 - checked by the fixed rules;
 - not checked, because GitHub gave no diff content for it (a binary key store
   that is changed or copied, a file too large to show). Nothing read such a
-  file, so the review does not approve, as for any file without diff content;
+  file, so the review does not approve, as for any file without diff content.
+  GitHub reports a key file whose mode alone changed the same way as one whose
+  content changed with no diff, so that holds the approval too. A settings file
+  with no line added or removed is empty and is no gap;
 - not checked, because `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists it. This does
   not hold the approval.
 
@@ -1601,10 +1604,16 @@ stored or posted about a withheld file, which may quote it if the file was not
 on the list then, is given to the model as the finding's place and, for a
 finding of these rules or the scan, the rule's name.
 
-When a repository's `.github/thrillhousebot.yml` cannot be read or parsed, the
-`review.withheld-files` list read last for that repository is used. With none
-read since the bot started, the deployment's list alone applies and the scope
-note says so.
+When a repository's `.github/thrillhousebot.yml` cannot be read or parsed, or is
+over 1 MB, the `review.withheld-files` list read last for that repository is
+used. With none read since the bot started, the deployment's list alone applies
+and the scope note says so. Only a config file that is really absent ends the
+list.
+
+A reply on a review thread lists the pull request's files first, to know a
+withheld file under a name a rename gave it. When that listing fails the reply
+is written without the thread's code and says so, and `/fix` asks to be run
+again.
 
 ### Security scan
 
