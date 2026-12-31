@@ -291,6 +291,37 @@ class CredentialRedactionsTest {
     assertFalse(shown(".env", "DB_PASSWORD=" + shorter).contains(shorter));
   }
 
+  @Test
+  void aSettingThatIsMostlyClosingMarksIsHiddenWhole() {
+    assertFalse(shown(".env", "DB_PASSWORD=)]})]})]").contains(")]}"));
+    assertFalse(shown(".env", "DB_PASSWORD=k7Q)]})]").contains("k7Q"));
+  }
+
+  @Test
+  void aFileNamedLikeAnExtensionIsNoProgram() {
+    var value = fake.genericSecret(12);
+    assertFalse(shown("java", "password=" + value).contains(value));
+    assertFalse(shown(".env.js", "DB_PASSWORD=" + value).contains(value));
+  }
+
+  @Test
+  void aShortPasswordIsHiddenOnlyWhereItStandsAlone() {
+    var value = "k7Qz4p";
+    var entry = file(".netrc", '+', "machine example.org login ci password " + value);
+    var text = "Rotate " + value + ", not " + value + "x or x" + value + ": " + value;
+    var response =
+        ReviewResponse.builder()
+            .summary(ReviewResponse.Summary.builder().overallAssessment(text).build())
+            .build();
+    var marker = "[redacted: k…, 6 chars]";
+    assertEquals(
+        "Rotate " + marker + ", not " + value + "x or x" + value + ": " + marker,
+        SecurityScan.disabled()
+            .withScrubbedSummary(response, List.of(entry))
+            .summary()
+            .overallAssessment());
+  }
+
   /** Prose that reads like a .netrc line is none, and a short password hides no part of a word. */
   @Test
   void aWordOfTheDiffIsNotHiddenInTheRestOfTheReview() {
@@ -437,6 +468,12 @@ class CredentialRedactionsTest {
     "messages.properties, label.password=Password:",
     "login_de.properties, error.password=Fehlerhaft!",
     "app.yml, 'password: *dbPassword'",
+    "app.yml, 'password: https://vault.corp.internal/v1/Db1'",
+    "app.yml, 'password: /run/secrets/Db1'",
+    "app.yml, 'secret: arn:aws:secretsmanager:eu-west-1:123456789012:secret:Db1-a1B2c3'",
+    "app.yml, 'password: ((((]]]]'",
+    "values.yaml, token: PRODUCTION",
+    ".env, '# password=the value from the vault'",
     "app.yml, '# secret: disabled.'",
     "app.yml, 'token_handler: src/handlers/tokenHandler.js'",
     "app.yml, 'password_template: emails/PasswordReset.html'",

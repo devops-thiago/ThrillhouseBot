@@ -972,16 +972,15 @@ public class SecurityScan {
       }
       var parsed = PatchIndex.parse(file.patch());
       CredentialRedactions.collect(file.filename(), parsed, scrubThreshold(), redactions);
-      if (!enabled() || skippedFiles.matches(file.filename())) {
-        continue;
-      }
-      scanned.add(file.filename());
-      var patch = PatchLines.of(parsed);
-      if (secretsEnabled) {
-        scanSecrets(file.filename(), patch, detections, redactions, waivers);
-      }
-      if (iacEnabled) {
-        scanIac(file, patch, detections, waivers);
+      if (enabled() && !skippedFiles.matches(file.filename())) {
+        scanned.add(file.filename());
+        var patch = PatchLines.of(parsed);
+        if (secretsEnabled) {
+          scanSecrets(file.filename(), patch, detections, redactions, waivers);
+        }
+        if (iacEnabled) {
+          scanIac(file, patch, detections, waivers);
+        }
       }
     }
     redactions.sort(Comparator.comparingInt((Redaction r) -> r.literal().length()).reversed());
