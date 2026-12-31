@@ -10,7 +10,8 @@ UPDATE reviewsession SET startedby = 'event' WHERE id = 3;
 -- Set by review 1. The round of finding 2 is not known, as on a row from before v0.11.0.
 UPDATE finding_state SET statusround = 1 WHERE id = 1;
 
--- The token and the session id are encrypted with a key the test makes, so these cannot be opened.
+-- The bot encrypts the token and the session id. These two are fixed placeholder text instead, which
+-- no key opens: the test checks that the rows are kept, not that the login still works.
 INSERT INTO dashboard_session (sessionhash, login, accesstoken, avatarurl, displayname, createdat, expiresat) VALUES
   (repeat('a1', 32), 'upgrade-user', 'c2VlZGVkLCBub3QgYSB0b2tlbg==', 'https://github.com/upgrade-user.png', 'Upgrade User — ação',
    now() - interval '1 hour', now() + interval '7 hours');
