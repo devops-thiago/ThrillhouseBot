@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 class TicketContextResolverTest {
 
@@ -193,7 +194,7 @@ class TicketContextResolverTest {
 
     @Test
     void theConfigConstructorReadsTheTicketContextSettings() {
-      var config = mock(ThrillhouseConfig.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+      var config = mock(ThrillhouseConfig.class, Mockito.RETURNS_DEEP_STUBS);
       when(config.review().ticketContext().enabled()).thenReturn(true);
       when(config.review().ticketContext().provider()).thenReturn("github");
       when(config.review().ticketContext().maxIssues()).thenReturn(1);

@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import jakarta.persistence.Query;
 import jakarta.transaction.UserTransaction;
 import java.time.Instant;
 import java.util.List;
@@ -106,7 +107,7 @@ class DashboardSessionQueryTimeoutTest {
   }
 
   /** The JPA hint the repositories must set: Hibernate converts it from milliseconds. */
-  private static Integer hint(jakarta.persistence.Query query) {
+  private static Integer hint(Query query) {
     return (Integer) query.getHints().get("jakarta.persistence.query.timeout");
   }
 }

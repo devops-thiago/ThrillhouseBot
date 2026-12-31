@@ -38,6 +38,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -334,9 +335,7 @@ class ReasoningRepeatTest {
 
   /** {@link ReasoningRepeat#blocking} over a call that must be made exactly once. */
   private static Result<String> once(
-      Result<String> first,
-      java.util.function.Supplier<Optional<String>> effort,
-      boolean ceilingReached) {
+      Result<String> first, Supplier<Optional<String>> effort, boolean ceilingReached) {
     var calls = new AtomicInteger();
     var repeats = new AtomicInteger();
     var result =

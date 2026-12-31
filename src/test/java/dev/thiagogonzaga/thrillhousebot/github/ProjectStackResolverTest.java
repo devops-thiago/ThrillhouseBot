@@ -25,21 +25,27 @@ import static org.mockito.Mockito.doThrow;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kohsuke.github.GHContent;
 import org.kohsuke.github.GHFileNotFoundException;
+import org.kohsuke.github.GHRepository;
+import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 class ProjectStackResolverTest {
 
-  @Mock private io.quarkiverse.githubapp.GitHubClientProvider clientProvider;
-  @Mock private org.kohsuke.github.GitHub gitHub;
-  @Mock private org.kohsuke.github.GHRepository repository;
+  @Mock private GitHubClientProvider clientProvider;
+  @Mock private GitHub gitHub;
+  @Mock private GHRepository repository;
 
   private final AtomicLong currentTimeMs = new AtomicLong(1_000_000L);
 
@@ -60,13 +66,13 @@ class ProjectStackResolverTest {
     resolver = new ProjectStackResolver(clientProvider, TestMappers.strict(), currentTimeMs::get);
   }
 
-  private org.kohsuke.github.GHContent makeFileContent(String content) throws Exception {
-    var mock = mock(org.kohsuke.github.GHContent.class);
+  private GHContent makeFileContent(String content) throws Exception {
+    var mock = mock(GHContent.class);
     doReturn(content).when(mock).getContent();
     return mock;
   }
 
-  private void stubManifest(String path, org.kohsuke.github.GHContent content) throws Exception {
+  private void stubManifest(String path, GHContent content) throws Exception {
     doReturn(content).when(repository).getFileContent(path, DEFAULT_BRANCH);
   }
 
@@ -272,7 +278,7 @@ class ProjectStackResolverTest {
 
   @Test
   void shouldSkipManifestWithNullDecodedContent() throws Exception {
-    var nullContent = mock(org.kohsuke.github.GHContent.class);
+    var nullContent = mock(GHContent.class);
     doReturn(null).when(nullContent).getContent();
     doReturn(nullContent).when(repository).getFileContent("pom.xml", DEFAULT_BRANCH);
     stubManifest("build.gradle", makeFileContent("implementation 'x:y:1'"));
@@ -296,8 +302,8 @@ class ProjectStackResolverTest {
 
   @Test
   void aManifestWhoseContentCannotBeReadIsSkippedAndNotCached() throws Exception {
-    var bad = mock(org.kohsuke.github.GHContent.class);
-    doThrow(new java.io.IOException("bad")).when(bad).getContent();
+    var bad = mock(GHContent.class);
+    doThrow(new IOException("bad")).when(bad).getContent();
     doReturn(bad).when(repository).getFileContent("pom.xml", DEFAULT_BRANCH);
 
     assertEquals("", resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID));
@@ -308,9 +314,7 @@ class ProjectStackResolverTest {
 
   @Test
   void aTransientFailureOnOneManifestIsNotCachedAndSkipsOnlyThatManifest() throws Exception {
-    doThrow(
-            new org.kohsuke.github.HttpException(
-                "server error", 503, "Service Unavailable", "https://api.github.com"))
+    doThrow(new HttpException("server error", 503, "Service Unavailable", "https://api.github.com"))
         .when(repository)
         .getFileContent("pom.xml", DEFAULT_BRANCH);
     stubManifest("build.gradle", makeFileContent("implementation 'x:y:1'"));
@@ -420,9 +424,7 @@ class ProjectStackResolverTest {
 
   @Test
   void repositoryResolutionFailureReturnsEmpty() throws Exception {
-    doThrow(new java.io.IOException("boom"))
-        .when(gitHub)
-        .getRepository(org.mockito.ArgumentMatchers.anyString());
+    doThrow(new IOException("boom")).when(gitHub).getRepository(ArgumentMatchers.anyString());
 
     var stack = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
 

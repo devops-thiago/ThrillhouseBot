@@ -32,7 +32,9 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -73,7 +75,7 @@ class BoundedChatModelTest {
   @Test
   void aCallUnderAReasoningOverrideGoesOutWithThatEffortAndOthersAsTheyCame() {
     var gate = new ModelCallGate(1, Duration.ofSeconds(30), System::nanoTime);
-    var seen = new java.util.ArrayList<ChatRequest>();
+    var seen = new ArrayList<ChatRequest>();
     // Records the request as the wrapper hands it on, before a provider model's merge.
     var recording =
         new ChatModel() {
@@ -91,10 +93,7 @@ class BoundedChatModelTest {
     }
 
     assertSame(REQUEST, seen.get(0), "an ordinary call is passed on as it came");
-    assertEquals(
-        "low",
-        ((dev.langchain4j.model.openai.OpenAiChatRequestParameters) seen.get(1).parameters())
-            .reasoningEffort());
+    assertEquals("low", ((OpenAiChatRequestParameters) seen.get(1).parameters()).reasoningEffort());
     assertEquals(REQUEST.messages(), seen.get(1).messages());
   }
 

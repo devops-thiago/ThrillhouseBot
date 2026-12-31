@@ -25,6 +25,7 @@ import io.smallrye.config.WithName;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -100,7 +101,7 @@ class ConfigReferenceTest {
     interface Nested {
       /** How long to wait. */
       @WithDefault("5s")
-      java.time.Duration timeout();
+      Duration timeout();
     }
 
     interface Model {

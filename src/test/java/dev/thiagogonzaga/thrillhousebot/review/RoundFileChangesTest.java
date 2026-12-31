@@ -99,8 +99,7 @@ class RoundFileChangesTest {
     assertEquals(
         FileChange.UNKNOWN, DiffLineResolver.RoundChanges.NONE.sinceHead("closed", "src/A.java"));
     var resolver =
-        new DiffLineResolver(
-            java.util.Map.of(), java.util.Set.of(), DiffLineResolver.HeadFiles.NONE, changes);
+        new DiffLineResolver(Map.of(), Set.of(), DiffLineResolver.HeadFiles.NONE, changes);
     assertEquals(FileChange.CHANGED, resolver.fileChangeSince("closed", "src/A.java"));
     assertEquals(FileChange.UNKNOWN, resolver.fileChangeSince("closed", null));
   }
@@ -451,14 +450,13 @@ class RoundFileChangesTest {
   void theResolverAsksTheRoundChangesAndKnowsNothingOfANullFile() {
     var resolver =
         new DiffLineResolver(
-            java.util.Map.of(),
+            Map.of(),
             List.of(),
             DiffLineResolver.HeadFiles.NONE,
             (round, path) -> FileChange.CHANGED);
 
     assertEquals(FileChange.CHANGED, resolver.fileChangeSince(0, "src/A.java"));
     assertEquals(FileChange.UNKNOWN, resolver.fileChangeSince(0, null));
-    assertEquals(
-        FileChange.UNKNOWN, new DiffLineResolver(java.util.Map.of()).fileChangeSince(0, "a"));
+    assertEquals(FileChange.UNKNOWN, new DiffLineResolver(Map.of()).fileChangeSince(0, "a"));
   }
 }

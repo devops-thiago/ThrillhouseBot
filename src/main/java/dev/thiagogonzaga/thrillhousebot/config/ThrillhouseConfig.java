@@ -20,6 +20,7 @@ import io.smallrye.config.WithDefault;
 import io.smallrye.config.WithName;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -738,7 +739,7 @@ public interface ThrillhouseConfig {
 
     /** A {@link #ciGating()} value normalized to the lowercase wire form. */
     static String normalizeCiGating(String raw) {
-      return raw.strip().toLowerCase(java.util.Locale.ROOT);
+      return raw.strip().toLowerCase(Locale.ROOT);
     }
 
     LabelsConfig labels();
@@ -1802,7 +1803,7 @@ public interface ThrillhouseConfig {
 
       /** An {@link #effort()} value normalized to the lowercase wire value providers expect. */
       static String normalize(String effort) {
-        return effort.strip().toLowerCase(java.util.Locale.ROOT);
+        return effort.strip().toLowerCase(Locale.ROOT);
       }
 
       /**

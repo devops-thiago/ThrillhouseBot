@@ -41,14 +41,19 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 
 class SummaryVerificationServiceTest {
 
@@ -294,7 +299,7 @@ class SummaryVerificationServiceTest {
     var material =
         new SummaryVerificationService.Material("", List.of(DIFF), "", List.of(FINDING), budget);
 
-    var counts = new java.util.TreeSet<Integer>();
+    var counts = new TreeSet<Integer>();
     for (int run = 0; run < 40; run++) {
       counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
     }
@@ -303,7 +308,7 @@ class SummaryVerificationServiceTest {
     assertTrue(
         expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
     // Every run carries exactly that many: no more than the sizing allows, and the same each time.
-    assertEquals(java.util.Set.of(expected), counts);
+    assertEquals(Set.of(expected), counts);
     assertEverySentPromptFits(counter, budget, 40);
   }
 
@@ -317,7 +322,7 @@ class SummaryVerificationServiceTest {
   private int expectedEarlierRows(
       TokenCounter counter, int budget, String prContext, String stack, int rows) {
     var findingsSlot = ArgumentCaptor.forClass(String.class);
-    verify(verifier, org.mockito.Mockito.atLeastOnce())
+    verify(verifier, Mockito.atLeastOnce())
         .verify(anyString(), findingsSlot.capture(), anyString(), anyString(), anyString());
     long fence = counter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
     long left =
@@ -346,12 +351,9 @@ class SummaryVerificationServiceTest {
   /** Every verifier call made carried a prompt, templates and all five slots, within the budget. */
   private void assertEverySentPromptFits(TokenCounter counter, int budget, int calls) {
     var slots = new ArrayList<List<String>>();
-    org.mockito.Mockito.mockingDetails(verifier).getInvocations().stream()
+    Mockito.mockingDetails(verifier).getInvocations().stream()
         .filter(i -> i.getMethod().getName().equals("verify"))
-        .forEach(
-            i ->
-                slots.add(
-                    java.util.Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
+        .forEach(i -> slots.add(Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
     assertEquals(calls, slots.size());
     for (var slot : slots) {
       long sent = counter.estimateTokens(SummaryVerifierPrompts.templates());
@@ -397,7 +399,7 @@ class SummaryVerificationServiceTest {
             + counter.estimateTokens(widestFenced(PR_TEXT_300))
             + counter.estimateTokens(widestFenced(stack));
 
-    var counts = new java.util.TreeSet<Integer>();
+    var counts = new TreeSet<Integer>();
     for (int run = 0; run < 40; run++) {
       var material =
           new SummaryVerificationService.Material(
@@ -419,7 +421,7 @@ class SummaryVerificationServiceTest {
             earlier.size());
     assertTrue(
         expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
-    assertEquals(java.util.Set.of(expected), counts);
+    assertEquals(Set.of(expected), counts);
     assertEverySentPromptFits(counter, budget, 40);
   }
 
@@ -599,7 +601,7 @@ class SummaryVerificationServiceTest {
 
     var verified = service.verify(SESSION, SUMMARY_252, material());
 
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
     assertEquals(1, verified.fileSummaries().size(), "the repeat's verdict cuts R2");
     verify(ledger).recordUsage(SESSION, 2900, 8192);
     verify(ledger).recordUsage(SESSION, 2900, 300);
@@ -626,7 +628,7 @@ class SummaryVerificationServiceTest {
     when(ai.reasoning()).thenReturn(reasoning);
     when(reasoning.enabled()).thenReturn(false);
     when(reasoning.effort()).thenReturn("low");
-    when(reasoning.conciseEffort()).thenReturn(java.util.Optional.empty());
+    when(reasoning.conciseEffort()).thenReturn(Optional.empty());
   }
 
   @Test
@@ -651,7 +653,7 @@ class SummaryVerificationServiceTest {
     var nulls = new SummaryVerificationService.Material(null, null, null, null, Integer.MAX_VALUE);
     var nullParts =
         new SummaryVerificationService.Material(
-            "", java.util.Arrays.asList(null, " "), "", List.of(), Integer.MAX_VALUE);
+            "", Arrays.asList(null, " "), "", List.of(), Integer.MAX_VALUE);
     assertSame(SUMMARY_252, service.verify(SESSION, SUMMARY_252, nullParts));
     assertSame(SUMMARY_252, service.verify(SESSION, SUMMARY_252, nulls));
     verifyNoInteractions(verifier);

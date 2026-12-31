@@ -52,8 +52,10 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -514,8 +516,7 @@ class PurposeLeadTest {
   }
 
   /** An underscore GitHub could read as emphasis: one not inside a word. */
-  private static final java.util.regex.Pattern EMPHASIS =
-      java.util.regex.Pattern.compile("(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])");
+  private static final Pattern EMPHASIS = Pattern.compile("(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])");
 
   /**
    * A directory name is the pull request's own, so a computed lead names only one that reads as a
@@ -634,7 +635,7 @@ class PurposeLeadTest {
   /** The lines {@link PurposeLead} logs during a test. */
   private CapturedLog pipelineLog;
 
-  @org.junit.jupiter.api.AfterEach
+  @AfterEach
   void closeLog() {
     pipelineLog.close();
   }

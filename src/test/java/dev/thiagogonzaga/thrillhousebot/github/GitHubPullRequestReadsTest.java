@@ -36,6 +36,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jboss.resteasy.reactive.ClientWebApplicationException;
@@ -334,7 +335,7 @@ class GitHubPullRequestReadsTest {
   void aPullRequestReadAGatewayFailedOnceIsRepeated() {
     var pull = json(200, PULL_BODY);
     var unavailable = json(503, "", "Retry-After", "0");
-    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    var attempts = new AtomicInteger();
     stub.on(
         "GET " + ROOT + "/pulls/7",
         exchange -> {
@@ -351,7 +352,7 @@ class GitHubPullRequestReadsTest {
   void theLabelsOfAPullRequestAreReadAgainAfterAGatewayFailure() {
     var issue = json(200, "{\"number\":42,\"labels\":[{\"name\":\"java\",\"color\":\"0f0\"}]}");
     var badGateway = json(502, "", "Retry-After", "0");
-    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    var attempts = new AtomicInteger();
     stub.on(
         "GET " + ROOT + "/issues/42",
         exchange -> {

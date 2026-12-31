@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.LongUnaryOperator;
@@ -429,7 +430,7 @@ class GitHubServerErrorRetryTest {
 
   @Test
   void aReadRefreshesARejectedCredentialAndStillRidesOutA503() {
-    var swapped = new java.util.concurrent.atomic.AtomicBoolean();
+    var swapped = new AtomicBoolean();
     credentials.bind(
         new GitHubTokenRefresh.Source() {
           @Override

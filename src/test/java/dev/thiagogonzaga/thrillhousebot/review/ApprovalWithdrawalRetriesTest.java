@@ -965,7 +965,7 @@ class ApprovalWithdrawalRetriesTest {
             mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing);
-    var seen = new java.util.concurrent.CopyOnWriteArrayList<Optional<Duration>>();
+    var seen = new CopyOnWriteArrayList<Optional<Duration>>();
     doAnswer(
             _ -> {
               seen.add(GitHubWriteBudget.exhausted());

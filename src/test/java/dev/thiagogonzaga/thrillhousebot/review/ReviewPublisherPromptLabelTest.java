@@ -28,9 +28,11 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -106,9 +108,9 @@ class ReviewPublisherPromptLabelTest {
 
   /** Every string argument any GitHub write received. */
   private List<String> postedText() {
-    return java.util.stream.Stream.of(commentClient, reviewClient)
+    return Stream.of(commentClient, reviewClient)
         .flatMap(client -> mockingDetails(client).getInvocations().stream())
-        .flatMap(invocation -> java.util.Arrays.stream(invocation.getArguments()))
+        .flatMap(invocation -> Arrays.stream(invocation.getArguments()))
         .map(String::valueOf)
         .toList();
   }

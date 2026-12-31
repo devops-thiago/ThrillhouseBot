@@ -20,6 +20,7 @@ import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -316,7 +317,7 @@ class ReviewTriggerFilterTest {
   }
 
   private static WebhookPayload.PullRequest by(String login, String... labels) {
-    var labelList = new java.util.ArrayList<WebhookPayload.Label>();
+    var labelList = new ArrayList<WebhookPayload.Label>();
     for (String name : labels) {
       labelList.add(new WebhookPayload.Label(name));
     }
@@ -335,7 +336,7 @@ class ReviewTriggerFilterTest {
   }
 
   private static WebhookPayload.PullRequest pr(String baseRef, boolean draft, String... labels) {
-    var labelList = new java.util.ArrayList<WebhookPayload.Label>();
+    var labelList = new ArrayList<WebhookPayload.Label>();
     for (String name : labels) {
       labelList.add(new WebhookPayload.Label(name));
     }

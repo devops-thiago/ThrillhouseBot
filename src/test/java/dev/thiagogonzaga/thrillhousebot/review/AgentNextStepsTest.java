@@ -533,7 +533,7 @@ class AgentNextStepsTest {
 
   @Test
   void openWorkTruncatesAfterMaxListedFindings() {
-    var findings = new java.util.ArrayList<Finding>();
+    var findings = new ArrayList<Finding>();
     for (int i = 0; i < AgentNextSteps.MAX_LISTED_FINDINGS + 3; i++) {
       findings.add(
           new Finding(

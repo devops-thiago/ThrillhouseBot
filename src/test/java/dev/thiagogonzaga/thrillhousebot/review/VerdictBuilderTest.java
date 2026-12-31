@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
@@ -44,9 +45,11 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -55,6 +58,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 
 /**
  * Unit tests for {@link VerdictBuilder#build}'s truncation accounting: the disclosed omitted count
@@ -77,11 +81,7 @@ class VerdictBuilderTest {
     lenient()
         .when(
             followUpAnalyzer.unresolvedFindings(
-                org.mockito.ArgumentMatchers
-                    .<java.util.List<
-                            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                        any(),
-                any()))
+                ArgumentMatchers.<List<ReviewResponse.Finding>>any(), any()))
         .thenReturn(List.of());
     lenient()
         .when(followUpAnalyzer.supersedeVanished(any(), any(), any(), any()))
@@ -713,8 +713,7 @@ class VerdictBuilderTest {
                 + "\nThe PR description does not fully match the change:\n- "
                 + bullet
                 + "\n\n### Changes Overview\n",
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-                "thrillhousebot[bot]"));
+            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
     return ReviewContextLoader.ReviewContext.builder(
             List.of(file), () -> new DiffLineResolver(Map.of()))
         .diff("diff")
@@ -742,8 +741,8 @@ class VerdictBuilderTest {
     var unchanged = sources.getAllValues().get(0).descriptionSources();
     var moved = sources.getAllValues().get(1).descriptionSources();
     assertEquals("PR text", unchanged.claimText());
-    assertEquals(java.util.Set.of(reference), unchanged.previouslyNamed());
-    assertEquals(java.util.Set.of(), moved.previouslyNamed());
+    assertEquals(Set.of(reference), unchanged.previouslyNamed());
+    assertEquals(Set.of(), moved.previouslyNamed());
   }
 
   /** The degraded round's response: the previous round's overview, carried whole. */
@@ -1447,20 +1446,16 @@ class VerdictBuilderTest {
                   new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
           .build();
 
-  private static final dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-          .User
-      MAINTAINER =
-          new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-              "maintainer");
+  private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
+      new GitHubReviewClient.ReviewResponse.User("maintainer");
 
   /**
    * The prior round's finding, still in the diff, with {@code inlineComments} on the pull request
    * and {@code conversation} on its conversation.
    */
   private static ReviewContextLoader.ReviewContext unsafeRegexStillPresent(
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
-          inlineComments,
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      List<GitHubCommentClient.IssueComment> conversation) {
     return ReviewContextLoader.ReviewContext.builder(
             List.of(),
             () ->
@@ -1513,17 +1508,13 @@ class VerdictBuilderTest {
   void aFindingClearedOnItsOwnThreadIsCountedResolvedOnceWhenTheModelReportedItTwice() {
     var threads =
         List.of(
-            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
-                    300L)
+            GitHubReviewClient.PullRequestComment.builder(300L)
                 .path("src/Gone.java")
                 .body("**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1))
-                .user(
-                    new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                        .User("thrillhousebot[bot]"))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
                 .authorAssociation("NONE")
                 .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
-                    400L)
+            GitHubReviewClient.PullRequestComment.builder(400L)
                 .inReplyToId(300L)
                 .path("src/Gone.java")
                 .body("@thrillhousebot resolved")
@@ -1571,31 +1562,23 @@ class VerdictBuilderTest {
       """;
 
   /** The bot's finding thread plus the maintainer's single decline on it. */
-  private static final List<
-          dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
-      DECLINE_THREAD =
-          List.of(
-              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
-                      700L)
-                  .path(RACE_FILE)
-                  .body("**MEDIUM — " + RACE_TITLE + "**")
-                  .user(
-                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                          .User("thrillhousebot[bot]"))
-                  .build(),
-              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
-                      701L)
-                  .inReplyToId(700L)
-                  .path(RACE_FILE)
-                  .body(
-                      "Not changed — pause() is only ever called from the /pause command path, which"
-                          + " runs asynchronously on the review executor after the webhook has"
-                          + " returned 200.")
-                  .user(
-                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                          .User("maintainer"))
-                  .authorAssociation("MEMBER")
-                  .build());
+  private static final List<GitHubReviewClient.PullRequestComment> DECLINE_THREAD =
+      List.of(
+          GitHubReviewClient.PullRequestComment.builder(700L)
+              .path(RACE_FILE)
+              .body("**MEDIUM — " + RACE_TITLE + "**")
+              .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+              .build(),
+          GitHubReviewClient.PullRequestComment.builder(701L)
+              .inReplyToId(700L)
+              .path(RACE_FILE)
+              .body(
+                  "Not changed — pause() is only ever called from the /pause command path, which"
+                      + " runs asynchronously on the review executor after the webhook has"
+                      + " returned 200.")
+              .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+              .authorAssociation("MEMBER")
+              .build());
 
   private static final ReviewResponse DECLINED_PRIOR_RESPONSE =
       ReviewResponse.builder()
@@ -2404,7 +2387,7 @@ class VerdictBuilderTest {
   void renameTargetsFiltersMixedInputsAndDistinguishesPureFromContentRenames() {
     var targets =
         VerdictBuilder.renameTargets(
-            java.util.Arrays.asList(
+            Arrays.asList(
                 null,
                 FileDiff.builder("src/Modified.java")
                     .status("modified")

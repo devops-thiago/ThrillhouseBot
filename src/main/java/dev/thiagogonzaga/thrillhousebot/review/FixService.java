@@ -40,6 +40,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -1003,7 +1004,7 @@ public class FixService {
   private static boolean pullRequestRefused(RuntimeException failure) {
     return ReviewPublisher.webApplicationFailure(failure)
         .map(WebApplicationException::getResponse)
-        .map(jakarta.ws.rs.core.Response::getStatus)
+        .map(Response::getStatus)
         .filter(status -> status >= 400 && status < 500)
         .isPresent();
   }

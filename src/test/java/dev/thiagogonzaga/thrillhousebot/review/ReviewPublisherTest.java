@@ -46,6 +46,7 @@ import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,6 +62,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 
 /**
  * Unit tests for {@link ReviewPublisher#publishSummary}'s and {@link
@@ -871,7 +873,7 @@ class ReviewPublisherTest {
             + EMPTY_MANIFEST
             + "\n"
             + PrSummaryGenerator.SUMMARY_HEADING;
-    var comments = new java.util.ArrayList<GitHubCommentClient.IssueComment>();
+    var comments = new ArrayList<GitHubCommentClient.IssueComment>();
     for (int i = 0; i < 50; i++) {
       comments.add(IssueComments.of(i, "noise " + i, null));
     }
@@ -1595,7 +1597,7 @@ class ReviewPublisherTest {
   void roundOnANewHeadThatDoesNotApproveDismissesTheBotsEarlierApproval() {
     post("sha2", heldOnCi(), List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)));
 
-    var order = org.mockito.Mockito.inOrder(reviewClient);
+    var order = Mockito.inOrder(reviewClient);
     order
         .verify(reviewClient)
         .dismissReview(
@@ -1651,7 +1653,7 @@ class ReviewPublisherTest {
         List.of(
             review(1L, "APPROVED", "sha1", BOT_LOGIN), review(2L, "APPROVED", "sha2", BOT_LOGIN)));
 
-    var order = org.mockito.Mockito.inOrder(reviewClient);
+    var order = Mockito.inOrder(reviewClient);
     order
         .verify(reviewClient)
         .dismissReview(
@@ -1735,7 +1737,7 @@ class ReviewPublisherTest {
   void dismissalThatFailsWithoutAnAnswerStillPostsTheReview() {
     when(reviewClient.dismissReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
-        .thenThrow(new jakarta.ws.rs.ProcessingException("read timed out"));
+        .thenThrow(new ProcessingException("read timed out"));
 
     post(
         "sha2",
@@ -1776,7 +1778,7 @@ class ReviewPublisherTest {
   void dismissalThatFailsWithoutAnAnswerStillTriesTheOlderApprovals() {
     when(reviewClient.dismissReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), eq(2L), anyString()))
-        .thenThrow(new jakarta.ws.rs.ProcessingException("read timed out"));
+        .thenThrow(new ProcessingException("read timed out"));
 
     post(
         "sha3",
@@ -1955,7 +1957,7 @@ class ReviewPublisherTest {
               review(3L, "APPROVED", "sha2", "maintainer"),
               review(4L, "DISMISSED", "sha1", BOT_LOGIN)));
 
-      var order = org.mockito.Mockito.inOrder(reviewClient);
+      var order = Mockito.inOrder(reviewClient);
       order
           .verify(reviewClient)
           .dismissReview(
@@ -1966,7 +1968,7 @@ class ReviewPublisherTest {
               anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString());
       verifyDismissedOnPush(2L, "sha3");
       verifyDismissedOnPush(1L, "sha3");
-      org.mockito.Mockito.verifyNoMoreInteractions(reviewClient);
+      Mockito.verifyNoMoreInteractions(reviewClient);
       assertEquals(2, log.at(Level.INFO).size(), log.at(Level.INFO).toString());
       assertTrue(
           log.at(Level.INFO).stream()

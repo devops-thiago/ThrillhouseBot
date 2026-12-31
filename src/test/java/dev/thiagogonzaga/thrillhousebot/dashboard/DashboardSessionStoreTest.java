@@ -30,11 +30,19 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,8 +69,7 @@ class DashboardSessionStoreTest {
   @Inject UserTransaction tx;
 
   private final AtomicReference<Instant> now = new AtomicReference<>(START);
-  private final java.util.concurrent.atomic.AtomicLong nanos =
-      new java.util.concurrent.atomic.AtomicLong(0);
+  private final AtomicLong nanos = new AtomicLong(0);
 
   /**
    * One key shared by the replicas of a test; a different one is built where rotation is tested.
@@ -157,7 +164,7 @@ class DashboardSessionStoreTest {
         () -> (DashboardSocketTicketRow) DashboardSocketTicketRow.findById(ticketHash));
   }
 
-  private <T> T inTransactionReturning(java.util.function.Supplier<T> action) {
+  private <T> T inTransactionReturning(Supplier<T> action) {
     try {
       tx.begin();
       var result = action.get();
@@ -574,7 +581,7 @@ class DashboardSessionStoreTest {
     var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
-            new SessionCipher(java.util.Optional.empty()),
+            new SessionCipher(Optional.empty()),
             spy,
             tickets,
             mock(Vertx.class),
@@ -622,7 +629,7 @@ class DashboardSessionStoreTest {
     var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
-            new SessionCipher(java.util.Optional.empty()),
+            new SessionCipher(Optional.empty()),
             spy,
             tickets,
             mock(Vertx.class),
@@ -818,8 +825,7 @@ class DashboardSessionStoreTest {
         });
   }
 
-  private void tamperWithTicketRow(
-      String ticketHash, java.util.function.UnaryOperator<String> change) {
+  private void tamperWithTicketRow(String ticketHash, UnaryOperator<String> change) {
     inTransaction(
         () -> {
           var row = (DashboardSocketTicketRow) DashboardSocketTicketRow.findById(ticketHash);
@@ -827,8 +833,7 @@ class DashboardSessionStoreTest {
         });
   }
 
-  private void tamperWithToken(
-      String sessionHash, java.util.function.UnaryOperator<String> change) {
+  private void tamperWithToken(String sessionHash, UnaryOperator<String> change) {
     inTransaction(
         () -> {
           var row = (DashboardSessionRow) DashboardSessionRow.findById(sessionHash);
@@ -856,11 +861,11 @@ class DashboardSessionStoreTest {
 
   /** Every line a class logged while {@code body} ran, as the log manager would render it. */
   private static void capturing(Class<?> source, List<String> into, Runnable body) {
-    var records = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+    var records = new CopyOnWriteArrayList<LogRecord>();
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord logRecord) {
+          public void publish(LogRecord logRecord) {
             records.add(logRecord);
           }
 
@@ -874,10 +879,10 @@ class DashboardSessionStoreTest {
             // Nothing to release.
           }
         };
-    var logger = org.jboss.logmanager.LogContext.getLogContext().getLogger(source.getName());
+    var logger = LogContext.getLogContext().getLogger(source.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
-    logger.setLevel(java.util.logging.Level.ALL);
+    logger.setLevel(Level.ALL);
     try {
       body.run();
     } finally {

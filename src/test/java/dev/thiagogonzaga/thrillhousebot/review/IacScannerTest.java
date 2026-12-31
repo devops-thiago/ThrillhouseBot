@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -316,7 +317,7 @@ class IacScannerTest {
             " }");
     assertTrue(IacScanner.scan("sg.tf", split, false).isEmpty());
 
-    var padding = new java.util.ArrayList<String>();
+    var padding = new ArrayList<String>();
     padding.add("ingress {");
     padding.add("  from_port = 22");
     padding.add("  to_port = 22");

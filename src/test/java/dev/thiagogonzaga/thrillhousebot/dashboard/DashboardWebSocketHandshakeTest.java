@@ -37,6 +37,7 @@ import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
 import jakarta.websocket.MessageHandler;
 import jakarta.websocket.Session;
+import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -95,7 +96,7 @@ class DashboardWebSocketHandshakeTest {
         if (session.isOpen()) {
           session.close();
         }
-      } catch (java.io.IOException | RuntimeException e) {
+      } catch (IOException | RuntimeException e) {
         if (closeFailure == null) {
           closeFailure = e;
         } else {

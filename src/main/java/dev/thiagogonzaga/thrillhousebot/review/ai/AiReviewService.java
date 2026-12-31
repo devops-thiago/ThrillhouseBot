@@ -33,6 +33,10 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serial;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -1121,10 +1125,10 @@ public class AiReviewService {
   }
 
   private static boolean namesANetworkFailure(Throwable cause) {
-    return cause instanceof java.net.SocketException
-        || cause instanceof java.net.SocketTimeoutException
-        || cause instanceof java.net.UnknownHostException
-        || cause instanceof java.net.http.HttpTimeoutException;
+    return cause instanceof SocketException
+        || cause instanceof SocketTimeoutException
+        || cause instanceof UnknownHostException
+        || cause instanceof HttpTimeoutException;
   }
 
   private static boolean namesAServerFailure(Throwable cause) {

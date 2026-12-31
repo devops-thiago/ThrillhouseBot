@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -61,7 +62,7 @@ class DashboardSessionValidatorTest {
                           ? ""
                           : inv.getArgument(2, String.class),
                       inv.getArgument(3, String.class),
-                      java.time.Instant.now().plus(DashboardSessionStore.SESSION_TTL)));
+                      Instant.now().plus(DashboardSessionStore.SESSION_TTL)));
               return id;
             });
     when(sessionStore.findSession(any()))

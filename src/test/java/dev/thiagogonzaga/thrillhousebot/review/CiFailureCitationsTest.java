@@ -180,8 +180,8 @@ class CiFailureCitationsTest {
    */
   @Test
   void aSectionTheResolverRendersIsReadBack() {
-    var failed = new java.util.ArrayList<CiStatusEvaluator.FailedCheck>();
-    for (var name : java.util.List.of("unit", "lint", "e2e", "docs", "build", "native image")) {
+    var failed = new ArrayList<CiStatusEvaluator.FailedCheck>();
+    for (var name : List.of("unit", "lint", "e2e", "docs", "build", "native image")) {
       failed.add(new CiStatusEvaluator.FailedCheck(name, "failure", 0L, null, null, null, 0));
     }
     var section =
@@ -191,7 +191,7 @@ class CiFailureCitationsTest {
                 "o",
                 "r",
                 new CiStatusEvaluator.CiEvaluation(
-                    java.util.List.of(), false, true, new CiStatusEvaluator.CiFailures(failed, 0)));
+                    List.of(), false, true, new CiStatusEvaluator.CiFailures(failed, 0)));
 
     var citations = CiFailureCitations.parse(section);
 

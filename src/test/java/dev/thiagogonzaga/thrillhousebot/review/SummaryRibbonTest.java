@@ -24,6 +24,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -527,7 +528,7 @@ class SummaryRibbonTest {
 
     var ribbon = new SummaryRibbon(true, false, false, true);
     var result = round(ReviewState.APPROVE, true);
-    var state = new PrSummaryGenerator.CurrentState(result, java.util.Set.of());
+    var state = new PrSummaryGenerator.CurrentState(result, Set.of());
     var renderedDefault =
         ribbon.render(new SummaryRibbon.Facts(result, state, 0, List.of(), false, null));
     var renderedNullDiffSize =

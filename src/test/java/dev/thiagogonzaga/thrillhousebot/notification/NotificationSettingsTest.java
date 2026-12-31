@@ -22,6 +22,7 @@ import static org.mockito.Mockito.mock;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.NotificationsConfig.OutgoingWebhookConfig;
 import java.net.URI;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -303,7 +304,7 @@ class NotificationSettingsTest {
 
   @Test
   void eventsAreCopiedDefensively() {
-    var events = new java.util.HashSet<>(Set.of(ReviewOutcome.Event.FAILED));
+    var events = new HashSet<>(Set.of(ReviewOutcome.Event.FAILED));
     var settings =
         new NotificationSettings(
             URI.create(SLACK_URL),

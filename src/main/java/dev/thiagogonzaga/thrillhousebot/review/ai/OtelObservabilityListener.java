@@ -34,6 +34,7 @@ import io.opentelemetry.api.trace.Span;
 import io.vertx.core.Vertx;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -314,7 +315,7 @@ public class OtelObservabilityListener implements ChatModelListener {
     span.setAttribute("error.type", error != null ? error.getClass().getSimpleName() : "Unknown");
   }
 
-  private boolean shouldPersistSessionUsage(java.util.Map<Object, Object> attributes) {
+  private boolean shouldPersistSessionUsage(Map<Object, Object> attributes) {
     var sessionId = (Long) attributes.get(ATTR_SESSION_ID);
     var callIdAttr = attributes.get(ATTR_STREAM_ATTEMPT);
     if (sessionId == null || callIdAttr == null) {

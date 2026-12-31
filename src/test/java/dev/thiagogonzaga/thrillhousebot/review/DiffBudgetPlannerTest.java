@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -732,7 +733,7 @@ class DiffBudgetPlannerTest {
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
     assertEquals(VerificationCoverage.EMPTY, plan.verificationCoverage());
     assertEquals(ReasoningStepDown.NONE, plan.reasoningStepDown());
-    assertEquals(java.util.Map.of(), plan.callFailureCauses());
+    assertEquals(Map.of(), plan.callFailureCauses());
   }
 
   @Test
@@ -793,7 +794,7 @@ class DiffBudgetPlannerTest {
   @Test
   void aPlanBuiltWithItsOwnStepDownSlotKeepsThatInstanceLive() {
     var stepDown = new ReasoningStepDown(false, true);
-    var live = new java.util.concurrent.atomic.AtomicReference<>(stepDown);
+    var live = new AtomicReference<>(stepDown);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live,
@@ -811,7 +812,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithItsOwnDegradationSlotKeepsThatInstanceLive() {
-    var live = new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
+    var live = new AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, live, null, null,
@@ -1295,7 +1296,7 @@ class DiffBudgetPlannerTest {
     // here, which the monolith's larger overhead does not allow.
     var f1 = file("dir/f1.java", 5, patch(5));
     var f2 = file("dir/f2.java", 5, patch(5));
-    var routed = PrReviewPrompts.reviewSystemPrompt(java.util.Set.of());
+    var routed = PrReviewPrompts.reviewSystemPrompt(Set.of());
     var routedOverhead =
         tokenCounter.estimateTokens(
             routed

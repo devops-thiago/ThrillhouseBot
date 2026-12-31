@@ -451,7 +451,7 @@ class ReviewResultTest {
   // nothing, and one holding a pipe, which gets no span, is escaped text.
   @Test
   void coverageGapClausePutsEachFileNameInACodeSpan() {
-    var names = new java.util.ArrayList<String>();
+    var names = new ArrayList<String>();
     names.add("x/@victim");
     names.add("<img src=x>`.txt");
     for (var i = 0; i < 9; i++) {

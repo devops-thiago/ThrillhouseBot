@@ -26,6 +26,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.UserTransaction;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +85,7 @@ class ReviewLearningServiceTest {
             .getResultList();
     tx.commit();
     for (var column :
-        java.util.List.of(
+        List.of(
             "installationid",
             "repositoryid",
             "repository",

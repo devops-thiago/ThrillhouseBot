@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -646,7 +647,7 @@ class ContentStatusTest {
                 null)
             .stream()
             .map(hold -> FollowUpAnalyzer.carriedByReplacement(hold, replaced, Map.of()))
-            .filter(java.util.Objects::nonNull)
+            .filter(Objects::nonNull)
             .toList();
 
     assertEquals(List.of(crlfThread), held.stream().map(h -> h.finding()).toList());

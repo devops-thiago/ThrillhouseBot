@@ -24,8 +24,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -380,9 +382,7 @@ class AuthResourceCallbackTest {
 
   @Test
   void meShouldReturn401WhenOpaqueSessionExpired() {
-    var now =
-        new java.util.concurrent.atomic.AtomicReference<java.time.Instant>(
-            java.time.Instant.parse("2026-06-09T12:00:00Z"));
+    var now = new AtomicReference<Instant>(Instant.parse("2026-06-09T12:00:00Z"));
     var timedContext = AuthResourceTestFixtures.newContext(now::get);
     var timedResource = timedContext.build();
 

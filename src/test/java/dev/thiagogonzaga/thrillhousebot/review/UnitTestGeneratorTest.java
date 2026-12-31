@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.UnitTestAssistant;
@@ -814,8 +815,7 @@ class UnitTestGeneratorTest {
     var brokenAnalyzer =
         new FollowUpAnalyzer(TestMappers.strict()) {
           @Override
-          public List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse>
-              parsePreviousResponses(List<String> priorAiResponseJsons) {
+          public List<ReviewResponse> parsePreviousResponses(List<String> priorAiResponseJsons) {
             throw new IllegalStateException("unreadable stored round");
           }
         };

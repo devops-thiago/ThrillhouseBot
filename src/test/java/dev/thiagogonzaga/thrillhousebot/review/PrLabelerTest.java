@@ -24,6 +24,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,8 +182,7 @@ class PrLabelerTest {
 
     @Test
     void shouldIgnoreBlankAndNullSuggestions() {
-      var resolved =
-          labeler.reconcile(java.util.Arrays.asList("bug", "", null), List.of(label("bug")));
+      var resolved = labeler.reconcile(Arrays.asList("bug", "", null), List.of(label("bug")));
       assertEquals(List.of("bug"), resolved);
     }
 
@@ -200,8 +200,7 @@ class PrLabelerTest {
     @Test
     void shouldIgnoreExistingLabelsWithNullOrBlankNames() {
       var resolved =
-          labeler.reconcile(
-              List.of("bug"), java.util.Arrays.asList(label(null), label(" "), label("bug")));
+          labeler.reconcile(List.of("bug"), Arrays.asList(label(null), label(" "), label("bug")));
       assertEquals(List.of("bug"), resolved);
     }
   }
@@ -245,10 +244,7 @@ class PrLabelerTest {
       when(labelsConfig.allowCreate()).thenReturn(true);
       // A null-named label in the set is filtered out while building the "already exists" view.
       labeler.applyOrSuggest(
-          request(
-              false,
-              List.of("bug", "area/api"),
-              java.util.Arrays.asList(label(null), label("bug"))));
+          request(false, List.of("bug", "area/api"), Arrays.asList(label(null), label("bug"))));
 
       // Only the missing label is created; the existing one is left alone.
       var createCaptor = ArgumentCaptor.forClass(GitHubLabelClient.CreateLabelRequest.class);
@@ -383,7 +379,7 @@ class PrLabelerTest {
       when(labelsConfig.maxLabels()).thenReturn(3);
       // Defensive: a PR label with a null/blank name must not count against the budget.
       when(reads.issueLabels(anyString(), anyString(), anyString(), anyInt()))
-          .thenReturn(java.util.Arrays.asList(label(null), label(" "), label("bug")));
+          .thenReturn(Arrays.asList(label(null), label(" "), label("bug")));
 
       labeler.applyOrSuggest(request(false, List.of("docs"), List.of(label("docs"))));
 
@@ -435,7 +431,7 @@ class PrLabelerTest {
               .map(GitHubLabelClient.Label::name)
               .toList();
 
-      assertEquals(java.util.Arrays.asList("bug", null), names);
+      assertEquals(Arrays.asList("bug", null), names);
     }
 
     @Test
@@ -457,8 +453,7 @@ class PrLabelerTest {
 
     @Test
     void shouldReturnEmptyWhenEveryLabelNameIsBlank() {
-      assertEquals(
-          "", PrLabeler.buildLabelGuidance(java.util.Arrays.asList(label(null), label(" ")), true));
+      assertEquals("", PrLabeler.buildLabelGuidance(Arrays.asList(label(null), label(" ")), true));
     }
 
     @Test
@@ -485,8 +480,7 @@ class PrLabelerTest {
     void shouldSkipNullOrBlankNamesAndBlankDescriptions() {
       var rendered =
           PrLabeler.buildLabelGuidance(
-              java.util.Arrays.asList(
-                  label(null), label(" "), label("docs", "  "), label("bug", "broken")),
+              Arrays.asList(label(null), label(" "), label("docs", "  "), label("bug", "broken")),
               false);
       // Null- and blank-named labels are skipped; blank description dropped, the real one kept.
       assertTrue(rendered.contains("- docs\n"));

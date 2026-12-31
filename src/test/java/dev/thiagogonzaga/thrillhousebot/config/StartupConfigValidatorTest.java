@@ -33,13 +33,17 @@ import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.WithName;
 import java.io.IOException;
 import java.nio.file.Paths;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -87,7 +91,7 @@ class StartupConfigValidatorTest {
   /** A throwaway 32-byte dashboard session key, built at run time, never a source literal. */
   private static byte[] sessionKeyBytes() {
     var key = new byte[SessionCipher.KEY_LENGTH];
-    new java.security.SecureRandom().nextBytes(key);
+    new SecureRandom().nextBytes(key);
     return key;
   }
 
@@ -114,7 +118,7 @@ class StartupConfigValidatorTest {
     private long maxTokensPerReview = 0;
     private int autoReviewMaxConcurrentPerRepo = 4;
     private int autoReviewMaxQueuedPerRepo = 50;
-    private java.time.Duration shutdownDrainTimeout = java.time.Duration.ofSeconds(30);
+    private Duration shutdownDrainTimeout = Duration.ofSeconds(30);
     private String ciGating = "strict";
     private boolean ciContextEnabled = false;
     private int ciContextMaxChars = 4000;
@@ -219,7 +223,7 @@ class StartupConfigValidatorTest {
       return this;
     }
 
-    ConfigBuilder shutdownDrainTimeout(java.time.Duration v) {
+    ConfigBuilder shutdownDrainTimeout(Duration v) {
       this.shutdownDrainTimeout = v;
       return this;
     }
@@ -523,7 +527,7 @@ class StartupConfigValidatorTest {
     lenient().when(webhook.format()).thenReturn("slack");
     lenient().when(webhook.secret()).thenReturn(Optional.of("s3cret-signing-key"));
     lenient().when(webhook.events()).thenReturn(List.of("completed", "failed"));
-    lenient().when(webhook.timeout()).thenReturn(java.time.Duration.ofSeconds(10));
+    lenient().when(webhook.timeout()).thenReturn(Duration.ofSeconds(10));
     lenient().when(webhook.maxAttempts()).thenReturn(3);
     return webhook;
   }
@@ -884,7 +888,7 @@ class StartupConfigValidatorTest {
 
   @Test
   void failsFastWhenTheShutdownDrainTimeoutIsNotPositive() {
-    for (var drain : List.of(java.time.Duration.ZERO, java.time.Duration.ofSeconds(-5))) {
+    for (var drain : List.of(Duration.ZERO, Duration.ofSeconds(-5))) {
       var ex = assertFailsValidation(new ConfigBuilder().shutdownDrainTimeout(drain).build());
       assertTrue(ex.getMessage().contains("REVIEW_SHUTDOWN_DRAIN_TIMEOUT"), ex.getMessage());
       assertTrue(
@@ -895,7 +899,7 @@ class StartupConfigValidatorTest {
 
   @Test
   void bootsWithAPositiveShutdownDrainTimeout() {
-    new ConfigBuilder().shutdownDrainTimeout(java.time.Duration.ofSeconds(1)).build().validate();
+    new ConfigBuilder().shutdownDrainTimeout(Duration.ofSeconds(1)).build().validate();
   }
 
   @Test
@@ -1665,7 +1669,7 @@ class StartupConfigValidatorTest {
 
   @Test
   void failsFastWhenAnEnabledTicketContextNamesAnUnknownProvider() {
-    for (var provider : java.util.Arrays.asList("jira", "", null)) {
+    for (var provider : Arrays.asList("jira", "", null)) {
       var ex =
           assertFailsValidation(new ConfigBuilder().ticketContext(true, provider, 3, 6000).build());
       assertTrue(
@@ -1875,9 +1879,9 @@ class StartupConfigValidatorTest {
   void bootsWithoutBuildingTheConciseBannerWhenInfoLoggingIsOff() {
     // Both banner arguments are produced by a call, so the line sits behind a level check. With
     // INFO off that check is false and nothing is formatted — validation must still complete.
-    var julLogger = java.util.logging.Logger.getLogger(StartupConfigValidator.class.getName());
+    var julLogger = Logger.getLogger(StartupConfigValidator.class.getName());
     var originalLevel = julLogger.getLevel();
-    julLogger.setLevel(java.util.logging.Level.WARNING);
+    julLogger.setLevel(Level.WARNING);
     try {
       assertDoesNotThrow(() -> new ConfigBuilder().build().validate());
     } finally {
