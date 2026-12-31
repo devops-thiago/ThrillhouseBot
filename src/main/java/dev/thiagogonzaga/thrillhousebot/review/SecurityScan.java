@@ -43,7 +43,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -567,12 +566,13 @@ public class SecurityScan {
    * same defect, scrubs every matched secret out of what remains, sets the status of prior scan
    * findings from the scan, and appends the findings neither the effective previous round nor an
    * earlier round still open on its own thread (located by {@code botIdentity}'s comments) already
-   * raised. Returns the response untouched when both halves are off.
+   * raised. With both halves off it only scrubs: what the bot writes never repeats a credential,
+   * whether or not it looks for one to report (#1958).
    */
   public ReviewResponse merge(
       ReviewResponse response, ReviewContextLoader.ReviewContext ctx, BotIdentity botIdentity) {
     if (!enabled()) {
-      return response;
+      return scrub(response, scanOnce(ctx.reviewableFiles()));
     }
     return merge(
         response,
@@ -879,12 +879,47 @@ public class SecurityScan {
 
   /**
    * The scrubber for {@code result}'s redactions, also masking assigned literals past the entropy
-   * bar while the secret rules are on.
+   * bar and every value in a known token format.
    */
   private Scrubber scrubberFor(Result result) {
-    return secretsEnabled
-        ? Scrubber.of(result.redactions(), entropyThreshold)
-        : Scrubber.of(result.redactions());
+    return Scrubber.of(result.redactions(), scrubThreshold());
+  }
+
+  /**
+   * The entropy bar of the scrub: the scan's own, never above its default. Raising the setting asks
+   * for fewer findings, not for more of a credential in a comment.
+   */
+  private double scrubThreshold() {
+    return Math.min(entropyThreshold, STAND_IN_ENTROPY_BAR);
+  }
+
+  /** {@code response} with every credential of the diff scrubbed, and nothing else changed. */
+  private ReviewResponse scrub(ReviewResponse response, Result result) {
+    var scrubber = scrubberFor(result);
+    var findings = response.findings().stream().map(finding -> scrub(finding, scrubber)).toList();
+    var statuses =
+        statuses(
+            response.previousFindingsStatus(),
+            new ScanVerdicts(Set.of(), Set.of(), Set.of()),
+            scrubber);
+    var scrubbed =
+        ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(statuses)
+            .summary(scrub(response.summary(), scrubber))
+            .build();
+    return scrubbed.equals(response) ? response : scrubbed;
+  }
+
+  /**
+   * {@code response} with its summary scrubbed as {@link #merge} scrubs the findings, for the
+   * summary the summary call writes after them; the same instance when that changes nothing. The
+   * call is not given the diff, but it is given the pull request's text and an earlier round's.
+   */
+  ReviewResponse withScrubbedSummary(
+      ReviewResponse response, List<GitHubPullRequestClient.FileDiff> files) {
+    var scrubbed = scrub(response.summary(), scrubberFor(scanOnce(files)));
+    return Objects.equals(scrubbed, response.summary()) ? response : response.withSummary(scrubbed);
   }
 
   /**
@@ -910,11 +945,16 @@ public class SecurityScan {
     var scanned = new ArrayList<String>();
     var waivers = new ArrayList<Waiver>();
     for (var file : files) {
-      if (file.patch() == null || file.patch().isBlank() || skippedFiles.matches(file.filename())) {
+      if (file.patch() == null || file.patch().isBlank()) {
+        continue;
+      }
+      var parsed = PatchIndex.parse(file.patch());
+      CredentialRedactions.collect(file.filename(), parsed, scrubThreshold(), redactions);
+      if (!enabled() || skippedFiles.matches(file.filename())) {
         continue;
       }
       scanned.add(file.filename());
-      var patch = PatchLines.parse(file.patch());
+      var patch = PatchLines.of(parsed);
       if (secretsEnabled) {
         scanSecrets(file.filename(), patch, detections, redactions, waivers);
       }
@@ -923,7 +963,7 @@ public class SecurityScan {
       }
     }
     redactions.sort(Comparator.comparingInt((Redaction r) -> r.literal().length()).reversed());
-    return new Result(detections, redactions, scanned, waivers);
+    return new Result(detections, redactions.stream().distinct().toList(), scanned, waivers);
   }
 
   private void scanSecrets(
@@ -983,9 +1023,9 @@ public class SecurityScan {
             Set.of(),
             secretTitle(hit, SecretScanner.redactInUnits(hit))));
     if (hit.rule() == SecurityRule.PRIVATE_KEY) {
-      addPemMaterial(lines, index, redactions);
+      pemBlock(lines, index).forEach(line -> addPemMaterial(line.text(), redactions));
     } else {
-      redactions.add(new Redaction(hit.literal(), "[redacted: " + SecretScanner.redact(hit) + "]"));
+      redactions.add(CredentialRedactions.redaction(hit.rule(), hit.literal()));
     }
   }
 
@@ -1000,16 +1040,13 @@ public class SecurityScan {
   }
 
   /**
-   * Records the base64 runs of a private key — on its header line and on the added body lines that
-   * follow — so a model finding quoting the key body is scrubbed as well as one quoting the header.
+   * Records the base64 runs on one line of a private key, its header line included, so a model
+   * finding quoting the key body is scrubbed as well as one quoting the header.
    */
-  private static void addPemMaterial(
-      List<PatchLines.Line> lines, int headerIndex, List<Redaction> redactions) {
-    for (var line : pemBlock(lines, headerIndex)) {
-      var material = PEM_MATERIAL.matcher(line.text());
-      while (material.find()) {
-        redactions.add(new Redaction(material.group(), PEM_MATERIAL_REDACTION));
-      }
+  static void addPemMaterial(String line, List<Redaction> redactions) {
+    var material = PEM_MATERIAL.matcher(line);
+    while (material.find()) {
+      redactions.add(new Redaction(material.group(), PEM_MATERIAL_REDACTION));
     }
   }
 
@@ -2133,9 +2170,8 @@ public class SecurityScan {
   }
 
   /**
-   * The summary with every matched value scrubbed from its text. The review call returns findings
-   * only, so a summary rarely reaches the merge; when one does (a salvaged or legacy response), it
-   * is persisted and rendered like the findings, so it gets the same treatment.
+   * The summary with every matched value scrubbed from its text: the summary call's, or the one a
+   * salvaged or legacy response brings to the merge.
    */
   private static ReviewResponse.Summary scrub(ReviewResponse.Summary summary, Scrubber scrubber) {
     if (summary == null) {
@@ -2155,66 +2191,75 @@ public class SecurityScan {
   }
 
   /**
-   * Replaces every matched value in a text with its redacted form in one pass: the values are
-   * compiled into a single alternation once per merge, longest first so a value that contains
-   * another is replaced whole, instead of rebuilding each text once per value. With the secret half
-   * on, it then redacts any quoted literal a line of the text assigns to a credential-named key
-   * ({@link SecretScanner#redactAssignedLiterals}), so a value the scan did not match — an
-   * assignment in a form it does not know — is not echoed either (#916).
+   * Replaces every matched value in a text with its redacted form in one pass, longest first so a
+   * value that contains another is replaced whole. The values are looked up by how they start, so a
+   * text is read once however many a diff holds. It then redacts any quoted literal a line of the
+   * text assigns to a credential-named key ({@link SecretScanner#redactAssignedLiterals}) and any
+   * value in a known token format ({@link SecretScanner#redactTokens}), so a value the scan did not
+   * match is not echoed either (#916, #1958).
    */
   static final class Scrubber {
-    private static final Scrubber NONE = new Scrubber(null, Map.of(), Double.NaN);
 
-    private final Pattern values;
-    private final Map<String, String> replacements;
+    /** The redactions by their first {@link #start} characters, longest first in each list. */
+    private final Map<String, List<Redaction>> byStart;
 
-    /** Entropy threshold of the assigned-literal pass, or NaN when that pass is off. */
+    /** How many characters every value has at least; zero when there is none. */
+    private final int start;
+
     private final double assignedLiteralThreshold;
 
-    private Scrubber(
-        Pattern values, Map<String, String> replacements, double assignedLiteralThreshold) {
-      this.values = values;
-      this.replacements = replacements;
+    private Scrubber(List<Redaction> redactions, double assignedLiteralThreshold) {
+      this.start = redactions.stream().mapToInt(r -> r.literal().length()).min().orElse(0);
+      this.byStart =
+          redactions.stream().collect(Collectors.groupingBy(r -> r.literal().substring(0, start)));
       this.assignedLiteralThreshold = assignedLiteralThreshold;
     }
 
-    /** Built from redactions already ordered longest first ({@link Result#redactions()}). */
-    static Scrubber of(List<Redaction> redactions) {
-      return of(redactions, Double.NaN);
-    }
-
     /**
-     * As {@link #of(List)}, plus the assigned-literal pass at the given entropy threshold (NaN
-     * leaves it off).
+     * Built from redactions already ordered longest first ({@link Result#redactions()}), with the
+     * assigned-literal pass at the given entropy threshold.
      */
     static Scrubber of(List<Redaction> redactions, double assignedLiteralThreshold) {
-      if (redactions.isEmpty()) {
-        return Double.isNaN(assignedLiteralThreshold)
-            ? NONE
-            : new Scrubber(null, Map.of(), assignedLiteralThreshold);
-      }
-      var replacements = new LinkedHashMap<String, String>();
-      for (var redaction : redactions) {
-        replacements.putIfAbsent(redaction.literal(), redaction.replacement());
-      }
-      var alternation =
-          replacements.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|"));
-      return new Scrubber(Pattern.compile(alternation), replacements, assignedLiteralThreshold);
+      return new Scrubber(redactions, assignedLiteralThreshold);
     }
 
     String scrub(String text) {
       if (text == null) {
         return null;
       }
-      var scrubbed =
-          values == null
-              ? text
-              : values
-                  .matcher(text)
-                  .replaceAll(match -> Matcher.quoteReplacement(replacements.get(match.group())));
-      return Double.isNaN(assignedLiteralThreshold)
-          ? scrubbed
-          : SecretScanner.redactAssignedLiterals(scrubbed, assignedLiteralThreshold);
+      return SecretScanner.redactTokens(
+          SecretScanner.redactAssignedLiterals(withoutValues(text), assignedLiteralThreshold));
+    }
+
+    private String withoutValues(String text) {
+      if (byStart.isEmpty()) {
+        return text;
+      }
+      var scrubbed = new StringBuilder(text.length());
+      int at = 0;
+      while (at < text.length()) {
+        var found = valueAt(text, at);
+        if (found == null) {
+          scrubbed.append(text.charAt(at));
+          at++;
+        } else {
+          scrubbed.append(found.replacement());
+          at += found.literal().length();
+        }
+      }
+      return scrubbed.toString();
+    }
+
+    private Redaction valueAt(String text, int at) {
+      if (at + start > text.length()) {
+        return null;
+      }
+      for (var candidate : byStart.getOrDefault(text.substring(at, at + start), List.of())) {
+        if (text.startsWith(candidate.literal(), at)) {
+          return candidate;
+        }
+      }
+      return null;
     }
   }
 

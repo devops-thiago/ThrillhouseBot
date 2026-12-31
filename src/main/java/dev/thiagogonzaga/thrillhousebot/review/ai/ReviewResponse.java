@@ -185,6 +185,11 @@ public record ReviewResponse(
     return toBuilder().findings(replaced).build();
   }
 
+  /** This response with its summary replaced and everything else as it is. */
+  public ReviewResponse withSummary(Summary replaced) {
+    return toBuilder().summary(replaced).build();
+  }
+
   /** This response carrying {@code verdicts} as its criterion verdicts. */
   public ReviewResponse withLinkedIssueCriteria(List<CriterionVerdict> verdicts) {
     return toBuilder().linkedIssueCriteria(verdicts).build();

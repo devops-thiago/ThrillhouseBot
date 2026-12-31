@@ -679,14 +679,20 @@ public class FindingPipeline {
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       PathMentions mentions) {
-    return summaryCall.withSummary(
-        session,
-        refined,
-        promptInputs,
-        ctx,
-        plan,
-        mentions,
-        () -> withheldMaterialNotice(ctx, plan));
+    var summarized =
+        summaryCall.withSummary(
+            session,
+            refined,
+            promptInputs,
+            ctx,
+            plan,
+            mentions,
+            () -> withheldMaterialNotice(ctx, plan));
+    var scrubbed = securityScan.withScrubbedSummary(summarized, ctx.reviewableFiles());
+    if (scrubbed != summarized) {
+      persistAiResponse(session, scrubbed);
+    }
+    return scrubbed;
   }
 
   /**

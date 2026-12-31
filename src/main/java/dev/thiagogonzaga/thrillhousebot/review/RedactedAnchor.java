@@ -298,6 +298,11 @@ final class RedactedAnchor {
 
   private RedactedAnchor() {}
 
+  /** Whether the scrub wrote a redaction marker into {@code text}. */
+  static boolean holdsMarker(String text) {
+    return MARKER.matcher(text).find();
+  }
+
   /**
    * What reading one diff line came to.
    *

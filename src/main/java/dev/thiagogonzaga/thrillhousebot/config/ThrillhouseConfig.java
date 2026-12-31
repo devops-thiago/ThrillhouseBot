@@ -855,7 +855,7 @@ public interface ThrillhouseConfig {
   interface SecurityScanConfig {
     /**
      * Scan added lines for leaked credentials (provider token formats, private keys, JWTs,
-     * assignments). See <a
+     * assignments). A review redacts the credentials it finds in the diff with this off too. See <a
      * href="https://github.com/devops-thiago/ThrillhouseBot#security-scan">Security scan</a>.
      */
     @WithName("secrets-enabled")

@@ -1,0 +1,328 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** #1958: what the bot writes never repeats a credential of the diff, whatever the scan setting. */
+class CredentialRedactionsTest {
+
+  private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
+
+  /** Every printable ASCII character but the blank, as a password generator draws from. */
+  private static final String PRINTABLE = printable();
+
+  private final FakeCredentials fake = new FakeCredentials(1958);
+
+  private static String printable() {
+    var all = new StringBuilder();
+    for (char c = '!'; c <= '~'; c++) {
+      all.append(c);
+    }
+    return all.toString();
+  }
+
+  private static FileDiff file(String name, char marker, String... lines) {
+    var patch =
+        new StringBuilder(
+            marker == '-'
+                ? "@@ -1," + lines.length + " +0,0 @@\n"
+                : "@@ -0,0 +1," + lines.length + " @@\n");
+    for (var line : lines) {
+      patch.append(marker).append(line).append('\n');
+    }
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(patch.toString())
+        .build();
+  }
+
+  private static ReviewContextLoader.ReviewContext context(FileDiff... files) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(files), () -> new DiffLineResolver(Map.of()))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build();
+  }
+
+  private static ReviewResponse.Finding quoting(String file, String line) {
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file(file)
+        .line(1)
+        .title("Committed: " + line)
+        .description("The line `" + line + "` is public now.")
+        .suggestionOld(line)
+        .suggestionNew("# rotate\n" + line)
+        .build();
+  }
+
+  private static SecurityScan scan(boolean secrets) {
+    return new SecurityScan(secrets, false, 3.5, List.of());
+  }
+
+  /** The line as a finding shows it once its file was read, in a review with both halves off. */
+  private static String shown(String name, String line) {
+    return SecurityScan.disabled()
+        .merge(
+            ReviewResponse.builder().findings(List.of(quoting(name, line))).build(),
+            context(file(name, '+', line)),
+            BOT)
+        .findings()
+        .getFirst()
+        .suggestionOld();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void noSurfaceRepeatsACredentialOfTheDiff(boolean secretScan) throws Exception {
+    var token = fake.githubToken();
+    var password = fake.genericSecret(20);
+    var npm = fake.npmToken();
+    var netrc = fake.genericSecret(20);
+    var body = fake.pemBodyLine();
+    var lines =
+        Map.of(
+            ".env", "GITHUB_TOKEN=" + token,
+            "app/.env", "DB_PASSWORD=" + password,
+            ".npmrc", "//registry.npmjs.org/:_authToken=" + npm,
+            ".netrc", "machine example.org login ci password " + netrc);
+    var files = new ArrayList<FileDiff>();
+    var findings = new ArrayList<ReviewResponse.Finding>();
+    lines.forEach(
+        (name, line) -> {
+          files.add(file(name, '+', line));
+          findings.add(quoting(name, line));
+        });
+    files.add(file("deploy/id_rsa", '+', FakeCredentials.pemHeader("RSA"), body));
+    findings.add(quoting("deploy/id_rsa", body));
+    var status =
+        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still " + lines.get(".netrc"));
+    var context = context(files.toArray(FileDiff[]::new));
+    var scan = scan(secretScan);
+
+    var merged =
+        scan.merge(
+            ReviewResponse.builder()
+                .findings(findings)
+                .previousFindingsStatus(List.of(status))
+                .build(),
+            context,
+            BOT);
+    var summarized =
+        scan.withScrubbedSummary(
+            merged.withSummary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("Commits " + npm)
+                    .prPurpose("Adds " + password)
+                    .build()),
+            context.reviewableFiles());
+
+    var surfaces = new StringBuilder(TestMappers.strict().writeValueAsString(summarized));
+    for (var finding : summarized.findings()) {
+      var posted = Finding.fromAiResponse(finding);
+      surfaces
+          .append(new SuggestionFormatter().formatReviewComment(posted, true, 1))
+          .append(AgentPromptBlock.withAgentPrompt("", posted, true));
+    }
+    for (var value : List.of(token, password, npm, netrc, body)) {
+      assertFalse(surfaces.toString().contains(value), "repeated in " + surfaces);
+      assertFalse(surfaces.toString().contains(value.substring(4)), "all but its start");
+    }
+    if (!secretScan) {
+      assertEquals(
+          0,
+          summarized.findings().stream()
+              .filter(f -> SecurityScan.raisedByScan(f.title(), f.description()))
+              .count(),
+          "the setting still decides whether the scan reports anything");
+      assertEquals(findings.size(), summarized.findings().size());
+    }
+  }
+
+  @Test
+  void aRedactedLineIsStillLocatedWhateverCharactersItsPasswordHolds() {
+    for (int i = 0; i < 2000; i++) {
+      var line = "DB_PASSWORD=" + fake.random(PRINTABLE, 20);
+      var anchor = shown(".env", line);
+      if (anchor.equals(line)) {
+        continue;
+      }
+      assertTrue(RedactedAnchor.lineMatcher(anchor).test(line), anchor);
+    }
+  }
+
+  /** A generated password can read as a stand-in ({@code $NAME}); nearly none does. */
+  @Test
+  void nearlyEveryGeneratedPasswordIsHidden() {
+    int hidden = 0;
+    for (int i = 0; i < 2000; i++) {
+      var line = "DB_PASSWORD=" + fake.random(PRINTABLE, 20);
+      hidden += shown(".env", line).equals(line) ? 0 : 1;
+    }
+    assertTrue(hidden >= 1980, "hidden: " + hidden);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    ".env, export API_KEY=",
+    "config/app.yml, '  password: '",
+    "app.properties, spring.datasource.password=",
+    "setup.cfg, client_secret = ",
+    "Dockerfile, ENV DB_PASS=",
+    "deploy.sh, export SSH_PASSPHRASE=",
+    "credentials, aws_secret_access_key = ",
+    "main.tf, '  admin_password = '",
+    ".npmrc, //npm.example.org/:_auth=",
+    ".env, 'DB_PWD='''",
+  })
+  void anAssignedValueIsHidden(String name, String start) {
+    var value = fake.genericSecret(12);
+    var close = start.endsWith("'") ? "'" : "";
+    assertEquals(
+        start + "[redacted: " + value.substring(0, 3) + "…, 12 chars]" + close,
+        shown(name, start + value + close));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    ".env, API_TOKEN=${API_TOKEN}",
+    ".env, API_TOKEN=$API_TOKEN",
+    ".env, API_TOKEN=changeme",
+    ".env, API_TOKEN=<your-token>",
+    ".env, TOKEN_URL=https://auth.example.org/v2/Token1",
+    ".env, TOKEN_FILE=/run/secrets/Token1",
+    ".env, MAX_TOKENS=1000000",
+    "values.yaml, secretName: my-app-credentials-v2",
+    "values.yaml, 'token: ${{ secrets.NPM_TOKEN }}'",
+    "values.yaml, 'password: {{ .Values.db.password }}'",
+    "config.yml, tokenizer: cl100k_base",
+    "config.yml, max_tokens: Sixteen16K",
+    "deploy.sh, TOKEN=$(cat /run/Token1)",
+    "main.tf, password = random_password.db1.result",
+    "main.tf, 'password = lookup(var.Secrets1, db)'",
+    "build.gradle, password = project.findProperty(Token1Name)",
+    "src/App.java, String token = Tokens.next(req1);",
+    "src/app.ts, const password = form!.Password1;",
+  })
+  void aStandInAReferenceOrCodeIsLeftAsItIs(String name, String line) {
+    assertEquals(line, shown(name, line));
+  }
+
+  @Test
+  void aRemovedLineIsHiddenTooAndAWaivedOneIsNot() {
+    var value = fake.genericSecret(20);
+    var line = "DB_PASSWORD=" + value;
+    var response = ReviewResponse.builder().findings(List.of(quoting(".env", line))).build();
+    var removed = SecurityScan.disabled().merge(response, context(file(".env", '-', line)), BOT);
+    assertFalse(removed.toString().contains(value));
+
+    var waived = file(".env", '+', "# " + SecurityScan.ALLOW_SECRET_MARKER, line);
+    assertEquals(response, SecurityScan.disabled().merge(response, context(waived), BOT));
+  }
+
+  @Test
+  void aTokenTheDiffDoesNotHoldIsHiddenByItsFormat() {
+    var npm = fake.npmToken();
+    var merged =
+        SecurityScan.disabled()
+            .merge(
+                ReviewResponse.builder().findings(List.of(quoting("a.md", "see " + npm))).build(),
+                context(),
+                BOT);
+    assertEquals("see [redacted: npm_…, 40 chars]", merged.findings().getFirst().suggestionOld());
+    assertEquals("npm_" + "x".repeat(36), SecretScanner.redactTokens("npm_" + "x".repeat(36)));
+  }
+
+  @Test
+  void aReplacementThatRepeatsACredentialIsNotOfferedAsASuggestion() {
+    var line = "DB_PASSWORD=" + fake.genericSecret(20);
+    var merged =
+        SecurityScan.disabled()
+            .merge(
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            quoting(".env", line),
+                            quoting(".env", line).toBuilder()
+                                .suggestionNew("DB_PASSWORD=")
+                                .build()))
+                    .build(),
+                context(file(".env", '+', line)),
+                BOT);
+    assertFalse(Finding.fromAiResponse(merged.findings().get(0)).hasSuggestion());
+    assertTrue(Finding.fromAiResponse(merged.findings().get(1)).hasSuggestion());
+  }
+
+  @Test
+  void aFileWithNoPatchAndASummaryThatIsNotThereAreLeftAlone() {
+    var noPatch = FileDiff.builder(".env").status("added").build();
+    var response = ReviewResponse.builder().build();
+    assertEquals(response, SecurityScan.disabled().merge(response, context(noPatch), BOT));
+    assertNull(SecurityScan.disabled().withScrubbedSummary(response, List.of(noPatch)).summary());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "password",
+        "password=",
+        "password ",
+        "token:",
+        "pass.",
+        "a=password-",
+        "\"'",
+        "/a",
+        "_auth="
+      })
+  void aHostileLineIsReadInLinearTime(String unit) {
+    var line = unit.repeat(200_000 / unit.length());
+    var files = new ArrayList<FileDiff>();
+    files.add(file(".env", '+', line));
+    files.add(file(".netrc", '+', line));
+    files.add(file(".env", '+', line.substring(0, 9_999)));
+    var values = new String[5_000];
+    for (int i = 0; i < values.length; i++) {
+      values[i] = "PASSWORD=" + fake.genericSecret(20);
+    }
+    files.add(file("many.env", '+', values));
+    var response = ReviewResponse.builder().findings(List.of(quoting(".env", line))).build();
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10),
+        () ->
+            SecurityScan.disabled().merge(response, context(files.toArray(FileDiff[]::new)), BOT));
+  }
+}

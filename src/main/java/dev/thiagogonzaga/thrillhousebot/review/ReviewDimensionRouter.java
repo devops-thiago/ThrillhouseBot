@@ -225,7 +225,7 @@ public class ReviewDimensionRouter {
   private static final Set<String> SCRIPT_EXTENSIONS =
       Set.of("sh", "bash", "zsh", "fish", "ksh", "ps1", "psm1", "bat", "cmd");
 
-  private static final Set<String> SOURCE_EXTENSIONS =
+  static final Set<String> SOURCE_EXTENSIONS =
       Set.of(
           "java", "kt", "kts", "scala", "sc", "groovy", "clj", "cljs", "cljc", "go", "rs", "py",
           "pyi", "rb", "php", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "vue", "svelte",

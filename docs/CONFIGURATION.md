@@ -306,7 +306,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_SECRET_SCAN_ENTROPY_THRESHOLD`<br>`thrillhousebot.review.security-scan.entropy-threshold` | Minimum Shannon entropy (bits per character) for the generic credential-assignment rule; the known token formats ignore it. Must be in (0, 8]. | number | `3.5` |
 | `REVIEW_IAC_SCAN_ENABLED`<br>`thrillhousebot.review.security-scan.iac-enabled` | Scan added lines for risky infrastructure-as-code settings (Terraform, Kubernetes, CloudFormation, Dockerfiles). | boolean | `false` |
-| `REVIEW_SECRET_SCAN_ENABLED`<br>`thrillhousebot.review.security-scan.secrets-enabled` | Scan added lines for leaked credentials (provider token formats, private keys, JWTs, assignments). See [Security scan](https://github.com/devops-thiago/ThrillhouseBot#security-scan). | boolean | `false` |
+| `REVIEW_SECRET_SCAN_ENABLED`<br>`thrillhousebot.review.security-scan.secrets-enabled` | Scan added lines for leaked credentials (provider token formats, private keys, JWTs, assignments). A review redacts the credentials it finds in the diff with this off too. See [Security scan](https://github.com/devops-thiago/ThrillhouseBot#security-scan). | boolean | `false` |
 | `REVIEW_SECURITY_SCAN_SKIPPED_FILES`<br>`thrillhousebot.review.security-scan.skipped-files` | Comma-separated globs the scan skips on top of the review's ignore list, for fixtures and snapshots where token-shaped sample data is expected. | list | `**/fixtures/**`, `**/__fixtures__/**`, `**/testdata/**`, `**/test-data/**`, `**/__snapshots__/**`, `**/*.snap` |
 
 ## `thrillhousebot.review.static-analysis`

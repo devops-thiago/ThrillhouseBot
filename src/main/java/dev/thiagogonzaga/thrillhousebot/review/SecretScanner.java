@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Line-level secret detection for the deterministic security scan (#60): well-known credential
@@ -104,8 +105,24 @@ final class SecretScanner {
     return formats;
   }
 
+  /** An npm access token, which the scan raises no finding for and the scrub hides (#1958). */
+  private static final Pattern NPM_TOKEN =
+      Pattern.compile(TOKEN_START + "(npm_[A-Za-z0-9]{36})" + TOKEN_END);
+
+  /**
+   * The formats that are a credential wherever they stand, for the scrub: every known one but the
+   * private key, whose header is no secret.
+   */
+  private static final List<Pattern> TOKEN_FORMATS =
+      Stream.concat(
+              KNOWN_FORMATS.entrySet().stream()
+                  .filter(format -> format.getKey() != SecurityRule.PRIVATE_KEY)
+                  .map(Map.Entry::getValue),
+              Stream.of(NPM_TOKEN))
+          .toList();
+
   /** The words that mark a key as naming a credential. */
-  private static final String CREDENTIAL_WORD =
+  static final String CREDENTIAL_WORD =
       "(?:password|passwd|secret|token|api[_-]?key"
           + "|access[_-]?key|private[_-]?key|client[_-]?secret)";
 
@@ -314,6 +331,9 @@ final class SecretScanner {
 
   /** What an Amazon Resource Name opens with. */
   private static final Pattern ARN = Pattern.compile("(?i)arn:");
+
+  /** A file path of short names, which a base64 value that opens with {@code /} is not. */
+  private static final Pattern PATH = Pattern.compile("[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?");
 
   /** The angle brackets a placeholder is written between, {@code <name>}. */
   private static final Pattern ANGLE_BRACKETS = Pattern.compile("[<>]");
@@ -835,6 +855,25 @@ final class SecretScanner {
   }
 
   /**
+   * Whether {@code value}, assigned to a credential-named key in a configuration file, is written
+   * out there (#1958). It differs from {@link #looksLikeSecret} where a random password does from a
+   * token: one may open with {@code $} or {@code /} and hold angle brackets. A stand-in, a URL, a
+   * path, a name and a value of lower-case words are none.
+   */
+  static boolean writesOutCredential(String value, double bar) {
+    return !isStandIn(value)
+        && !value.contains("://")
+        && !PATH.matcher(value).matches()
+        && !isIdentifier(value)
+        && !ARN.matcher(value).lookingAt()
+        && !Arrays.stream(NON_ALPHANUMERIC.split(value))
+            .allMatch(word -> word.isEmpty() || LOWER_WORD.matcher(word).matches())
+        && characterClasses(value) >= 2
+        && value.chars().anyMatch(c -> !Character.isLetter(c))
+        && entropy(value) >= bar;
+  }
+
+  /**
    * Whether the value is two or more identifier words joined by separators. Split rather than one
    * repeated group, which would backtrack through every separator of a long value.
    */
@@ -859,7 +898,7 @@ final class SecretScanner {
    * is a committed credential. A block scalar indicator ({@code >-}) is never one: its value is the
    * lines below it, which the screen does not read (#1729).
    */
-  private static boolean isStandIn(String value) {
+  static boolean isStandIn(String value) {
     if (BLOCK_HEADER.matcher(value).matches()) {
       return false;
     }
@@ -1207,6 +1246,25 @@ final class SecretScanner {
                       + "]"
                       + whole.substring(start + value.length()));
             });
+  }
+
+  /** The text with every value in a {@linkplain #TOKEN_FORMATS token format} redacted (#1958). */
+  static String redactTokens(String text) {
+    var redacted = text;
+    for (var format : TOKEN_FORMATS) {
+      redacted =
+          format
+              .matcher(redacted)
+              .replaceAll(
+                  match ->
+                      Matcher.quoteReplacement(
+                          isPlaceholder(match.group())
+                              ? match.group()
+                              : CredentialRedactions.marker(
+                                  redact(
+                                      new Hit(SecurityRule.GITHUB_TOKEN, match.group(), null)))));
+    }
+    return redacted;
   }
 
   /**

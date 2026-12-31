@@ -121,7 +121,7 @@ class SecurityScanTest {
   // --- raising ---
 
   @Test
-  void bothHalvesOffLeavesTheResponseUntouched() {
+  void bothHalvesOffRaisesNothingAndKeepsAResponseThatRepeatsNoCredential() {
     var response = response(modelFinding("a.java", 1, "t", "d"));
     var ctx = context(List.of(added("a.env", "KEY=" + fake.githubToken())), List.of());
     assertSame(response, SecurityScan.disabled().merge(response, ctx, BOT));
@@ -1812,10 +1812,10 @@ class SecurityScanTest {
     assertFalse(everySurface(merged).contains(value));
     assertTrue(merged.previousFindingsStatus().get(0).note().contains("[redacted: "));
 
-    // The IaC half alone does not touch model text.
+    // The scrub does not depend on the secret half (#1958).
     var iacOnly = scan(false, true);
-    var untouched = iacOnly.merge(response(quoting), iacOnly.scan(files), List.of(), Set.of());
-    assertSame(quoting, untouched.findings().get(0));
+    var scrubbed = iacOnly.merge(response(quoting), iacOnly.scan(files), List.of(), Set.of());
+    assertFalse(everySurface(scrubbed).contains(value));
     assertNull(SecurityScan.Scrubber.of(List.of(), 3.5).scrub(null));
   }
 
@@ -1847,8 +1847,8 @@ class SecurityScanTest {
                 List.of(),
                 Set.of());
     assertEquals("[long] and [short]", merged.findings().get(0).description());
-    assertNull(SecurityScan.Scrubber.of(result.redactions()).scrub(null));
-    assertEquals("x", SecurityScan.Scrubber.of(List.of()).scrub("x"));
+    assertNull(SecurityScan.Scrubber.of(result.redactions(), 3.5).scrub(null));
+    assertEquals("x", SecurityScan.Scrubber.of(List.of(), 3.5).scrub("x"));
   }
 
   @Test
