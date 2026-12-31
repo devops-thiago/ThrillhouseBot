@@ -332,31 +332,32 @@ final class SecretScanner {
   /** What an Amazon Resource Name opens with. */
   private static final Pattern ARN = Pattern.compile("(?i)arn:");
 
-  /**
-   * A file path of short names, which a base64 value that opens with {@code /} is not: absolute, or
-   * relative with an extension in lower case.
-   */
-  private static final Pattern PATH =
-      Pattern.compile(
-          "[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?"
-              + "|(?=\\S{1,1000}\\.[a-z][a-z0-9]{1,9}$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
+  /** An absolute path of short names, which a base64 value that opens with {@code /} is not. */
+  private static final Pattern ABSOLUTE_PATH =
+      Pattern.compile("[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?");
 
-  /** A date with or without its time, or a number with its unit of time. */
-  private static final Pattern TIME =
+  /** A relative path of short names, with an extension in lower case. */
+  private static final Pattern RELATIVE_PATH =
       Pattern.compile(
-          "\\d{4}-\\d\\d-\\d\\d(?:T[\\d:.]{4,18}+(?:Z|[+-][\\d:]{4,6}+)?)?"
-              + "|\\d{1,10}+(?:ms|[smhdw]|(?:second|minute|hour|day|week|month|year)s?)");
+          "(?=\\S{1,1000}\\.[a-z][a-z0-9]{1,9}$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
+
+  /** A date with or without its time. */
+  private static final Pattern DATE =
+      Pattern.compile("\\d{4}-\\d\\d-\\d\\d(?:T[\\d:.]{4,18}+[Z+-]?[\\d:]{0,6}+)?");
+
+  /** A number with its unit of time. */
+  private static final Pattern DURATION =
+      Pattern.compile("\\d{1,10}+(?:ms|[smhdw]|(?:second|minute|hour|day|week|month|year)s?)");
 
   /** The name of an HTTP header of its own, {@code X-API-Key}. */
   private static final Pattern HEADER_NAME = Pattern.compile("X(?:-[A-Z][A-Za-z]{0,20}+){1,6}+");
 
-  /**
-   * One word, as a word is written: no longer than words are, and in one case; or a few of them in
-   * camel case.
-   */
-  private static final Pattern WORD =
-      Pattern.compile(
-          "[A-Z]?[a-z]{1,15}+|[A-Z]{1,15}+|[A-Z]?[a-z]{1,15}+(?:[A-Z][a-z]{2,15}+){1,5}+");
+  /** One word, no longer than words are, or a few of them in camel case. */
+  private static final Pattern WORDS =
+      Pattern.compile("[A-Z]?[a-z]{1,15}+(?:[A-Z][a-z]{2,15}+){0,5}+");
+
+  /** One word in upper case. */
+  private static final Pattern UPPER_CASE_WORD = Pattern.compile("[A-Z]{1,15}+");
 
   /** What a sentence, Markdown or YAML puts before a word. */
   private static final Pattern OPENING_MARKS = Pattern.compile("^[*&_`\"'(\\[{]{1,4}+");
@@ -371,11 +372,14 @@ final class SecretScanner {
   private static final Pattern CREDENTIAL_WORD_ALONE =
       Pattern.compile("(?i)[*_\"'`(\\[]{0,4}+" + CREDENTIAL_WORD + "s?[*_\"'`)\\].,;:!?]{0,6}+");
 
-  /** A stand-in or a switch written as plain words, which a settings file may give a key. */
-  private static final Pattern SETTING_STAND_IN =
+  /** A stand-in of a settings file that opens by saying so: {@code REPLACE_ME}. */
+  private static final Pattern STAND_IN_PHRASE =
+      Pattern.compile("(?i)(?:replace|fill|insert|enter|put|todo|tbd|my|test)[_-][a-z_-]{1,60}+");
+
+  /** Any other stand-in, or a switch, that a settings file may give a key as plain words. */
+  private static final Pattern STAND_IN_WORD =
       Pattern.compile(
-          "(?i)(?:replace|fill|insert|enter|put|todo|tbd|my|test)[_-][a-z_-]{1,60}+"
-              + "|[a-z_-]{1,60}[_-]here|changeit|replaceme|enabled|disabled|required|optional");
+          "(?i)[a-z_-]{1,60}[_-]here|changeit|replaceme|enabled|disabled|required|optional");
 
   /** Which names {@link #writesOutCredential} takes for no credential, by where a value stands. */
   enum Names {
@@ -920,15 +924,27 @@ final class SecretScanner {
   static boolean writesOutCredential(String value, double bar, Names names) {
     return !isStandIn(value)
         && !value.contains("://")
-        && !PATH.matcher(value).matches()
+        && !isPath(value)
         && !HEADER_NAME.matcher(value).matches()
-        && !TIME.matcher(value).matches()
+        && !isTime(value)
         && !CREDENTIAL_WORD_ALONE.matcher(value).matches()
         && !ARN.matcher(value).lookingAt()
         && !(names == Names.HIDDEN
-            ? SETTING_STAND_IN.matcher(value).matches()
+            ? isSettingStandIn(value)
             : isIdentifier(value) || isName(value, names))
         && entropy(value) >= bar;
+  }
+
+  private static boolean isPath(String value) {
+    return ABSOLUTE_PATH.matcher(value).matches() || RELATIVE_PATH.matcher(value).matches();
+  }
+
+  private static boolean isTime(String value) {
+    return DATE.matcher(value).matches() || DURATION.matcher(value).matches();
+  }
+
+  private static boolean isSettingStandIn(String value) {
+    return STAND_IN_PHRASE.matcher(value).matches() || STAND_IN_WORD.matcher(value).matches();
   }
 
   /**
@@ -940,7 +956,9 @@ final class SecretScanner {
   private static boolean isName(String value, Names names) {
     var after = names == Names.SHOWN ? CLOSING_MARKS : SENTENCE_MARKS;
     var text = after.matcher(OPENING_MARKS.matcher(value).replaceFirst("")).replaceFirst("");
-    if (text.isEmpty() || WORD.matcher(text).matches()) {
+    if (text.isEmpty()
+        || WORDS.matcher(text).matches()
+        || UPPER_CASE_WORD.matcher(text).matches()) {
       return true;
     }
     var words = NAME_SEPARATOR.split(text, -1);

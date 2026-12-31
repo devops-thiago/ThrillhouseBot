@@ -103,7 +103,7 @@ final class CredentialRedactions {
 
   /** A bare reference to a value declared elsewhere, {@code aws_ssm_parameter.db.value}. */
   private static final Pattern REFERENCE =
-      Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,99}+(?:\\.[A-Za-z_][\\w-]{0,99}+){0,10}+");
+      Pattern.compile("[A-Za-z_]\\w{0,99}+(?:\\.[A-Za-z_][\\w-]{0,99}+){0,10}+");
 
   /** What a key may name of a credential other than the credential itself. */
   private static final List<String> PROPERTIES =
@@ -182,13 +182,17 @@ final class CredentialRedactions {
 
   /**
    * A {@code .netrc} entry, which a file of another name may hold too, as in a command that writes
-   * one; or the line of one that gives the login and the password alone.
+   * one.
    */
   private static final Pattern NETRC_ENTRY =
       Pattern.compile(
           "(?:^|[\\s\"'])(?:machine\\s{1,20}+\\S{1,300}+|default)\\s{1,20}+login\\s{1,20}+\\S{1,300}+"
-              + "\\s{1,20}+password\\s"
-              + "|^\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+$");
+              + "\\s{1,20}+password\\s");
+
+  /** The line of a {@code .netrc} entry that gives the login and the password alone. */
+  private static final Pattern NETRC_LOGIN =
+      Pattern.compile(
+          "\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+");
 
   private static final Set<String> DATA_EXTENSIONS = Set.of("yaml", "yml", "json");
 
@@ -328,8 +332,7 @@ final class CredentialRedactions {
 
   /** Whether the key of the value at {@code start} names a property of a credential. */
   private static boolean assignsProperty(String line, int start) {
-    return start > 0
-        && PROPERTY_KEY.matcher(line.substring(Math.max(0, start - KEY_REACH), start)).find();
+    return PROPERTY_KEY.matcher(line.substring(Math.max(0, start - KEY_REACH), start)).find();
   }
 
   /** Whether {@code next} is the line after {@code line} on one side of the same hunk. */
@@ -403,7 +406,9 @@ final class CredentialRedactions {
   /** A password shorter than an assigned one is hidden unless it is a plain word. */
   private static void netrcPasswords(
       String line, AssignmentStyle style, List<SecurityScan.Redaction> redactions) {
-    if (style != AssignmentStyle.NETRC && !NETRC_ENTRY.matcher(line).find()) {
+    if (style != AssignmentStyle.NETRC
+        && !NETRC_ENTRY.matcher(line).find()
+        && !NETRC_LOGIN.matcher(line).matches()) {
       return;
     }
     Matcher password = NETRC_PASSWORD.matcher(line);
@@ -439,9 +444,7 @@ final class CredentialRedactions {
     var names = names(line, assigned, style);
     if (bare == null) {
       addWrittenOut(
-          assigned.group(DOUBLE_QUOTED) == null
-              ? assigned.group(SINGLE_QUOTED)
-              : assigned.group(DOUBLE_QUOTED),
+          assigned.group(assigned.group(DOUBLE_QUOTED) == null ? SINGLE_QUOTED : DOUBLE_QUOTED),
           UNQUOTED_ENTROPY_BAR,
           names,
           redactions);
@@ -563,7 +566,9 @@ final class CredentialRedactions {
               .substring(filename.replace('\\', '/').lastIndexOf('/') + 1)
               .toLowerCase(Locale.ROOT);
       var extension = name.substring(name.lastIndexOf('.') + 1);
-      if (ReviewDimensionRouter.SOURCE_EXTENSIONS.contains(extension) && name.indexOf('.') > 0) {
+      if (ReviewDimensionRouter.SOURCE_EXTENSIONS.contains(extension)
+          && name.contains(".")
+          && !name.startsWith(".")) {
         return SOURCE;
       }
       if (NETRC_FILE.matcher(name).matches()) {

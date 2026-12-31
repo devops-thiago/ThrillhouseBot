@@ -1024,24 +1024,32 @@ public class SecurityScan {
       }
       var parsed = PatchIndex.parse(file.patch());
       CredentialRedactions.collect(file.filename(), parsed, scrubThreshold(), redactions);
-      if (skippedFiles.matches(file.filename()) || !(enabled() || file.withheld())) {
-        continue;
-      }
-      scanned.add(file.filename());
-      int first = detections.size();
-      var patch = PatchLines.of(parsed);
-      if (secretsEnabled) {
-        scanSecrets(file.filename(), patch, detections, redactions, waivers);
-      }
-      if (iacEnabled) {
-        scanIac(file, patch, detections, waivers);
-      }
-      if (file.withheld() && !raisedSecret(detections.subList(first, detections.size()))) {
-        scanWithheldFile(file, parsed, detections, waivers);
+      if (!skippedFiles.matches(file.filename()) && (enabled() || file.withheld())) {
+        scanned.add(file.filename());
+        scanFile(file, parsed, detections, redactions, waivers);
       }
     }
     redactions.sort(Comparator.comparingInt((Redaction r) -> r.literal().length()).reversed());
     return new Result(detections, redactions.stream().distinct().toList(), scanned, waivers);
+  }
+
+  private void scanFile(
+      GitHubPullRequestClient.FileDiff file,
+      PatchIndex parsed,
+      List<Detection> detections,
+      List<Redaction> redactions,
+      List<Waiver> waivers) {
+    int first = detections.size();
+    var patch = PatchLines.of(parsed);
+    if (secretsEnabled) {
+      scanSecrets(file.filename(), patch, detections, redactions, waivers);
+    }
+    if (iacEnabled) {
+      scanIac(file, patch, detections, waivers);
+    }
+    if (file.withheld() && !raisedSecret(detections.subList(first, detections.size()))) {
+      scanWithheldFile(file, parsed, detections, waivers);
+    }
   }
 
   private static boolean raisedSecret(List<Detection> detections) {
