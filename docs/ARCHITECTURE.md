@@ -449,7 +449,8 @@ named with the files without diff content (`SecurityScan.withheldCoverage`, from
 A repository's list is read with its other settings. When that read fails, or the file does not
 parse, is over 1 MB or gives `review` in a shape that is no mapping, `RepoSettingsResolver` gives
 the list it read last for the repository. A later name of the chain read after one that could not
-be adds its list to the one kept and replaces nothing. The list is kept in memory for up
+be adds its list to the one kept and replaces nothing; that result is cached briefly when the
+earlier name was there and not given, and not at all after a failed read. The list is kept in memory for up
 to `MAX_KEPT_WITHHELD_LISTS` repositories, and the resolver marks the settings when it has none
 (`RepoSettings.withheldFilesUnread`), which the summary's scope note states. Only a config that is
 absent ends the list kept.

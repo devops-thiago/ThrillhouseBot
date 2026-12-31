@@ -2655,15 +2655,18 @@ block and does not see its fence, so never bound a block for one budget and then
   which no CI reading lifts). A withheld file GitHub gave no diff content for, not removed and not
   reported by the key file rule, was read by nothing: `SecurityScan.withheldCoverage` classes it
   as unread and `VerdictBuilder.build` adds it to the files without diff content, which hold the
-  approval. A file with no line added or removed and no patch is empty and no gap, unless its
-  name is a key file's: a binary one, or one whose mode alone changed, is reported the same way. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
+  approval. GitHub gives a binary file, and a file whose mode alone changed, the shape of an
+  empty one (no patch, no line added or removed) under any name, so such a file is empty and no
+  gap only when its blob is Git's empty one (`SecurityScan.EMPTY_BLOB`); with any other blob
+  name, or none, it is unread. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
   **A repository's list survives a failed read.** `RepoSettingsResolver` keeps the list it read
   last for each repository and gives it when the config cannot be read or parsed, is over 1 MB or
   has no content (`Fetched.NOT_GIVEN`), or gives `review` as anything but a mapping; only a 404
   ends it. A later name of the chain read after one that could not be adds its list to the one
-  kept, replaces nothing and is not cached (`afterAnUnreadName`).
-  With none kept, `RepoSettings.withheldFilesUnread` is set and the scope note says that only the
-  deployment's list applied. Every other repository setting still fails soft, and a caller that
+  kept and replaces nothing (`afterAnUnreadName`); the result is cached for the negative TTL
+  when the earlier name was only not given, a lasting state, and not at all after a failed read.
+  With none kept, `RepoSettings.withheldFilesUnread` is set and the scope note says that the
+  repository's own list could not be fully read. Every other repository setting still fails soft, and a caller that
   catches a failure of the resolver asks `afterFailedRead` (`SoftLoaders.repoSettings`).
   `WithheldFilesEndToEndTest` reads the requests the packaged application makes to its model,
   with the scan off and on, and each command's test checks what its assistant is called with

@@ -1592,9 +1592,9 @@ The summary's scope note names every withheld file, in up to three groups:
 - not checked, because GitHub gave no diff content for it (a binary key store
   that is changed or copied, a file too large to show). Nothing read such a
   file, so the review does not approve, as for any file without diff content.
-  GitHub reports a key file whose mode alone changed the same way as one whose
-  content changed with no diff, so that holds the approval too. A settings file
-  with no line added or removed is empty and is no gap;
+  GitHub reports a file whose mode alone changed the same way as one whose
+  content changed with no diff, so that holds the approval too, unless the file
+  is empty;
 - not checked, because `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists it. This does
   not hold the approval.
 

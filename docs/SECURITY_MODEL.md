@@ -308,15 +308,15 @@ The limits:
   fails, or the file does not parse or is over 1 MB, the list read last for the
   repository is used. It
   is kept in memory, so after a restart, or for a repository whose list was
-  never read, only the deployment's list applies until the read works again:
-  a file that only the repository's list names is then sent. The review's scope
-  note says when that happened. Commands and replies post no such note.
+  never read, the part of its list that could not be read does not apply until
+  the read works again: a file that only it names is then sent. The review's
+  scope note says when that happened. Commands and replies post no such note.
 - The pull request's title, description and comments are sent as written, and so
   are replies people wrote on a thread.
 - A withheld file that GitHub gives no diff content for, a binary key store that
   is changed or a file too large to show, was read by nothing. The review names
-  it and does not approve. A key file whose mode alone changed is reported by
-  GitHub the same way and holds the approval too.
+  it and does not approve. A file whose mode alone changed is reported by
+  GitHub the same way and holds the approval too, unless it is empty.
 
 A decline of a secret-scan finding covers the line it was recorded for and no
 other. Later rounds match it by a short keyed fingerprint of that line, held in
