@@ -1928,7 +1928,7 @@ public class SecurityScan {
         || text.startsWith("*")) {
       return true;
     }
-    var path = filename.toLowerCase(java.util.Locale.ROOT);
+    var path = filename.toLowerCase(Locale.ROOT);
     if (text.startsWith("--")) {
       return path.endsWith(".sql") || path.endsWith(".lua");
     }

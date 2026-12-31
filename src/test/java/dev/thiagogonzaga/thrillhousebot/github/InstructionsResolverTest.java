@@ -25,23 +25,29 @@ import static org.mockito.Mockito.doThrow;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kohsuke.github.GHContent;
 import org.kohsuke.github.GHFileNotFoundException;
+import org.kohsuke.github.GHRepository;
+import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 class InstructionsResolverTest {
 
-  @Mock private io.quarkiverse.githubapp.GitHubClientProvider clientProvider;
+  @Mock private GitHubClientProvider clientProvider;
 
-  @Mock private org.kohsuke.github.GitHub gitHub;
+  @Mock private GitHub gitHub;
 
-  @Mock private org.kohsuke.github.GHRepository repository;
+  @Mock private GHRepository repository;
 
   @Mock private ThrillhouseConfig config;
 
@@ -66,8 +72,8 @@ class InstructionsResolverTest {
     resolver = new InstructionsResolver(config, clientProvider, currentTimeMs::get);
   }
 
-  private org.kohsuke.github.GHContent makeFileContent(String content) throws Exception {
-    var mock = mock(org.kohsuke.github.GHContent.class);
+  private GHContent makeFileContent(String content) throws Exception {
+    var mock = mock(GHContent.class);
     doReturn(content).when(mock).getContent();
     doReturn(true).when(mock).isFile();
     return mock;
@@ -106,7 +112,7 @@ class InstructionsResolverTest {
 
   @Test
   void shouldSkipNonFileContent() throws Exception {
-    var nonFile = mock(org.kohsuke.github.GHContent.class);
+    var nonFile = mock(GHContent.class);
     doReturn(false).when(nonFile).isFile();
     doReturn(nonFile).when(repository).getFileContent(".github/thrillhousebot.md", DEFAULT_BRANCH);
     doReturn(makeFileContent("# Copilot Instructions"))
@@ -235,8 +241,8 @@ class InstructionsResolverTest {
 
   @Test
   void shouldCacheNegativeResultForSeparateRepos() throws Exception {
-    var repositoryA = mock(org.kohsuke.github.GHRepository.class);
-    var repositoryB = mock(org.kohsuke.github.GHRepository.class);
+    var repositoryA = mock(GHRepository.class);
+    var repositoryB = mock(GHRepository.class);
     doReturn(repositoryA).when(gitHub).getRepository("owner-a/repo-a");
     doReturn(repositoryB).when(gitHub).getRepository("owner-a/repo-b");
     doThrow(new GHFileNotFoundException("not found"))
@@ -268,9 +274,7 @@ class InstructionsResolverTest {
 
   @Test
   void aServerErrorIsAFailedReadAndIsNotCached() throws Exception {
-    doThrow(
-            new org.kohsuke.github.HttpException(
-                "server error", 503, "Service Unavailable", "https://api.github.com"))
+    doThrow(new HttpException("server error", 503, "Service Unavailable", "https://api.github.com"))
         .when(repository)
         .getFileContent(anyString(), anyString());
 
@@ -437,9 +441,7 @@ class InstructionsResolverTest {
 
   @Test
   void repositoryResolutionFailureReturnsEmpty() throws Exception {
-    doThrow(new java.io.IOException("boom"))
-        .when(gitHub)
-        .getRepository(org.mockito.ArgumentMatchers.anyString());
+    doThrow(new IOException("boom")).when(gitHub).getRepository(ArgumentMatchers.anyString());
 
     var result = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
 
@@ -460,7 +462,7 @@ class InstructionsResolverTest {
 
   @Test
   void nullContentIsSkipped() throws Exception {
-    var file = mock(org.kohsuke.github.GHContent.class);
+    var file = mock(GHContent.class);
     doReturn(null).when(file).getContent();
     doReturn(true).when(file).isFile();
     doReturn(file).when(repository).getFileContent(anyString(), anyString());

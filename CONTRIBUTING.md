@@ -31,9 +31,8 @@ To run the dashboard against mock data, without a backend, use
 
 ## Branches
 
-Open pull requests against `main`. While a release is being prepared, the
-maintainer may ask for a pull request to target that release's
-`release/vX.Y.Z` branch instead; see
+Open pull requests against `main`; releases are prepared there too. The
+maintainer may ask for a backport to target a `release/**` branch instead; see
 [RELEASING.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/RELEASING.md).
 
 ## Before you open a pull request
@@ -43,6 +42,18 @@ Run the Java checks locally:
 ```bash
 ./mvnw spotless:apply       # google-java-format; CI runs spotless:check
 ./mvnw verify               # tests, JaCoCo coverage gate, SpotBugs
+```
+
+A full `verify` needs about 7 GB of free memory. The tests run in one JVM, limited
+to 3 GB of heap and 3 GB of metaspace by `test.jvm.memory.args` in `pom.xml`, and
+the process uses more than the two together. The full suite fills about 2.5 GB of
+metaspace, so a limit below that stops it with an `OutOfMemoryError`.
+
+On a machine with less memory, run the tests your change affects with lower limits
+and leave the full run to CI. The option replaces both limits, so give both:
+
+```bash
+./mvnw test -Dtest='FollowUp*Test' -Dtest.jvm.memory.args="-Xmx1g -XX:MaxMetaspaceSize=1g"
 ```
 
 If you changed the dashboard, also run

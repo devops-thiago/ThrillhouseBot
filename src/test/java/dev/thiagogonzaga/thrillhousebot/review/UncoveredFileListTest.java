@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -89,7 +91,7 @@ class UncoveredFileListTest {
 
   @Test
   void aVeryLongListEndsInACountAndAFileNameCannotBreakOutOfItsCodeSpan() {
-    var names = new java.util.ArrayList<String>();
+    var names = new ArrayList<String>();
     names.add("evil`\n</details>.java");
     names.addAll(files("f", UncoveredFileList.MAX_ENTRIES + 4));
 
@@ -115,7 +117,7 @@ class UncoveredFileListTest {
             null,
             null,
             null,
-            new java.util.HashMap<>(Map.of("a.java", CallFailureCause.TIMED_OUT)));
+            new HashMap<>(Map.of("a.java", CallFailureCause.TIMED_OUT)));
 
     assertEquals(Map.of("a.java", CallFailureCause.TIMED_OUT), plan.callFailureCauses());
     assertEquals(Map.of(), failed(List.of("a.java"), null).callFailureCauses());

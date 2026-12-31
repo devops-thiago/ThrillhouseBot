@@ -26,8 +26,17 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
 import jakarta.websocket.RemoteEndpoint;
+import jakarta.websocket.SendHandler;
+import jakarta.websocket.SendResult;
+import jakarta.websocket.Session;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -36,8 +45,7 @@ import tools.jackson.databind.ObjectMapper;
 
 class SessionEventBroadcasterTest {
 
-  private static final java.time.Instant FIXED_NOW =
-      java.time.Instant.parse("2025-06-01T12:00:00Z");
+  private static final Instant FIXED_NOW = Instant.parse("2025-06-01T12:00:00Z");
 
   private static final SessionEventBroadcaster.RepositoryReader READ_ALL =
       (installationId, repositoryId) -> true;
@@ -65,8 +73,8 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldAddAndRemoveSessions() {
-    var session1 = mock(jakarta.websocket.Session.class);
-    var session2 = mock(jakarta.websocket.Session.class);
+    var session1 = mock(Session.class);
+    var session2 = mock(Session.class);
 
     assertEquals(0, broadcaster.getConnectedCount());
 
@@ -91,7 +99,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(event);
 
     // The event must still be buffered so a late subscriber receives it on connect
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -115,7 +123,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(started);
     broadcaster.broadcast(stream);
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -144,7 +152,7 @@ class SessionEventBroadcasterTest {
         SessionEventBroadcaster.SessionEvent.stream(reviewSession, "{", "{", 1, 1, 1));
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.progress(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -172,7 +180,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(
         SessionEventBroadcaster.SessionEvent.retry(reviewSession, 2, 5, "timeout"));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -190,8 +198,8 @@ class SessionEventBroadcasterTest {
     reviewSession.id = 95L;
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
     // The review thread, its batches and the usage-saving worker all broadcast for one review.
-    try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
-      var tasks = new java.util.ArrayList<java.util.concurrent.Callable<Void>>();
+    try (var pool = Executors.newFixedThreadPool(4)) {
+      var tasks = new ArrayList<Callable<Void>>();
       for (var t = 0; t < 4; t++) {
         tasks.add(
             () -> {
@@ -208,7 +216,7 @@ class SessionEventBroadcasterTest {
       }
     }
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -236,7 +244,7 @@ class SessionEventBroadcasterTest {
     reviewSession.id = 77L;
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     when(wsSession.isOpen()).thenReturn(false);
 
     broadcaster.addSession(wsSession, READ_ALL);
@@ -251,7 +259,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -272,7 +280,7 @@ class SessionEventBroadcasterTest {
               reviewSession, SessionEventBroadcaster.SessionEvent.Phase.REVIEW));
     }
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -294,7 +302,7 @@ class SessionEventBroadcasterTest {
           SessionEventBroadcaster.SessionEvent.stream(reviewSession, "t", "tail-" + i, i, i, 1));
     }
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -318,7 +326,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(
         SessionEventBroadcaster.SessionEvent.retry(reviewSession, 2, 3, "timed out"));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -342,7 +350,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(
         SessionEventBroadcaster.SessionEvent.streamFailed(reviewSession, 1, 3, "bad json"));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -376,7 +384,7 @@ class SessionEventBroadcasterTest {
     reviewSession.id = 1L;
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -400,16 +408,10 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldEvictStaleSessionBuffers() {
-    broadcaster.setClock(java.time.Clock.fixed(FIXED_NOW, java.time.ZoneOffset.UTC));
+    broadcaster.setClock(Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     var staleAt = FIXED_NOW.minus(SessionEventBroadcaster.MAX_SESSION_BUFFER_AGE).minusSeconds(1);
     broadcaster.seedReplayState(
-        91L,
-        1L,
-        7L,
-        "review.started",
-        staleAt,
-        java.util.List.of("{\"type\":\"review.started\"}"),
-        null);
+        91L, 1L, 7L, "review.started", staleAt, List.of("{\"type\":\"review.started\"}"), null);
 
     broadcaster.evictStaleSessionBuffers();
 
@@ -420,9 +422,9 @@ class SessionEventBroadcasterTest {
   void shouldNotEvictActiveSessionWithRecentActivity() {
     var reviewSession = createReviewSession();
     reviewSession.id = 92L;
-    broadcaster.setClock(java.time.Clock.fixed(FIXED_NOW, java.time.ZoneOffset.UTC));
+    broadcaster.setClock(Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     var staleAt = FIXED_NOW.minus(SessionEventBroadcaster.MAX_SESSION_BUFFER_AGE).minusSeconds(1);
-    broadcaster.seedReplayState(92L, 1L, 7L, "review.started", staleAt, java.util.List.of(), null);
+    broadcaster.seedReplayState(92L, 1L, 7L, "review.started", staleAt, List.of(), null);
 
     broadcaster.broadcast(
         SessionEventBroadcaster.SessionEvent.stream(reviewSession, "tok", "tail", 4, 1, 1));
@@ -435,7 +437,7 @@ class SessionEventBroadcasterTest {
   void shouldSkipReplayWhenLatestStatusIsTerminalButBufferRemains() {
     injectBufferedEvent(44L, "review.failed", "{\"type\":\"review.stream\"}");
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -451,15 +453,14 @@ class SessionEventBroadcasterTest {
     reviewSession.id = 33L;
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
     doAnswer(
             invocation -> {
-              jakarta.websocket.SendHandler handler = invocation.getArgument(1);
-              handler.onResult(
-                  new jakarta.websocket.SendResult(new RuntimeException("send failed")));
+              SendHandler handler = invocation.getArgument(1);
+              handler.onResult(new SendResult(new RuntimeException("send failed")));
               return null;
             })
         .when(asyncRemote)
@@ -476,7 +477,7 @@ class SessionEventBroadcasterTest {
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(reviewSession));
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.completed(reviewSession));
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
@@ -488,7 +489,7 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldBroadcastToConnectedSession() {
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
 
     when(wsSession.isOpen()).thenReturn(true);
@@ -512,16 +513,15 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldIgnoreWebSocketSendFailures() {
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
 
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(asyncRemote);
     doAnswer(
             invocation -> {
-              jakarta.websocket.SendHandler handler = invocation.getArgument(1);
-              handler.onResult(
-                  new jakarta.websocket.SendResult(new RuntimeException("send failed")));
+              SendHandler handler = invocation.getArgument(1);
+              handler.onResult(new SendResult(new RuntimeException("send failed")));
               return null;
             })
         .when(asyncRemote)
@@ -536,7 +536,7 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldSendKeepAliveToConnectedSessions() {
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     var asyncRemote = mock(RemoteEndpoint.Async.class);
 
     when(wsSession.isOpen()).thenReturn(true);
@@ -552,12 +552,12 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldRemoveClosedSessionsDuringBroadcast() {
-    var openSession = mock(jakarta.websocket.Session.class);
+    var openSession = mock(Session.class);
     var openAsync = mock(RemoteEndpoint.Async.class);
     when(openSession.isOpen()).thenReturn(true);
     when(openSession.getAsyncRemote()).thenReturn(openAsync);
 
-    var closedSession = mock(jakarta.websocket.Session.class);
+    var closedSession = mock(Session.class);
     when(closedSession.isOpen()).thenReturn(false);
 
     broadcaster.addSession(openSession, READ_ALL);
@@ -586,7 +586,7 @@ class SessionEventBroadcasterTest {
     session.setPrNumber(7);
     session.setPrTitle("Fix bug");
     session.setCommitSha("abc123");
-    session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+    session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
 
     var event = SessionEventBroadcaster.SessionEvent.started(session);
 
@@ -820,7 +820,7 @@ class SessionEventBroadcasterTest {
 
     var broadcasterWithBrokenMapper = new SessionEventBroadcaster(brokenMapper);
 
-    var wsSession = mock(jakarta.websocket.Session.class);
+    var wsSession = mock(Session.class);
     when(wsSession.isOpen()).thenReturn(true);
     broadcasterWithBrokenMapper.addSession(wsSession, READ_ALL);
 
@@ -870,9 +870,9 @@ class SessionEventBroadcasterTest {
   @Test
   void shouldReplayOnlyActiveReviewsOfReadableRepositories() {
     broadcaster.seedReplayState(
-        70L, 1L, 7L, "review.started", FIXED_NOW, java.util.List.of("{\"a\":1}"), null);
+        70L, 1L, 7L, "review.started", FIXED_NOW, List.of("{\"a\":1}"), null);
     broadcaster.seedReplayState(
-        71L, 1L, 8L, "review.started", FIXED_NOW, java.util.List.of("{\"b\":2}"), null);
+        71L, 1L, 8L, "review.started", FIXED_NOW, List.of("{\"b\":2}"), null);
     var remote = mock(RemoteEndpoint.Async.class);
 
     broadcaster.addSession(openSession(remote), reads(TEST_REPO));
@@ -908,7 +908,7 @@ class SessionEventBroadcasterTest {
 
   @Test
   void shouldNotReplayAStateThatNeverRecordedAnEvent() {
-    broadcaster.seedReplayState(72L, 1L, 7L, null, FIXED_NOW, java.util.List.of("{}"), null);
+    broadcaster.seedReplayState(72L, 1L, 7L, null, FIXED_NOW, List.of("{}"), null);
     var remote = mock(RemoteEndpoint.Async.class);
 
     broadcaster.addSession(openSession(remote), READ_ALL);
@@ -916,16 +916,15 @@ class SessionEventBroadcasterTest {
     verifyNoInteractions(remote);
   }
 
-  private static jakarta.websocket.Session openSession(RemoteEndpoint.Async remote) {
-    var wsSession = mock(jakarta.websocket.Session.class);
+  private static Session openSession(RemoteEndpoint.Async remote) {
+    var wsSession = mock(Session.class);
     when(wsSession.isOpen()).thenReturn(true);
     when(wsSession.getAsyncRemote()).thenReturn(remote);
     return wsSession;
   }
 
   private void injectBufferedEvent(long sessionId, String latestType, String json) {
-    broadcaster.seedReplayState(
-        sessionId, 1L, 7L, latestType, FIXED_NOW, java.util.List.of(json), null);
+    broadcaster.seedReplayState(sessionId, 1L, 7L, latestType, FIXED_NOW, List.of(json), null);
   }
 
   private ReviewSession createReviewSession() {
@@ -936,7 +935,7 @@ class SessionEventBroadcasterTest {
     session.setPrNumber(1);
     session.setPrTitle("Test");
     session.setCommitSha("sha");
-    session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+    session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
     session.setModel("test-model");
     session.setStatus(ReviewSession.STATUS_IN_PROGRESS);
     return session;

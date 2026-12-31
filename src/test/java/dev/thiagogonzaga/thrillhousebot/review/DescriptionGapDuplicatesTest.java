@@ -490,23 +490,43 @@ class DescriptionGapDuplicatesTest {
 
   @Test
   void aGapAndTheFindingItSharesWordsWithStayTwoBulletsAfterAnEarlierDescriptionMatch() {
-    // go #304: accepted as two bullets, as before. The gap shares three words in a row with the
-    // SQL injection finding's description, which comes first and which the section does not
-    // name, so the gap is not given to the audit-log finding it also restates.
-    var round =
-        Round.NONE.next(
-            List.of(AUDIT_GAP),
-            List.of(
-                Round20Findings.SQL_INJECTION,
-                Round20Findings.VEHICLE_LENGTH,
-                Round20Findings.AUDIT_LOG),
-            "",
-            GO_304,
-            List.of());
+    // The gap shares three words in a row with the SQL injection finding's description, which comes
+    // first and which the section does not name, so the gap is not given to the audit-log finding
+    // it also restates.
+    var gap = withoutListingNote(" (go/handler.go:44).");
+    var round = auditRound(gap);
 
     assertEquals(
-        sorted(AUDIT_GAP, PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
+        sorted(gap, PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
         counted(round),
         round.posted());
+  }
+
+  @Test
+  void aGapWhoseListingNoteHeldItApartIsOneBulletWithTheFindingItRestates() {
+    // go #304: the words shared with the SQL injection finding were in what the gap says about its
+    // own listing, which is not posted (#1772).
+    var round = auditRound(AUDIT_GAP);
+
+    assertEquals(
+        List.of(PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
+        counted(round),
+        round.posted());
+  }
+
+  private static String withoutListingNote(String ending) {
+    return AUDIT_GAP.substring(0, AUDIT_GAP.indexOf(" (already reported")) + ending;
+  }
+
+  private static Round auditRound(String gap) {
+    return Round.NONE.next(
+        List.of(gap),
+        List.of(
+            Round20Findings.SQL_INJECTION,
+            Round20Findings.VEHICLE_LENGTH,
+            Round20Findings.AUDIT_LOG),
+        "",
+        GO_304,
+        List.of());
   }
 }

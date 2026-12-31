@@ -24,10 +24,12 @@ import io.smallrye.config.WithDefault;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1000,7 +1002,7 @@ class ReviewDiffFormatterTest {
 
     @Test
     void aLongIgnoredListIsNamedUpToItsCap() {
-      var files = new java.util.ArrayList<GitHubPullRequestClient.FileDiff>();
+      var files = new ArrayList<GitHubPullRequestClient.FileDiff>();
       for (var i = 0; i < ReviewDiffFormatter.IGNORED_NAMES_CAP + 2; i++) {
         files.add(file("vendor/f" + i + ".go", "added", 1, 0, "@@ z"));
       }
@@ -1178,7 +1180,7 @@ class ReviewDiffFormatterTest {
 
     @Test
     void skipsBlankAndNullDeclarationsRatherThanReportingThem() {
-      var declared = new java.util.ArrayList<String>();
+      var declared = new ArrayList<String>();
       declared.add("paymnets/**");
       declared.add(null);
       declared.add("   ");
@@ -1315,7 +1317,7 @@ class ReviewDiffFormatterTest {
     /** #1660: with only uncompilable leftovers the tree is never read. */
     @Test
     void readsNoTreeWhenEveryLeftoverGlobIsUncompilable() {
-      var reads = new java.util.concurrent.atomic.AtomicInteger();
+      var reads = new AtomicInteger();
 
       var unmatched =
           ReviewDiffFormatter.unmatchedInRepository(
@@ -1342,9 +1344,9 @@ class ReviewDiffFormatterTest {
 
   @Test
   void buildRelatedTestsShouldListOnlyTestFiles() {
-    var formatter = new ReviewDiffFormatter(java.util.List.of(), 5000);
+    var formatter = new ReviewDiffFormatter(List.of(), 5000);
     var files =
-        java.util.List.of(
+        List.of(
             GitHubPullRequestClient.FileDiff.builder("src/main/java/App.java")
                 .status("modified")
                 .additions(1)
@@ -1388,13 +1390,13 @@ class ReviewDiffFormatterTest {
 
   @Test
   void buildRelatedTestsShouldReturnEmptyWhenNoTests() {
-    var formatter = new ReviewDiffFormatter(java.util.List.of(), 5000);
+    var formatter = new ReviewDiffFormatter(List.of(), 5000);
     assertEquals("", formatter.buildRelatedTests(null));
-    assertEquals("", formatter.buildRelatedTests(java.util.List.of()));
+    assertEquals("", formatter.buildRelatedTests(List.of()));
     assertEquals(
         "",
         formatter.buildRelatedTests(
-            java.util.List.of(
+            List.of(
                 GitHubPullRequestClient.FileDiff.builder("src/App.java")
                     .status("modified")
                     .additions(1)
@@ -1539,7 +1541,7 @@ class ReviewDiffFormatterTest {
 
     @Test
     void pureRenameRollupCapsSampleAndReportsRemainder() {
-      var renames = new java.util.ArrayList<GitHubPullRequestClient.FileDiff>();
+      var renames = new ArrayList<GitHubPullRequestClient.FileDiff>();
       for (var i = 0; i < 7; i++) {
         renames.add(
             GitHubPullRequestClient.FileDiff.builder("n" + i + ".java")

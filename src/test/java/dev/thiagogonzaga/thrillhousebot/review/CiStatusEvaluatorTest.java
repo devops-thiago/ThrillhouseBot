@@ -24,6 +24,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -731,7 +732,7 @@ class CiStatusEvaluatorTest {
 
     @Test
     void shouldPageThroughCheckRunsUntilAShortPageIsReturned() {
-      var fullPage = new java.util.ArrayList<GitHubCheckRunClient.CheckRunsResponse.CheckRun>();
+      var fullPage = new ArrayList<GitHubCheckRunClient.CheckRunsResponse.CheckRun>();
       for (int i = 0; i < 100; i++) {
         fullPage.add(
             GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(i)
@@ -762,8 +763,7 @@ class CiStatusEvaluatorTest {
 
     @Test
     void shouldPageThroughCombinedStatusUntilAShortPageIsReturned() {
-      var fullStatusPage =
-          new java.util.ArrayList<GitHubCheckRunClient.CombinedStatus.StatusDetail>();
+      var fullStatusPage = new ArrayList<GitHubCheckRunClient.CombinedStatus.StatusDetail>();
       for (int i = 0; i < 100; i++) {
         fullStatusPage.add(
             new GitHubCheckRunClient.CombinedStatus.StatusDetail(i, "failure", "ctx-" + i, "d"));
@@ -786,9 +786,8 @@ class CiStatusEvaluatorTest {
 
     @Test
     void shouldStopPagingAtTheMaxPagesGuard() {
-      var fullRuns = new java.util.ArrayList<GitHubCheckRunClient.CheckRunsResponse.CheckRun>();
-      var fullStatuses =
-          new java.util.ArrayList<GitHubCheckRunClient.CombinedStatus.StatusDetail>();
+      var fullRuns = new ArrayList<GitHubCheckRunClient.CheckRunsResponse.CheckRun>();
+      var fullStatuses = new ArrayList<GitHubCheckRunClient.CombinedStatus.StatusDetail>();
       for (int i = 0; i < GitHubCheckRunClient.CI_PER_PAGE; i++) {
         fullRuns.add(
             GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(i)
@@ -1094,17 +1093,13 @@ class CiStatusEvaluatorTest {
 
     @Test
     void configConstructorParsesCiGatingMode() {
-      var config = mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-      var review =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+      var config = mock(ThrillhouseConfig.class);
+      var review = mock(ThrillhouseConfig.ReviewConfig.class);
       when(config.review()).thenReturn(review);
       when(review.ciGating()).thenReturn("off");
-      var ciContext =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.CiContextConfig.class);
+      var ciContext = mock(ThrillhouseConfig.CiContextConfig.class);
       when(review.ciContext()).thenReturn(ciContext);
-      var staticAnalysis =
-          mock(
-              dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.StaticAnalysisConfig.class);
+      var staticAnalysis = mock(ThrillhouseConfig.StaticAnalysisConfig.class);
       when(review.staticAnalysis()).thenReturn(staticAnalysis);
 
       var fromConfig =
@@ -1118,13 +1113,11 @@ class CiStatusEvaluatorTest {
 
     @Test
     void configConstructorReadsCiForTheCiFailureContextWithTheGateOff() {
-      var config = mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-      var review =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+      var config = mock(ThrillhouseConfig.class);
+      var review = mock(ThrillhouseConfig.ReviewConfig.class);
       when(config.review()).thenReturn(review);
       when(review.ciGating()).thenReturn("off");
-      var ciContext =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.CiContextConfig.class);
+      var ciContext = mock(ThrillhouseConfig.CiContextConfig.class);
       when(review.ciContext()).thenReturn(ciContext);
       when(ciContext.enabled()).thenReturn(true);
       var build =
@@ -1148,17 +1141,13 @@ class CiStatusEvaluatorTest {
 
     @Test
     void configConstructorReadsCiForTheStaticAnalysisContextWithTheGateOff() {
-      var config = mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-      var review =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+      var config = mock(ThrillhouseConfig.class);
+      var review = mock(ThrillhouseConfig.ReviewConfig.class);
       when(config.review()).thenReturn(review);
       when(review.ciGating()).thenReturn("off");
-      var ciContext =
-          mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.CiContextConfig.class);
+      var ciContext = mock(ThrillhouseConfig.CiContextConfig.class);
       when(review.ciContext()).thenReturn(ciContext);
-      var staticAnalysis =
-          mock(
-              dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.StaticAnalysisConfig.class);
+      var staticAnalysis = mock(ThrillhouseConfig.StaticAnalysisConfig.class);
       when(review.staticAnalysis()).thenReturn(staticAnalysis);
       when(staticAnalysis.enabled()).thenReturn(true);
       var codeql =

@@ -1160,7 +1160,7 @@ class PrSummaryGeneratorTest {
 
   @Test
   void shouldBoundChangedFilesTableAndReportOverflow() {
-    var changedFiles = new java.util.ArrayList<PrSummaryGenerator.ChangedFile>();
+    var changedFiles = new ArrayList<PrSummaryGenerator.ChangedFile>();
     int total = PrSummaryGenerator.MAX_FILE_ROWS + 3;
     for (int i = 0; i < total; i++) {
       changedFiles.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
@@ -1180,7 +1180,7 @@ class PrSummaryGeneratorTest {
 
   @Test
   void changesOverviewUsesAuthoritativeTotalsWhenReviewableCountsDiverge() {
-    var reviewable = new java.util.ArrayList<PrSummaryGenerator.ChangedFile>();
+    var reviewable = new ArrayList<PrSummaryGenerator.ChangedFile>();
     for (int i = 0; i < 26; i++) {
       reviewable.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
     }
@@ -1208,7 +1208,7 @@ class PrSummaryGeneratorTest {
    */
   @Test
   void summarizedFilesAreTheRowsEvenWhenTheAlphabetPutsThemLast() {
-    var changedFiles = new java.util.ArrayList<PrSummaryGenerator.ChangedFile>();
+    var changedFiles = new ArrayList<PrSummaryGenerator.ChangedFile>();
     for (int i = 0; i < PrSummaryGenerator.MAX_FILE_ROWS; i++) {
       changedFiles.add(new PrSummaryGenerator.ChangedFile("docs/page" + i + ".md", "modified"));
     }
@@ -1253,7 +1253,7 @@ class PrSummaryGeneratorTest {
    */
   @Test
   void rowsLeftBySummariesAreFilledFromTheRestInDiffOrder() {
-    var changedFiles = new java.util.ArrayList<PrSummaryGenerator.ChangedFile>();
+    var changedFiles = new ArrayList<PrSummaryGenerator.ChangedFile>();
     int total = 25;
     for (int i = 0; i < total; i++) {
       changedFiles.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
@@ -1291,7 +1291,7 @@ class PrSummaryGeneratorTest {
    */
   @Test
   void summaryForAPathThatIsNotAChangedFileCreatesNoRowAndTakesNone() {
-    var changedFiles = new java.util.ArrayList<PrSummaryGenerator.ChangedFile>();
+    var changedFiles = new ArrayList<PrSummaryGenerator.ChangedFile>();
     int reviewable = PrSummaryGenerator.MAX_FILE_ROWS + 1;
     for (int i = 0; i < reviewable; i++) {
       changedFiles.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
@@ -1865,7 +1865,7 @@ class PrSummaryGeneratorTest {
   void restatedGapCollapsesEvenWhenTheFindingIsNotAKeyFinding() {
     // ThrillhouseBot-test #22: the dead-config claim was 8th by severity, so it never reached the
     // Key Findings list — the dedupe still has to see it as published.
-    var findings = new java.util.ArrayList<Finding>();
+    var findings = new ArrayList<Finding>();
     for (int i = 0; i < 5; i++) {
       findings.add(
           new Finding(

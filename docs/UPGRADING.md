@@ -1,10 +1,10 @@
 # Upgrading
 <!-- docs:upgrading:start -->
 
-This guide takes an existing 0.x installation to a newer release, up to 1.0.0:
-which versions it can start from, what to set and grant first, what happens to
-the database, and how to go back. 1.0.0 is not released yet. The guide covers
-every release so far and the next one, and each later release adds its part.
+This guide takes an existing 0.x installation to a newer release: which versions
+it can start from, what to set and grant first, what happens to the database,
+and how to go back. It covers every release so far, and each new release up to
+1.0.0 adds its part.
 
 [CHANGELOG.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/CHANGELOG.md)
 has the full notes of each release. What a release may change is in
@@ -22,14 +22,15 @@ start. A database from before v0.9.0 has no migration history, so the bot
 records it as the v0.8.0 schema, which is why an older one has to be started on
 v0.8.0 first.
 
-CI upgrades databases created by the published v0.9.3 and v0.10.0 images on every
+CI upgrades databases created by the published v0.9.3 and v0.11.0 images on every
 pull request, on every code change to `main`, and before a release is published.
 
 ## Before you upgrade
 
 1. Find your current version below. Every newer version's settings and
    permissions apply to you.
-2. Check that the database is PostgreSQL 16 or later.
+2. Check that the database is PostgreSQL 16 or later. On an older one the bot
+   runs the migrations and then stops, so going back would need the backup.
 3. Back up the database and your `.env`
    ([Backups](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/OPERATIONS.md#backups)).
 4. Add the settings while the old version still runs. It ignores the ones it
@@ -56,9 +57,10 @@ release. An older one keeps what it was registered with.
 ## Changes by version
 
 Newest first. A version not listed needs no new setting or migration step; its
-notes in the changelog say what else changed.
+notes in the changelog say what else changed. An item in bold stops the bot from
+starting if you skip it.
 
-### The release after v0.10.0
+### v0.11.0
 
 - **Set `DASHBOARD_SESSION_KEY`** if `GITHUB_CLIENT_ID` and
   `GITHUB_CLIENT_SECRET` are both set. The bot does not start without it. Make
@@ -73,13 +75,27 @@ notes in the changelog say what else changed.
   `pg_dump` or a long transaction, can reach that limit: let those finish before
   you upgrade, or set `DATABASE_SOCKET_TIMEOUT` (a whole number of seconds) higher
   first, as you may want to for a very large database.
+- Requests that reach the bot over HTTP/2 are missing from the traces and from
+  `http.server.request.duration`. If the bot serves HTTPS itself, or your proxy
+  speaks HTTP/2 to it, set `QUARKUS_HTTP_HTTP2=false` to have them recorded.
+- `thrillhouse.reviews.total` has more outcomes. A review posted with a disclosed
+  gap counts as `completed_degraded`, no longer as `completed`, and the counter
+  now counts `superseded` and `skipped` runs too. Update an alert or chart that
+  filters on `completed` or adds up every outcome. In the outgoing webhook,
+  `failure.category` can now be `provider_key_rejected`, `provider_unavailable`
+  or `interrupted_shutdown`.
+- `GITHUB_WRITE_RETRY_BUDGET` (`5m`) now also covers a review's GitHub reads and
+  the repeats after a GitHub server error. Raise it if you had set it low.
+- With your own `GITHUB_BOT_LOGINS`, the bot's texts use that name. Update a chat
+  filter or a label search that matches `ThrillhouseBot review of` or
+  `Added by ThrillhouseBot`.
 - Dashboard users are signed out once and sign in again.
 - Reviews a restart interrupts are run again, once each: the 20 newest of the
   last 24 hours, and no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`
   before you upgrade if you do not want that. Of the reviews this upgrade itself
-  interrupts, only those the old version left in progress are run again, because
-  it was killed or crashed. v0.10.0 stored no reason for a failed review, so one
-  its own shutdown interrupted looks like any other failure and is not run
+  interrupts, only those the old version left in progress, because it was killed
+  or crashed, are run again. v0.10.0 stored no reason for a failed review, so
+  one its own shutdown interrupted looks like any other failure and is not run
   again: comment `/review` on it. v0.10.0 did not store what started a review
   either, so a `/review` it left in progress is run again as an automatic
   review, which the trigger filters can stop. It also stored no result before

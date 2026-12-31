@@ -2305,7 +2305,13 @@ block and does not see its fence, so never bound a block for one budget and then
   parenthetical with it (`DescriptionGapLabels.labelInAPhrase`, parts split at commas, semicolons
   and spaced dashes); a part set off by a separator stays (#974, #1095). A label rewritten in place
   after a possessive or "the"/"this"/"that" drops the referent's article
-  (`DescriptionGapLabels.withoutBareLabels`, #1398). `PathMentions` never cuts a name out of a code span in a finding's description, only a
+  (`DescriptionGapLabels.withoutBareLabels`, #1398). A gap's notes about its own listing
+  are cut by `GapListingNotes`, from `DescriptionGapLabels.stripAll`, which every summary built and
+  every gap read back goes through: only in a parenthetical ("already listed, not repeated here") and
+  as a closing "and stays open" right after a claim's fault, since elsewhere the same words may be the
+  gap's one reason; a phrase that may be about the code, or stands in a code span or double quotes,
+  stays (#1772).
+  `PathMentions` never cuts a name out of a code span in a finding's description, only a
   span that fills a parenthetical. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
   statement (`sizeOnly`: the first sentence's leading clause, followed by nothing or a side note that
   opens with "with", "plus", "including" or "also", then any later sentence, the computed CI

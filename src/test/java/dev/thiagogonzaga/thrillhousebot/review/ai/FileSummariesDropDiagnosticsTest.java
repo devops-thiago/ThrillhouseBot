@@ -27,6 +27,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -66,9 +67,7 @@ class FileSummariesDropDiagnosticsTest {
             // Nothing to release.
           }
         };
-    var logger =
-        org.jboss.logmanager.LogContext.getLogContext()
-            .getLogger(ReviewResponseParser.class.getName());
+    var logger = LogContext.getLogContext().getLogger(ReviewResponseParser.class.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
     logger.setLevel(Level.ALL);

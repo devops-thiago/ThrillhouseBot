@@ -21,6 +21,7 @@ import static org.mockito.Mockito.*;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.time.Duration;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.Test;
@@ -185,7 +186,7 @@ class AutoReviewRateLimiterTest {
 
     // PR 1's window is still stored but closed, so its heads go; PR 2 was just lifted.
     assertEquals(1, limiter.deadlines.size());
-    assertEquals(java.util.Set.of("owner/repo#2"), limiter.readyHeads.keySet());
+    assertEquals(Set.of("owner/repo#2"), limiter.readyHeads.keySet());
   }
 
   @Test

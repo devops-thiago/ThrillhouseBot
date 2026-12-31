@@ -85,9 +85,9 @@ class GitHubAuthClientTest {
     authClient.getInstallationToken(43L);
 
     authClient.onInstallationChange(
-        new InstallationChange(InstallationChange.Kind.GONE, 42L, java.util.List.of()));
+        new InstallationChange(InstallationChange.Kind.GONE, 42L, List.of()));
     authClient.onInstallationChange(
-        new InstallationChange(InstallationChange.Kind.PERMISSIONS, 43L, java.util.List.of()));
+        new InstallationChange(InstallationChange.Kind.PERMISSIONS, 43L, List.of()));
     authClient.getInstallationToken(42L);
     authClient.getInstallationToken(43L);
 
@@ -129,13 +129,12 @@ class GitHubAuthClientTest {
     assertThrows(IllegalArgumentException.class, () -> authClient.getAuthHeader(42L, null));
     assertThrows(IllegalArgumentException.class, () -> authClient.getAuthHeader(42L, "  "));
 
-    var refused = new jakarta.ws.rs.WebApplicationException(422);
+    var refused = new WebApplicationException(422);
     when(appApi.createRepositoryToken(eq(42L), anyString())).thenThrow(refused);
     assertSame(
         refused,
         assertThrows(
-            jakarta.ws.rs.WebApplicationException.class,
-            () -> authClient.getAuthHeader(42L, "not-installed")));
+            WebApplicationException.class, () -> authClient.getAuthHeader(42L, "not-installed")));
 
     verify(appApi, never()).createInstallationToken(anyLong());
   }
@@ -161,7 +160,7 @@ class GitHubAuthClientTest {
     authClient.getAuthHeader(43L, "widgets");
 
     authClient.onInstallationChange(
-        new InstallationChange(InstallationChange.Kind.GONE, 42L, java.util.List.of()));
+        new InstallationChange(InstallationChange.Kind.GONE, 42L, List.of()));
     authClient.getAuthHeader(42L, "widgets");
     authClient.getAuthHeader(42L, "payroll");
     authClient.getAuthHeader(43L, "widgets");
@@ -239,8 +238,8 @@ class GitHubAuthClientTest {
    */
   @Test
   void theCacheMustLeaveRoomForAWholeModelCallBeforeTheTokenExpires() {
-    var githubExpiry = java.time.Duration.ofMinutes(60);
-    var longestSingleModelCall = java.time.Duration.ofMinutes(15);
+    var githubExpiry = Duration.ofMinutes(60);
+    var longestSingleModelCall = Duration.ofMinutes(15);
 
     var margin = githubExpiry.minus(GitHubAuthClient.TOKEN_TTL);
 
@@ -250,9 +249,9 @@ class GitHubAuthClientTest {
   }
 
   /** What GitHub answers a write with once the installation token behind it has expired. */
-  private static jakarta.ws.rs.WebApplicationException badCredentials() {
-    return new jakarta.ws.rs.WebApplicationException(
-        jakarta.ws.rs.core.Response.status(401)
+  private static WebApplicationException badCredentials() {
+    return new WebApplicationException(
+        Response.status(401)
             .entity("{\"message\":\"Bad credentials\",\"status\":\"401\"}")
             .build());
   }

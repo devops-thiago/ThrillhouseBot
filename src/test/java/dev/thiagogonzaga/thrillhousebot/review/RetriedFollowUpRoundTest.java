@@ -55,6 +55,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -423,7 +424,7 @@ class RetriedFollowUpRoundTest {
     for (var round : priorRounds) {
       jsons.add(mapper.writeValueAsString(round));
     }
-    var patches = new java.util.HashMap<String, String>();
+    var patches = new HashMap<String, String>();
     files.forEach(file -> patches.put(file.filename(), file.patch()));
     var resolver = new DiffLineResolver(patches);
     return ReviewContextLoader.ReviewContext.builder(files, () -> resolver)

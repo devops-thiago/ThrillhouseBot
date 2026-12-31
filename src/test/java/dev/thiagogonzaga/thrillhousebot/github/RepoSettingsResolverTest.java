@@ -26,7 +26,12 @@ import static org.mockito.Mockito.doThrow;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
+import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +39,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.kohsuke.github.GHContent;
 import org.kohsuke.github.GHFileNotFoundException;
+import org.kohsuke.github.GHRepository;
+import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -46,9 +54,9 @@ import org.mockito.MockitoAnnotations;
  */
 class RepoSettingsResolverTest {
 
-  @Mock private io.quarkiverse.githubapp.GitHubClientProvider clientProvider;
-  @Mock private org.kohsuke.github.GitHub gitHub;
-  @Mock private org.kohsuke.github.GHRepository repository;
+  @Mock private GitHubClientProvider clientProvider;
+  @Mock private GitHub gitHub;
+  @Mock private GHRepository repository;
   @Mock private ThrillhouseConfig config;
   @Mock private ThrillhouseConfig.ReviewConfig reviewConfig;
 
@@ -74,8 +82,8 @@ class RepoSettingsResolverTest {
     return new RepoSettingsResolver(config, clientProvider, currentTimeMs::get);
   }
 
-  private static org.kohsuke.github.GHContent content(String text) throws Exception {
-    var mock = mock(org.kohsuke.github.GHContent.class);
+  private static GHContent content(String text) throws Exception {
+    var mock = mock(GHContent.class);
     doReturn(text).when(mock).getContent();
     return mock;
   }
@@ -110,7 +118,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("docs/generated/**", "**/*.snap"), settings.ignoredFiles());
+      assertEquals(List.of("docs/generated/**", "**/*.snap"), settings.ignoredFiles());
       assertEquals(YML, settings.source());
     }
 
@@ -127,7 +135,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("vendored/**"), settings.ignoredFiles());
+      assertEquals(List.of("vendored/**"), settings.ignoredFiles());
       assertEquals(YAML, settings.source());
     }
 
@@ -137,7 +145,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("docs/generated/**", "**/*.snap"), settings.ignoredFiles());
+      assertEquals(List.of("docs/generated/**", "**/*.snap"), settings.ignoredFiles());
     }
 
     @Test
@@ -171,7 +179,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), settings.ignoredFiles());
+      assertEquals(List.of("kept/**"), settings.ignoredFiles());
     }
 
     @Test
@@ -197,7 +205,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), settings.ignoredFiles());
+      assertEquals(List.of("kept/**"), settings.ignoredFiles());
     }
 
     /**
@@ -211,7 +219,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("**/*.{js,ts}"), settings.ignoredFiles());
+      assertEquals(List.of("**/*.{js,ts}"), settings.ignoredFiles());
     }
 
     @Test
@@ -220,8 +228,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(
-          java.util.List.of("docs/**", "**/*.{snap,golden}", "build/"), settings.ignoredFiles());
+      assertEquals(List.of("docs/**", "**/*.{snap,golden}", "build/"), settings.ignoredFiles());
     }
 
     @Test
@@ -230,7 +237,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("weird}name", "kept/**"), settings.ignoredFiles());
+      assertEquals(List.of("weird}name", "kept/**"), settings.ignoredFiles());
     }
 
     /**
@@ -240,16 +247,15 @@ class RepoSettingsResolverTest {
     @Test
     void anUnclosedOpeningBraceDoesNotSwallowTheRestOfTheScalarList() throws Exception {
       assertEquals(
-          java.util.List.of("docs/**", " **/*.{js", " kept/**"),
+          List.of("docs/**", " **/*.{js", " kept/**"),
           RepoSettingsParser.splitPatternList("docs/**, **/*.{js, kept/**"));
-      assertEquals(
-          java.util.List.of("a{b,c}", " d{e"), RepoSettingsParser.splitPatternList("a{b,c}, d{e"));
+      assertEquals(List.of("a{b,c}", " d{e"), RepoSettingsParser.splitPatternList("a{b,c}, d{e"));
       stubFile(YML, "review:\n  ignored-files: \"docs/**, **/*.{js, kept/**\"\n");
 
       var settings = resolve();
 
       assertTrue(
-          settings.ignoredFiles().containsAll(java.util.List.of("docs/**", "kept/**")),
+          settings.ignoredFiles().containsAll(List.of("docs/**", "kept/**")),
           settings.ignoredFiles().toString());
     }
   }
@@ -277,7 +283,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), settings.ignoredFiles());
+      assertEquals(List.of("kept/**"), settings.ignoredFiles());
       assertEquals("second", settings.coverageArtifact(), "the last occurrence wins");
       assertEquals(YML, settings.source());
     }
@@ -296,7 +302,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), settings.ignoredFiles());
+      assertEquals(List.of("kept/**"), settings.ignoredFiles());
     }
   }
 
@@ -323,7 +329,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("generated/**", "**/*.snap"), settings.ignoredFiles());
+      assertEquals(List.of("generated/**", "**/*.snap"), settings.ignoredFiles());
     }
 
     @Test
@@ -447,7 +453,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("docs/generated/**"), settings.ignoredFiles());
+      assertEquals(List.of("docs/generated/**"), settings.ignoredFiles());
       assertEquals(1, settings.pathInstructions().size());
     }
 
@@ -499,7 +505,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), scopedPaths(settings));
+      assertEquals(List.of("kept/**"), scopedPaths(settings));
     }
 
     @Test
@@ -534,7 +540,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("kept/**"), scopedPaths(settings));
+      assertEquals(List.of("kept/**"), scopedPaths(settings));
     }
 
     @Test
@@ -550,7 +556,7 @@ class RepoSettingsResolverTest {
 
       var settings = assertDoesNotThrow(RepoSettingsResolverTest.this::resolve);
 
-      assertEquals(java.util.List.of("docs/generated/**"), settings.ignoredFiles());
+      assertEquals(List.of("docs/generated/**"), settings.ignoredFiles());
       assertTrue(settings.pathInstructions().isEmpty());
     }
 
@@ -562,7 +568,7 @@ class RepoSettingsResolverTest {
       assertEquals(RepoSettings.EMPTY, resolve());
     }
 
-    private java.util.List<String> scopedPaths(RepoSettings settings) {
+    private List<String> scopedPaths(RepoSettings settings) {
       return settings.pathInstructions().stream().map(RepoSettings.PathInstructions::path).toList();
     }
   }
@@ -598,13 +604,13 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("docs/generated/**"), settings.ignoredFiles());
+      assertEquals(List.of("docs/generated/**"), settings.ignoredFiles());
       assertEquals("jacoco-xml", settings.coverageArtifact());
     }
 
     @Test
     void aNullArtifactNameNormalizesToNoArtifact() {
-      var settings = new RepoSettings(java.util.List.of(), java.util.List.of(), null, YML);
+      var settings = new RepoSettings(List.of(), List.of(), null, YML);
 
       assertEquals(
           "",
@@ -738,10 +744,10 @@ class RepoSettingsResolverTest {
       assertEquals("", threeArg.language());
       assertEquals("", fourArg.language());
       assertEquals("", nullLang.language());
-      assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize(null));
-      assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize("  "));
+      assertEquals(Optional.of(""), ReviewLanguage.normalize(null));
+      assertEquals(Optional.of(""), ReviewLanguage.normalize("  "));
       var supportedTags = ReviewLanguage.SUPPORTED_TAGS;
-      assertEquals(java.util.Set.of("pt-BR"), supportedTags);
+      assertEquals(Set.of("pt-BR"), supportedTags);
     }
   }
 
@@ -887,7 +893,7 @@ class RepoSettingsResolverTest {
 
     @Test
     void repositoryResolutionFailureReturnsEmpty() throws Exception {
-      doThrow(new java.io.IOException("boom")).when(gitHub).getRepository(anyString());
+      doThrow(new IOException("boom")).when(gitHub).getRepository(anyString());
 
       assertEquals(RepoSettings.EMPTY, resolve());
     }
@@ -904,8 +910,8 @@ class RepoSettingsResolverTest {
 
     @Test
     void ioExceptionOnReadIsTreatedAsReadFailed() throws Exception {
-      var bad = mock(org.kohsuke.github.GHContent.class);
-      doThrow(new java.io.IOException("io")).when(bad).getContent();
+      var bad = mock(GHContent.class);
+      doThrow(new IOException("io")).when(bad).getContent();
       doReturn(bad).when(repository).getFileContent(YML, DEFAULT_BRANCH);
       stubMissing(YAML);
 
@@ -919,20 +925,20 @@ class RepoSettingsResolverTest {
 
       var settings = assertDoesNotThrow(RepoSettingsResolverTest.this::resolve);
 
-      assertEquals(java.util.List.of("from-yaml/**"), settings.ignoredFiles());
+      assertEquals(List.of("from-yaml/**"), settings.ignoredFiles());
       assertEquals(YAML, settings.source());
     }
 
     @Test
     void nullContentIsTreatedAsAbsent() throws Exception {
-      var nullContent = mock(org.kohsuke.github.GHContent.class);
+      var nullContent = mock(GHContent.class);
       doReturn(null).when(nullContent).getContent();
       doReturn(nullContent).when(repository).getFileContent(YML, DEFAULT_BRANCH);
       stubFile(YAML, "review:\n  ignored-files:\n    - \"from-yaml/**\"\n");
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("from-yaml/**"), settings.ignoredFiles());
+      assertEquals(List.of("from-yaml/**"), settings.ignoredFiles());
     }
 
     @Test
@@ -1012,7 +1018,7 @@ class RepoSettingsResolverTest {
           new RepoSettingsResolver(config, clientProvider)
               .resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
 
-      assertEquals(java.util.List.of("gen/**"), settings.ignoredFiles());
+      assertEquals(List.of("gen/**"), settings.ignoredFiles());
       assertEquals(YML, settings.source());
     }
 
@@ -1038,12 +1044,12 @@ class RepoSettingsResolverTest {
       var resolver = resolver();
 
       assertEquals(
-          java.util.List.of("gen/**"),
+          List.of("gen/**"),
           resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID).ignoredFiles());
       verify(repository, times(1)).getFileContent(YML, DEFAULT_BRANCH);
 
       assertEquals(
-          java.util.List.of("gen/**"),
+          List.of("gen/**"),
           resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID).ignoredFiles());
       verify(repository, times(1)).getFileContent(YML, DEFAULT_BRANCH);
 
@@ -1054,7 +1060,7 @@ class RepoSettingsResolverTest {
 
     @Test
     void cachesAreKeyedPerRepository() throws Exception {
-      var otherRepository = mock(org.kohsuke.github.GHRepository.class);
+      var otherRepository = mock(GHRepository.class);
       doReturn(repository).when(gitHub).getRepository(OWNER + "/" + REPO);
       doReturn(otherRepository).when(gitHub).getRepository(OWNER + "/other");
       stubFile(YML, "review:\n  ignored-files:\n    - \"gen/**\"\n");
@@ -1064,10 +1070,10 @@ class RepoSettingsResolverTest {
       var resolver = resolver();
 
       assertEquals(
-          java.util.List.of("gen/**"),
+          List.of("gen/**"),
           resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID).ignoredFiles());
       assertEquals(
-          java.util.List.of("other/**"),
+          List.of("other/**"),
           resolver.resolve(OWNER, "other", DEFAULT_BRANCH, INSTALLATION_ID).ignoredFiles());
     }
 
@@ -1122,7 +1128,7 @@ class RepoSettingsResolverTest {
 
       var settings = resolve();
 
-      assertEquals(java.util.List.of("from-yaml/**"), settings.ignoredFiles());
+      assertEquals(List.of("from-yaml/**"), settings.ignoredFiles());
     }
 
     /**
@@ -1210,7 +1216,7 @@ class RepoSettingsResolverTest {
     @Test
     void aServerErrorIsAFailedReadAndIsNotCached() throws Exception {
       doThrow(
-              new org.kohsuke.github.HttpException(
+              new HttpException(
                   "server error", 503, "Service Unavailable", "https://api.github.com"))
           .when(repository)
           .getFileContent(YML, DEFAULT_BRANCH);
@@ -1304,7 +1310,7 @@ class RepoSettingsResolverTest {
     yaml.append("review:\n  ignored-files: [kept/**]\n");
 
     assertTimeoutPreemptively(
-        java.time.Duration.ofSeconds(10),
+        Duration.ofSeconds(10),
         () -> assertEquals(RepoSettings.EMPTY, RepoSettingsParser.parse(yaml.toString(), "l.yml")));
   }
 
@@ -1313,7 +1319,6 @@ class RepoSettingsResolverTest {
   void keepsADocumentWhoseSharedAliasesStaySmall() {
     var yaml = "review: &r\n  ignored-files: [kept/**]\nagain: [*r, *r, [*r, *r]]\n";
 
-    assertEquals(
-        java.util.List.of("kept/**"), RepoSettingsParser.parse(yaml, "d.yml").ignoredFiles());
+    assertEquals(List.of("kept/**"), RepoSettingsParser.parse(yaml, "d.yml").ignoredFiles());
   }
 }

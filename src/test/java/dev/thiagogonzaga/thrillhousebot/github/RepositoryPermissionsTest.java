@@ -18,18 +18,19 @@ package dev.thiagogonzaga.thrillhousebot.github;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.Test;
 import org.kohsuke.github.GHPermissionType;
 
 /** Who may act through the bot (#1221): write, maintain and admin may; triage and read may not. */
 class RepositoryPermissionsTest {
 
-  @org.junit.jupiter.api.Test
+  @Test
   void adminAndWriteAct() {
     assertTrue(RepositoryPermissions.canAct(GHPermissionType.ADMIN));
     assertTrue(RepositoryPermissions.canAct(GHPermissionType.WRITE));
   }
 
-  @org.junit.jupiter.api.Test
+  @Test
   void readAndNoneDoNotAct() {
     assertFalse(RepositoryPermissions.canAct(GHPermissionType.READ));
     assertFalse(RepositoryPermissions.canAct(GHPermissionType.NONE));
@@ -37,7 +38,7 @@ class RepositoryPermissionsTest {
     assertFalse(RepositoryPermissions.canAct(null));
   }
 
-  @org.junit.jupiter.api.Test
+  @Test
   void noAnswerGrantsNothing() {
     assertFalse(RepositoryPermissions.canAct(null));
   }

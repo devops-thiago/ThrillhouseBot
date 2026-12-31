@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for the PR-context bound applied on the verification call (#736). */
@@ -55,7 +57,7 @@ class PrContextBudgetTest {
   void theSameDescriptionKeepsTheSameTextUnderEveryFence() {
     // #1627 review: the block arrives fenced afresh on each review. With its fences sized at the
     // fixed width, how much of the description survives does not depend on the draw.
-    var kept = new java.util.HashSet<String>();
+    var kept = new HashSet<String>();
     for (int i = 0; i < 100; i++) {
       var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
       var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
@@ -225,10 +227,6 @@ class PrContextBudgetTest {
     var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
 
     var body = bounded.substring(0, bounded.length() - PrContextBudget.TRUNCATION_NOTICE.length());
-    assertEquals(
-        body,
-        new String(
-            body.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-            java.nio.charset.StandardCharsets.UTF_8));
+    assertEquals(body, new String(body.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
   }
 }

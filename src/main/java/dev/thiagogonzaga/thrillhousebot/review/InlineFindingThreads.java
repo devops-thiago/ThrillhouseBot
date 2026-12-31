@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -285,8 +286,8 @@ final class InlineFindingThreads {
       Function<Finding, String> provenance) {
 
     CommentTarget {
-      basis = java.util.Objects.requireNonNullElse(basis, NO_BASIS);
-      provenance = java.util.Objects.requireNonNullElse(provenance, NO_PROVENANCE);
+      basis = Objects.requireNonNullElse(basis, NO_BASIS);
+      provenance = Objects.requireNonNullElse(provenance, NO_PROVENANCE);
     }
 
     CommentTarget(

@@ -1,53 +1,46 @@
 # Releasing
 
-How a release is prepared on a release branch, how the tag flows through CI, and
+How a release is prepared on `main`, how the tag flows through CI, and
 how the version bump after it works.
 
 ## Preparing a release
 
-A minor or major release is prepared on its own branch, `release/vX.Y.Z`, cut
-from `main`. A patch release does not need one: its pull requests are
-squash-merged straight into `main`.
+A release is prepared on `main`, minor and major ones included. Pull requests
+are squash-merged into it, the release-preparation pull request too. A
+`release/**` branch is cut only for a pre-release line, for a line with
+long-term support, or to backport a fix to an older line. The `release` ruleset
+protects it: changes go in through squash-merged pull requests with signed
+commits, and it cannot be deleted or force-pushed. The ruleset has no required
+checks, so hold each pull request to the `main` bar before merging: CI green and
+the ThrillhouseBot review approved on the final head.
 
-Pull requests are squash-merged into `main` and into release branches. The only
-rebase merge is the release pull request from `release/vX.Y.Z` into `main`, so
-that each change keeps its own commit on `main`. Preserve a DCO sign-off
-matching the resulting squash commit's author. GitHub's verified signature
-alone does not satisfy DCO. Check the complete release range before marking
-the release pull request ready: the DCO job checks its history again, including
-commits from bot-authored pull requests.
+Each squash commit needs a DCO sign-off that matches its author. GitHub's
+verified signature alone does not satisfy DCO.
 
-1. Create `release/vX.Y.Z` from `main`. The `release` ruleset protects every
-   `release/**` branch: changes go in through pull requests, squash-merged,
-   with signed commits, and the branch cannot be deleted or force-pushed.
-2. Open the milestone's pull requests against `release/vX.Y.Z`. CI and
-   Dependency Review run on them as they do for `main`. The ruleset has no
-   required checks, so hold each one to the `main` bar before merging: CI
-   green and the ThrillhouseBot review approved on the final head.
-3. Open a release-preparation pull request into the release branch. It sets
-   the release version in `pom.xml`, renames `## [Unreleased]` in
-   `CHANGELOG.md` to `## [X.Y.Z] — YYYY-MM-DD` with an empty `## [Unreleased]`
-   left above it, and freezes the outgoing docs version (see
-   [Freezing the docs version](#freezing-the-docs-version)).
-4. Documentation updates for the release also go into the release branch,
-   before the release pull request is opened. In `docs/UPGRADING.md`, the part
-   headed "The release after ..." gets the new version as its heading.
-5. Open the release pull request from `release/vX.Y.Z` into `main`. `main`
-   requires `format`, `test`, `frontend`, `trivy`, `dependency-review` and
-   `dco` to pass, one approving review from a code owner, and every review thread
-   resolved.
-6. Merge it with a rebase merge, which puts each squashed pull request from
-   the release branch on `main` as its own commit.
-7. Wait for CI on `main` to finish. It publishes the images that the release
+1. Merge the milestone's pull requests into `main`. `main` requires `format`,
+   `test`, `frontend`, `trivy`, `dependency-review` and `dco` to pass, one
+   approving review from a code owner, and every review thread resolved.
+2. Open a release-preparation pull request into `main`. It sets the release
+   version and `project.build.outputTimestamp` in `pom.xml`, renames
+   `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` with an
+   empty `## [Unreleased]` left above it, and freezes the outgoing docs version
+   (see [Freezing the docs version](#freezing-the-docs-version)). It can be
+   opened early as a draft that takes in `main` as the last pull requests land;
+   the heading and the date come last, since those pull requests still add to
+   `## [Unreleased]`.
+3. Put the documentation updates for the release in the same pull request. In
+   `docs/UPGRADING.md`, the part headed "The release after ..." gets the new
+   version as its heading.
+4. Merge it. The tag goes on this merge commit, not on a later one.
+5. Wait for CI on `main` to finish. It publishes the images that the release
    workflow promotes, tagged with the commit SHA, and attaches the provenance
    the release workflow asks for. Do not re-run that CI run's `docker` job once
    it has passed: a re-run rebuilds the images under the same tags.
-8. Tag the last commit the rebase put on `main` as `vX.Y.Z` with a signed
-   tag and push it. That starts the release workflow. The workflow refuses a
+6. Tag that merge commit as `vX.Y.Z` with a signed tag and push it. That starts the release workflow. The workflow refuses a
    tag that is unsigned, lightweight, or on a commit that is not on `main`.
 
    ```bash
-   git tag -s vX.Y.Z -m vX.Y.Z <last-release-commit>
+   git tag -s vX.Y.Z -m vX.Y.Z <merge-commit>
    git tag -v vX.Y.Z
    git push origin vX.Y.Z
    ```

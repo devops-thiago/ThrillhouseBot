@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -732,7 +733,7 @@ class DiffBudgetPlannerTest {
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
     assertEquals(VerificationCoverage.EMPTY, plan.verificationCoverage());
     assertEquals(ReasoningStepDown.NONE, plan.reasoningStepDown());
-    assertEquals(java.util.Map.of(), plan.callFailureCauses());
+    assertEquals(Map.of(), plan.callFailureCauses());
   }
 
   @Test
@@ -793,7 +794,7 @@ class DiffBudgetPlannerTest {
   @Test
   void aPlanBuiltWithItsOwnStepDownSlotKeepsThatInstanceLive() {
     var stepDown = new ReasoningStepDown(false, true);
-    var live = new java.util.concurrent.atomic.AtomicReference<>(stepDown);
+    var live = new AtomicReference<>(stepDown);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live,
@@ -811,7 +812,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithItsOwnDegradationSlotKeepsThatInstanceLive() {
-    var live = new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
+    var live = new AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, live, null, null,
@@ -945,6 +946,26 @@ class DiffBudgetPlannerTest {
         "a patch-less file is never packed, budget or no budget");
     assertTrue(plan.omittedFiles().isEmpty(), "nothing exceeded a budget that was never set");
     assertTrue(plan.truncated(), "a file the model never read holds APPROVE");
+  }
+
+  @Test
+  void aSpecialTokenMarkerInTheDiffOrTheDescriptionIsPlanned() {
+    when(reviewConfig.maxInputTokens()).thenReturn(48000);
+    when(reviewConfig.outputBufferTokens()).thenReturn(8000);
+    when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
+    when(reviewConfig.maxAiCalls()).thenReturn(4);
+    var marked =
+        file("Alpha.java", 1, "@@ -1 +1,2 @@\n+String end = \"<|endoftext|>\";\n int kept;\n");
+    var inputs =
+        PromptInputs.builder()
+            .reviewSystemPrompt("system")
+            .prContext("Strips <|endoftext|> from the answer.")
+            .build();
+
+    var plan = planner.plan(List.of(marked), inputs);
+
+    assertEquals(List.of("Alpha.java"), coveredFilenames(plan));
+    assertFalse(plan.truncated());
   }
 
   @Test
@@ -1275,7 +1296,7 @@ class DiffBudgetPlannerTest {
     // here, which the monolith's larger overhead does not allow.
     var f1 = file("dir/f1.java", 5, patch(5));
     var f2 = file("dir/f2.java", 5, patch(5));
-    var routed = PrReviewPrompts.reviewSystemPrompt(java.util.Set.of());
+    var routed = PrReviewPrompts.reviewSystemPrompt(Set.of());
     var routedOverhead =
         tokenCounter.estimateTokens(
             routed

@@ -29,6 +29,8 @@ import dev.thiagogonzaga.thrillhousebot.review.FindingFeedback;
 import dev.thiagogonzaga.thrillhousebot.review.FindingFeedbackService;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearning;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipEmitter;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.junit.QuarkusTest;
@@ -106,7 +108,7 @@ class DashboardResourceTest extends ReviewSessionTestSupport {
   private static final String TWO_TOKEN = "two-installations-token";
   private static final String EMPTY_TOKEN = "empty-scope-token";
 
-  @Inject dev.thiagogonzaga.thrillhousebot.review.ReviewSkipEmitter skipEmitter;
+  @Inject ReviewSkipEmitter skipEmitter;
 
   private void stubTwoInstallations() {
     when(sessionValidator.repositoryScope(TWO_TOKEN)).thenReturn(TWO_INSTALLATIONS);
@@ -239,20 +241,8 @@ class DashboardResourceTest extends ReviewSessionTestSupport {
   @Test
   void skipCountersShowOnlyInstallationsWhoseWideViewsTheLoginMaySee() {
     stubTwoInstallations();
-    skipEmitter.recordSkip(
-        dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason.DRAFT,
-        4242L,
-        "acme",
-        "app",
-        1,
-        "d");
-    skipEmitter.recordSkip(
-        dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason.PAUSED,
-        4343L,
-        "globex",
-        "app",
-        1,
-        "p");
+    skipEmitter.recordSkip(ReviewSkipReason.DRAFT, 4242L, "acme", "app", 1, "d");
+    skipEmitter.recordSkip(ReviewSkipReason.PAUSED, 4343L, "globex", "app", 1, "p");
 
     given()
         .cookie(COOKIE_NAME, TWO_TOKEN)
