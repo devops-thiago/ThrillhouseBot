@@ -1591,8 +1591,11 @@ patterns know can still be quoted, and so can one that reads as a name or a
 word (`password: production`) outside `.env`, `.npmrc`, `.netrc` and properties
 files, or one that is a word with a mark in the middle of one line of JSON. In
 those four kinds of file the value of a credential-named key is hidden even when
-it is a plain word, also in a file of translated messages that is not named like
-one (`messages.properties`, `login_de.properties`). Replies to commands such as
+it is a plain word. The exception is a properties file named like one of
+translated messages (`messages.properties`, `login_de.properties`), where a
+plain word stays visible; translated messages under any other name are hidden
+like settings. Files matching `REVIEW_SECURITY_SCAN_SKIPPED_FILES` raise no
+finding, but their credentials are hidden too. Replies to commands such as
 `/improve` are not covered.
 
 A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a

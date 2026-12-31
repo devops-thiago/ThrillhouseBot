@@ -298,6 +298,18 @@ class CredentialRedactionsTest {
   }
 
   @Test
+  void aCredentialOfAFileTheScanSkipsIsHiddenWithoutAFinding() {
+    var name = "src/fixtures/.env";
+    var line = "GITHUB_TOKEN=" + fake.githubToken();
+    var response = ReviewResponse.builder().findings(List.of(quoting(name, line))).build();
+    var merged =
+        new SecurityScan(true, false, 3.5, List.of("**/fixtures/**"))
+            .merge(response, context(file(name, '+', line)), BOT);
+    assertEquals(1, merged.findings().size());
+    assertFalse(merged.toString().contains(line));
+  }
+
+  @Test
   void aFileNamedLikeAnExtensionIsNoProgram() {
     var value = fake.genericSecret(12);
     assertFalse(shown("java", "password=" + value).contains(value));

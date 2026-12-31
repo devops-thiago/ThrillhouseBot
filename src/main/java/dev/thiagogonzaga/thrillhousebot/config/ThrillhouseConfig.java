@@ -880,7 +880,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated globs the scan skips on top of the review's ignore list, for fixtures and
-     * snapshots where token-shaped sample data is expected.
+     * snapshots where token-shaped sample data is expected. No finding is raised on them, but a
+     * credential they hold is still hidden in what the review writes.
      */
     @WithName("skipped-files")
     @WithDefault(

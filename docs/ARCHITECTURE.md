@@ -405,7 +405,8 @@ summary's review-scope note counts the suppressed lines and names the first 30 b
 marker (`SecurityScan.formatWaivers`). The note reuses the scan the merge ran
 (`SecurityScan.scanOnce`). `REVIEW_SECURITY_SCAN_SKIPPED_FILES` excludes fixture paths.
 
-`SecurityScan` also scrubs what the review writes, whatever those two settings say.
+`SecurityScan` also scrubs what the review writes, whatever those two settings say, and reads the
+files `REVIEW_SECURITY_SCAN_SKIPPED_FILES` excludes from the rules for it.
 `CredentialRedactions` collects the credentials of the patches, reading more forms than the rules
 do since it raises nothing: values without quotes in configuration files, `.netrc` passwords and npm
 tokens, on removed and context lines too. The merge replaces them in the findings and status notes,
