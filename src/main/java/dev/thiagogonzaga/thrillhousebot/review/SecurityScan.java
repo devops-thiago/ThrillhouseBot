@@ -133,6 +133,9 @@ public class SecurityScan {
   /** Exempts a line (or the line below it) from the IaC rules. */
   static final String ALLOW_IAC_MARKER = "thrillhousebot:allow-iac";
 
+  /** The blob Git gives a file with no content, under any name. */
+  static final String EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
   /**
    * Rule words a model title needs, besides the deduplicator's own title match, to count as the
    * same defect. One is not enough: the topic sets are ordinary words ("network", "token", "open"),
@@ -1147,7 +1150,9 @@ public class SecurityScan {
    * The class of {@code file}, a withheld one. A file on the skip list is the operator's choice and
    * no gap. Of the others, one GitHub gave no patch for was not read: that is a gap unless the file
    * is removed, which leaves nothing to read, or the key file rule reported it by its name, or it
-   * has no line added or removed and is no key file, so it is empty. A pure rename is not among the
+   * is empty. GitHub gives a binary file, and a change of mode alone, the shape of an empty file,
+   * no patch and no line added or removed, under any name, so only the {@link #EMPTY_BLOB} tells an
+   * empty file apart; a file without a blob name counts as not read. A pure rename is not among the
    * reviewable files, so it is not asked about.
    */
   private List<String> coverageClass(
@@ -1159,12 +1164,8 @@ public class SecurityScan {
       return skipped;
     }
     boolean noPatch = file.patch() == null || file.patch().isBlank();
-    // With no line added or removed GitHub gives no patch because the file has none to show: an
-    // empty file. Only a key file may be binary, which GitHub reports with the same zero counts,
-    // as it does a change of its mode alone.
-    boolean mayHoldContent =
-        file.additions() + file.deletions() > 0 || WithheldFiles.isKeyFile(file.filename());
-    return noPatch && mayHoldContent && !"removed".equals(file.status()) && !addsKeyFile(file)
+    boolean empty = file.additions() + file.deletions() == 0 && EMPTY_BLOB.equals(file.sha());
+    return noPatch && !empty && !"removed".equals(file.status()) && !addsKeyFile(file)
         ? unread
         : checked;
   }

@@ -269,11 +269,13 @@ class WithheldFilesReviewTest {
         result.summaryMarkdown());
   }
 
+  /** The blob of a file with no content, which is the only file GitHub's shape proves empty. */
+  private static final String EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
   @Test
   void anEmptySettingsFileHasNothingToReadAndIsNoGap() {
-    // GitHub gives no patch for a file with no line: there is nothing in it to check.
-    var added = FileDiff.builder(".env").status("added").build();
-    var emptied = FileDiff.builder("web/.npmrc").status("modified").build();
+    var added = FileDiff.builder(".env").status("added").sha(EMPTY_BLOB).build();
+    var emptied = FileDiff.builder("web/.npmrc").status("modified").sha(EMPTY_BLOB).build();
 
     var result = cleanVerdict(scanSkipping(), app(), added, emptied);
 
@@ -282,6 +284,33 @@ class WithheldFilesReviewTest {
     assertTrue(
         result.summaryMarkdown().contains("2 files checked by fixed rules only"),
         result.summaryMarkdown());
+  }
+
+  @Test
+  void aSettingsFileWithNoPatchThatIsNotTheEmptyBlobHoldsApproval() {
+    // GitHub gives a binary file, a .env saved as UTF-16 say, the shape of an empty one.
+    var binary = FileDiff.builder(".env").status("added").sha("0".repeat(40)).build();
+    var unknown = FileDiff.builder("web/.npmrc").status("modified").build();
+
+    var result = cleanVerdict(scanSkipping(), app(), binary, unknown);
+
+    assertEquals(ReviewState.COMMENT, result.reviewState());
+    assertEquals(List.of(".env", "web/.npmrc"), result.truncation().patchlessFileNames());
+  }
+
+  @Test
+  void aBinaryFileARepositoryPatternWithholdsHoldsApprovalWhateverItsName() {
+    var store =
+        FileDiff.builder("android/release.keystore").status("modified").sha("1".repeat(40)).build();
+    var formatterWithIt =
+        new ReviewDiffFormatter(List.of(), 0, List.of("*.keystore"))
+            .withheld(RepoSettings.EMPTY)
+            .screen(List.of(app(), store));
+
+    var coverage = scanSkipping().withheldCoverage(formatterWithIt.files());
+
+    assertEquals(List.of("android/release.keystore"), coverage.unread());
+    assertEquals(SecurityScan.EMPTY_BLOB, EMPTY_BLOB);
   }
 
   @Test
@@ -583,7 +612,7 @@ class WithheldFilesReviewTest {
             .summaryMarkdown()
             .contains(
                 "This repository's own list of files to withhold from AI review could not be"
-                    + " read, so only the deployment's list was applied"),
+                    + " fully read, so a file only it names may have been sent"),
         unread.summaryMarkdown());
     assertEquals(ReviewState.APPROVE, unread.reviewState());
     assertFalse(read.summaryMarkdown().contains("could not be read"), read.summaryMarkdown());

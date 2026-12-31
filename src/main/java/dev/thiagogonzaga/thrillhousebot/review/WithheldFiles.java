@@ -384,13 +384,14 @@ public final class WithheldFiles {
   }
 
   /**
-   * The scope note of a review that could not read the repository's own list and knew none from an
-   * earlier read: a file only that list names was sent. Empty when the list was read.
+   * The scope note of a review that could not read all of the repository's own list and knew none
+   * from an earlier read: a file only the part not read names was sent. The wording holds whether
+   * no name of the config was read or a later one was. Empty when the list was read.
    */
   static String formatUnreadList(RepoSettings settings) {
     return settings.withheldFilesUnread()
-        ? "This repository's own list of files to withhold from AI review could not be read, so"
-            + " only the deployment's list was applied\n"
+        ? "This repository's own list of files to withhold from AI review could not be fully"
+            + " read, so a file only it names may have been sent\n"
         : "";
   }
 
