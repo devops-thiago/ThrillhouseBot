@@ -948,6 +948,26 @@ class DiffBudgetPlannerTest {
   }
 
   @Test
+  void aSpecialTokenMarkerInTheDiffOrTheDescriptionIsPlanned() {
+    when(reviewConfig.maxInputTokens()).thenReturn(48000);
+    when(reviewConfig.outputBufferTokens()).thenReturn(8000);
+    when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
+    when(reviewConfig.maxAiCalls()).thenReturn(4);
+    var marked =
+        file("Alpha.java", 1, "@@ -1 +1,2 @@\n+String end = \"<|endoftext|>\";\n int kept;\n");
+    var inputs =
+        PromptInputs.builder()
+            .reviewSystemPrompt("system")
+            .prContext("Strips <|endoftext|> from the answer.")
+            .build();
+
+    var plan = planner.plan(List.of(marked), inputs);
+
+    assertEquals(List.of("Alpha.java"), coveredFilenames(plan));
+    assertFalse(plan.truncated());
+  }
+
+  @Test
   void configDrivenPlanSizesOverheadFromThePromptInputs() {
     when(reviewConfig.maxInputTokens()).thenReturn(200_000);
     when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
