@@ -1597,14 +1597,40 @@ class RepoSettingsResolverTest {
     }
 
     @Test
-    void aLaterNameAfterOneTooLargeToReadAddsToTheListKept() throws Exception {
+    void aLaterNameAfterOneTooLargeToReadAddsToTheListKeptAndIsRememberedBriefly()
+        throws Exception {
       var resolver = afterReadingTheList();
       tooLarge(YML);
       stubFile(YAML, OTHER);
 
       var settings = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      var again = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
 
       assertEquals(List.of("config/secrets.yml", "other/**"), settings.withheldFiles());
+      assertEquals(settings, again);
+      // A file that stays too large is a lasting state: it is not asked for on every review.
+      verify(repository, times(1)).getFileContent(YAML, DEFAULT_BRANCH);
+      currentTimeMs.addAndGet(RepoSettingsResolver.NEGATIVE_CACHE_TTL_MS + 1);
+      resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      verify(repository, times(2)).getFileContent(YAML, DEFAULT_BRANCH);
+      // The list kept is still the one the first name gave.
+      stubMissing(YAML);
+      currentTimeMs.addAndGet(RepoSettingsResolver.NEGATIVE_CACHE_TTL_MS + 1);
+      assertEquals(
+          List.of("config/secrets.yml"),
+          resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID).withheldFiles());
+    }
+
+    @Test
+    void aLaterNameAfterOneThatFailedIsStillNotRemembered() throws Exception {
+      serverError(YML);
+      stubFile(YAML, OTHER);
+      var resolver = resolver();
+
+      resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+
+      verify(repository, times(2)).getFileContent(YML, DEFAULT_BRANCH);
       assertEquals(0, resolver.cache.size());
     }
 

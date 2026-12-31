@@ -182,7 +182,7 @@ public class RepoSettingsResolver {
         continue;
       }
       if (unreadable || notGiven) {
-        return afterAnUnreadName(fetched.settings(), cacheKey, path);
+        return afterAnUnreadName(fetched.settings(), cacheKey, path, unreadable);
       }
       var settings = withItsWithheldList(fetched, cacheKey);
       cache.put(cacheKey, new CachedSettings(settings, clock.getAsLong() + CACHE_TTL_MS));
@@ -274,19 +274,29 @@ public class RepoSettingsResolver {
   /**
    * The settings a later name of the chain gave after an earlier name could not be read or was not
    * given. The earlier name is the one the repository's list was kept from, so the later file's
-   * list does not stand for the repository's: it is added to the list kept, replaces nothing and is
-   * not remembered, and with no list kept the result is marked, since what the earlier name lists
-   * is not known.
+   * list does not stand for the repository's: it is added to the list kept and replaces nothing,
+   * and with no list kept the result is marked, since what the earlier name lists is not known.
+   *
+   * <p>A name that is there and not given, one over the size GitHub returns say, stays so until it
+   * is changed, so the result is remembered as briefly as a missing config is. After a read that
+   * {@code failed} nothing is remembered: the next resolve asks again (#481).
    */
-  private RepoSettings afterAnUnreadName(RepoSettings later, String cacheKey, String path) {
+  private RepoSettings afterAnUnreadName(
+      RepoSettings later, String cacheKey, String path, boolean failed) {
     log.warn(
-        "Using repository config {} for {} for this review only: an earlier name could not be read",
+        "Using repository config {} for {}, {}: an earlier name could not be read",
         path,
-        cacheKey);
+        cacheKey,
+        failed ? "for this review only" : "re-checked shortly");
     var kept = keptWithheldList(cacheKey);
     var list = new LinkedHashSet<String>(kept == null ? List.of() : kept);
     list.addAll(later.withheldFiles());
-    return later.withWithheldFiles(List.copyOf(list), kept == null);
+    var settings = later.withWithheldFiles(List.copyOf(list), kept == null);
+    if (!failed) {
+      cache.put(cacheKey, new CachedSettings(settings, clock.getAsLong() + NEGATIVE_CACHE_TTL_MS));
+      sweepExpiredEntries();
+    }
+    return settings;
   }
 
   /**
