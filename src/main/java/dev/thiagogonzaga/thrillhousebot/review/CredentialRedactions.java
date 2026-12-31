@@ -47,19 +47,33 @@ final class CredentialRedactions {
   static final double UNQUOTED_ENTROPY_BAR = 2.5;
 
   /**
-   * A credential-named key, an operator, then a value: quoted (group 1 or 2) or not (group 3),
-   * which is also how a password that opens with a quote reads. The credential word ends where the
-   * next lower-case letter does not carry it on, so {@code max_tokens} and {@code tokenizer} are no
-   * such key. Every run is bounded and possessive, and the search starts only at a credential word,
-   * so a line is read in linear time.
+   * A credential-named key and its operator. The credential word ends where no letter carries it
+   * on, so {@code max_tokens}, {@code tokenizer} and {@code PASSENGER_ENV} are no such key. Every
+   * run is bounded and possessive, and the search starts only at a credential word, so a line is
+   * read in linear time.
+   */
+  private static final String KEY =
+      "(?:(?i:"
+          + SecretScanner.CREDENTIAL_WORD
+          + "|secretkey|passphrase|pwd|_auth)|(?<![A-Za-z])(?i:pass))(?![a-z])(?!(?<=[A-Z])[A-Z])"
+          + "[\\w.-]{0,40}+[\"']?\\s{0,4}+";
+
+  /**
+   * A {@link #KEY} with a value of one run: quoted (the groups {@code double} and {@code single})
+   * or not ({@code bare}), which is also how a password that opens with a quote reads.
    */
   private static final Pattern ASSIGNMENT =
       Pattern.compile(
-          "(?:(?i:"
-              + SecretScanner.CREDENTIAL_WORD
-              + "|passphrase|pwd|_auth)|(?<![A-Za-z])(?i:pass))(?![a-z])"
-              + "[\\w.-]{0,40}+[\"']?\\s{0,4}+(?<operator>:=|=>|=|:)\\s{0,4}+"
-              + "(?:\"(?<double>[^\"\\s]{8,1000}+)\"|'(?<single>[^'\\s]{8,1000}+)'|(?<bare>\\S{8,1000}+))");
+          KEY
+              + "(?::=|=>|=|:)\\s{0,4}+"
+              + "(?:\"(?<double>[^\"\\s]{8,1000}+)\"|'(?<single>[^'\\s]{8,1000}+)'"
+              + "|(?<bare>\\S{8,1000}+))");
+
+  /** A {@link #KEY} of a settings file, whose value is the rest of the line. */
+  private static final Pattern SETTING = Pattern.compile(KEY + "(?<operator>[=:])\\s{0,4}+");
+
+  /** Where a comment starts after a value. */
+  private static final Pattern TRAILING_COMMENT = Pattern.compile("\\s#");
 
   /**
    * What may close a value without quotes in an inline map or a statement, and is not part of it.
@@ -119,7 +133,16 @@ final class CredentialRedactions {
           "audience",
           "issuer",
           "scope",
-          "scopes");
+          "scopes",
+          "store",
+          "backend",
+          "claim",
+          "validity",
+          "seconds",
+          "minutes",
+          "hours",
+          "days",
+          "millis");
 
   /**
    * A key that ends by naming a property of a credential, not the credential itself: {@code
@@ -140,7 +163,6 @@ final class CredentialRedactions {
   /** The shortest value hidden; one below eight characters only where it stands alone. */
   private static final int SHORTEST = 6;
 
-  private static final String OPERATOR = "operator";
   private static final String DOUBLE_QUOTED = "double";
   private static final String SINGLE_QUOTED = "single";
   private static final String BARE = "bare";
@@ -167,18 +189,26 @@ final class CredentialRedactions {
               + "\\s{1,20}+password\\s"
               + "|^\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+$");
 
-  private static final Set<String> PROSE_EXTENSIONS = Set.of("md", "mdx", "adoc", "rst");
-
   private static final Set<String> DATA_EXTENSIONS = Set.of("yaml", "yml", "json");
 
-  /** {@code .env} in all its forms, {@code .npmrc}, and properties but for translated messages. */
-  private static final Pattern SETTINGS_FILE =
-      Pattern.compile(
-          "\\.env(?:[.-].*)?|.*\\.env|\\.npmrc"
-              + "|(?!.*(?:messages|labels|i18n|_[a-z]{2}\\.properties$)).*\\.properties");
+  private static final Pattern NETRC_FILE =
+      Pattern.compile("[._]?netrc(?:\\.(?:txt|example|sample|template|dist))?|.*\\.netrc");
 
-  /** What parts a value into the runs {@link RedactedAnchor} can match: it reads no quote. */
+  /** {@code .env} in all its forms, {@code .npmrc} and properties. */
+  private static final Pattern SETTINGS_FILE =
+      Pattern.compile("\\.env(?:[.-].*)?|.*\\.(?:env|properties)|\\.npmrc");
+
+  /** Properties that hold translated messages, by the names such files usually have. */
+  private static final Pattern BUNDLE_FILE =
+      Pattern.compile(
+          "(?!application).*(?:messages|labels|strings|bundle|i18n|_[a-z]{2})\\.properties"
+              + "|(?:messages|labels).*\\.properties");
+
+  /** A quote that may open a value. */
   private static final Pattern QUOTE = Pattern.compile("[\"'`]");
+
+  /** What parts a value into those runs: a marker stands for no quote and no blank. */
+  private static final Pattern RUN_END = Pattern.compile("[\"'`\\s]");
 
   private CredentialRedactions() {}
 
@@ -201,9 +231,8 @@ final class CredentialRedactions {
       if (inKey) {
         SecurityScan.addPemMaterial(line.text(), redactions);
       } else if (line.text().length() <= MAX_LINE_LENGTH) {
-        literals(line.text(), entropyThreshold, redactions);
-        netrcPasswords(line.text(), style, redactions);
-        assignments(line.text(), style, redactions);
+        // Without the carriage return a file with Windows line endings leaves on it.
+        written(line.text().stripTrailing(), style, entropyThreshold, redactions);
       }
     }
   }
@@ -252,6 +281,50 @@ final class CredentialRedactions {
         || (index > 0
             && lines.get(index - 1).hunk() == lines.get(index).hunk()
             && lines.get(index - 1).text().contains(SecurityScan.ALLOW_SECRET_MARKER));
+  }
+
+  /** Adds the credentials {@code line} writes out in a form the scan's own rules do not match. */
+  private static void written(
+      String line,
+      AssignmentStyle style,
+      double entropyThreshold,
+      List<SecurityScan.Redaction> redactions) {
+    literals(line, entropyThreshold, redactions);
+    netrcPasswords(line, style, redactions);
+    if (style == AssignmentStyle.SETTINGS) {
+      setting(line, redactions);
+    }
+    assignments(line, style, redactions);
+  }
+
+  /**
+   * Adds the value of a line in a settings file, blanks included, whatever it is. In a comment only
+   * a setting that was commented out counts, not a sentence.
+   */
+  private static void setting(String line, List<SecurityScan.Redaction> redactions) {
+    Matcher key = SETTING.matcher(line);
+    if (!key.find() || assignsProperty(line, key.end())) {
+      return;
+    }
+    var value = settingValue(line.substring(key.end()));
+    boolean sentence =
+        COMMENT.matcher(line).lookingAt()
+            && (key.group("operator").equals(":") || value.indexOf(' ') >= 0);
+    if (!sentence && value.length() >= SecretScanner.MIN_GENERIC_LENGTH) {
+      addBare(value, 0, SecretScanner.Names.HIDDEN, redactions);
+    }
+  }
+
+  /** The value {@code rest} holds: up to its closing quote, or to a comment or the line's end. */
+  private static String settingValue(String rest) {
+    if (QUOTE.matcher(rest).lookingAt()) {
+      int close = rest.indexOf(rest.charAt(0), 1);
+      if (close > 0) {
+        return rest.substring(1, close);
+      }
+    }
+    var comment = TRAILING_COMMENT.matcher(rest);
+    return (comment.find() ? rest.substring(0, comment.start()) : rest).strip();
   }
 
   /** Adds the quoted values of declarations the scan's rules do not read. */
@@ -303,21 +376,17 @@ final class CredentialRedactions {
       List<SecurityScan.Redaction> redactions) {
     var bare = assigned.group(BARE);
     var names = names(line, assigned, style);
-    double bar = names == SecretScanner.Names.HIDDEN ? 0 : UNQUOTED_ENTROPY_BAR;
     if (bare == null) {
       addWrittenOut(
           assigned.group(DOUBLE_QUOTED) == null
               ? assigned.group(SINGLE_QUOTED)
               : assigned.group(DOUBLE_QUOTED),
-          bar,
+          UNQUOTED_ENTROPY_BAR,
           names,
           redactions);
-    } else if (opensPhrase(line, assigned.end(), bare)) {
-      if (style == AssignmentStyle.SETTINGS) {
-        phrase(line, assigned.start(BARE), redactions);
-      }
-    } else if (style != AssignmentStyle.EXPRESSION || !isExpression(bare)) {
-      addBare(bare, bar, names, redactions);
+    } else if (!opensPhrase(line, assigned.end(), bare)
+        && (style != AssignmentStyle.EXPRESSION || !isExpression(bare))) {
+      addBare(bare, UNQUOTED_ENTROPY_BAR, names, redactions);
     }
   }
 
@@ -332,24 +401,11 @@ final class CredentialRedactions {
 
   /** Which names the value just matched may be, from the file and what else its line holds. */
   private static SecretScanner.Names names(String line, Matcher assigned, AssignmentStyle style) {
-    boolean whole = REST_OF_VALUE.matcher(line).region(assigned.end(), line.length()).matches();
-    boolean comment = COMMENT.matcher(line).lookingAt();
-    if (style == AssignmentStyle.SETTINGS && whole) {
-      return comment && !assigned.group(OPERATOR).contains("=")
-          ? SecretScanner.Names.SHOWN_IN_PROSE
-          : SecretScanner.Names.HIDDEN;
-    }
-    return style == AssignmentStyle.DATA && whole && !comment
+    return style == AssignmentStyle.DATA
+            && !COMMENT.matcher(line).lookingAt()
+            && REST_OF_VALUE.matcher(line).region(assigned.end(), line.length()).matches()
         ? SecretScanner.Names.SHOWN
         : SecretScanner.Names.SHOWN_IN_PROSE;
-  }
-
-  /** Adds a quoted passphrase of several words, whose opening quote is at {@code start}. */
-  private static void phrase(String line, int start, List<SecurityScan.Redaction> redactions) {
-    int close = line.indexOf(line.charAt(start), start + 1);
-    if (close > 0) {
-      addWrittenOut(line.substring(start + 1, close), 0, SecretScanner.Names.HIDDEN, redactions);
-    }
   }
 
   /**
@@ -398,12 +454,12 @@ final class CredentialRedactions {
   }
 
   /**
-   * The redaction of {@code value}. A value that holds quotes is written as one marker for each run
-   * between them, with the quotes in place, because {@link RedactedAnchor} matches a marker only to
-   * characters that are no quote. Such a value shows no prefix.
+   * The redaction of {@code value}. A value that holds quotes or blanks is written as one marker
+   * for each run between them, with those in place, because {@link RedactedAnchor} matches a marker
+   * only to characters that are neither. Such a value shows no prefix.
    */
   static SecurityScan.Redaction redaction(SecurityRule rule, String value) {
-    var quote = QUOTE.matcher(value);
+    var quote = RUN_END.matcher(value);
     if (!quote.find()) {
       return new SecurityScan.Redaction(
           value, marker(SecretScanner.redact(new SecretScanner.Hit(rule, value, null))));
@@ -449,14 +505,11 @@ final class CredentialRedactions {
       if (ReviewDimensionRouter.SOURCE_EXTENSIONS.contains(extension) && name.indexOf('.') > 0) {
         return SOURCE;
       }
-      if (PROSE_EXTENSIONS.contains(extension)) {
-        return PLAIN;
-      }
-      if (name.contains("netrc")) {
+      if (NETRC_FILE.matcher(name).matches()) {
         return NETRC;
       }
       if (SETTINGS_FILE.matcher(name).matches()) {
-        return SETTINGS;
+        return BUNDLE_FILE.matcher(name).matches() ? PLAIN : SETTINGS;
       }
       if (DATA_EXTENSIONS.contains(extension)) {
         return DATA;

@@ -371,6 +371,12 @@ final class SecretScanner {
   private static final Pattern CREDENTIAL_WORD_ALONE =
       Pattern.compile("(?i)[*_\"'`(\\[]{0,4}+" + CREDENTIAL_WORD + "s?[*_\"'`)\\].,;:!?]{0,6}+");
 
+  /** A stand-in or a switch written as plain words, which a settings file may give a key. */
+  private static final Pattern SETTING_STAND_IN =
+      Pattern.compile(
+          "(?i)(?:replace|fill|insert|enter|put|todo|tbd|my|test)[_-][a-z_-]{1,60}+"
+              + "|[a-z_-]{1,60}[_-]here|changeit|replaceme|enabled|disabled|required|optional");
+
   /** Which names {@link #writesOutCredential} takes for no credential, by where a value stands. */
   enum Names {
     /** None: the whole value of a settings file is the credential, a plain word included. */
@@ -919,7 +925,9 @@ final class SecretScanner {
         && !TIME.matcher(value).matches()
         && !CREDENTIAL_WORD_ALONE.matcher(value).matches()
         && !ARN.matcher(value).lookingAt()
-        && (names == Names.HIDDEN || !isIdentifier(value) && !isName(value, names))
+        && !(names == Names.HIDDEN
+            ? SETTING_STAND_IN.matcher(value).matches()
+            : isIdentifier(value) || isName(value, names))
         && entropy(value) >= bar;
   }
 

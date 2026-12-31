@@ -240,11 +240,36 @@ class CredentialRedactionsTest {
     }
   }
 
-  @Test
-  void aPassphraseInASettingsFileIsHiddenWhole() {
-    assertEquals(
-        "DB_PASSWORD=\"[redacted: corr…, 28 chars]\"",
-        shown(".env", "DB_PASSWORD=\"correct horse battery staple\""));
+  @ParameterizedTest
+  @CsvSource({
+    ".env, 'DB_PASSWORD=\"', '\"'",
+    ".env, 'DB_PASSWORD=''', '''; # staging'",
+    ".env, DB_PASSWORD=, ''",
+    "app.properties, spring.datasource.password=, ''",
+  })
+  void aPassphraseInASettingsFileIsHiddenAndItsLineIsStillFound(
+      String name, String start, String end) {
+    for (var phrase : List.of("correct horse battery staple", "my dog has fleas")) {
+      var line = start + phrase + end;
+      var anchor = shown(name, line);
+      for (var word : phrase.split(" ")) {
+        assertFalse(anchor.contains(word), anchor);
+      }
+      assertTrue(RedactedAnchor.lineMatcher(anchor).test(line), anchor);
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    ".env, DB_PASSWORD=Welcome! # staging",
+    "app.yml, 'password: Welcome! # default'",
+    "app.properties, db.password=Welcome!",
+    "application_qa.properties, db.password=Welcome!",
+    ".env, 'SECRETKEY=\"Welcome!\";'",
+  })
+  void aWindowsLineEndingChangesNothing(String name, String line) {
+    assertFalse(shown(name, line + "\r").contains("Welcome!"));
+    assertFalse(shown(name, line).contains("Welcome!"));
   }
 
   @ParameterizedTest
@@ -395,6 +420,20 @@ class CredentialRedactionsTest {
     "README.md, 'password: Welcome!'",
     ".env, '# password: optional.'",
     ".env, DB_PASSWORD=password",
+    ".env, PASSENGER_APP_ENV=production",
+    ".env, TOKENIZER=sentencepiece",
+    ".env, SECRETARY=jonathan",
+    ".env, API_TOKEN=REPLACE_ME",
+    ".env, KEYSTORE_PASSWORD=changeit",
+    ".env, API_KEY=API_KEY_HERE",
+    ".env, API_KEY=my_api_key",
+    ".env, PASSWORD_AUTH=disabled",
+    ".env, TOKEN_STORE=database",
+    ".env, TOKEN_TTL_SECONDS=31536000",
+    ".env, '# token: a sentence about the token'",
+    "app.properties, jwt.token.validity=86400000",
+    "Bundle.properties, error.password=Fehlerhaft",
+    "setup-netrc.sh, 'echo \"Enter the password followed by Enter\"'",
     "messages.properties, label.password=Password:",
     "login_de.properties, error.password=Fehlerhaft!",
     "app.yml, 'password: *dbPassword'",

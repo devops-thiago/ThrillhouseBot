@@ -2596,8 +2596,8 @@ block and does not see its fence, so never bound a block for one budget and then
   the summary call. It runs on every review, whatever `REVIEW_SECRET_SCAN_ENABLED` says (#1958):
   the setting decides only whether the scan raises findings. `CredentialRedactions` collects the
   values, in more forms than the rules match, and never raises one. A marker it writes stands for
-  characters that are no quote, so `RedactedAnchor` still finds the line: a value holding quotes
-  gets one marker for each run between them. A `suggestion_new` that holds a marker is never
+  characters that are no quote and no blank, so `RedactedAnchor` still finds the line: a value
+  holding either gets one marker for each run between them. A `suggestion_new` that holds a marker is never
   committable (`Finding.hasSuggestion`). `SecurityScan` logs counts only. The cross-round `scan-content` marker (#982)
   holds 8 hex digits of an HMAC-SHA-256 over the rule and the line, keyed so a reader cannot
   test a guess against it (#985), never the line itself. Never log,
