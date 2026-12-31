@@ -21,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -172,11 +173,16 @@ public class RepoSettingsResolver {
       return withKeptList(RepoSettings.EMPTY, cacheKey);
     }
     var unreadable = false;
+    var notGiven = false;
     for (String path : CONFIG_FILE_CHAIN) {
       var fetched = fetchAndParse(repository, defaultBranch, path, owner, repo);
       unreadable |= fetched.unreadable();
+      notGiven |= fetched.notGiven();
       if (fetched.settings() == null) {
         continue;
+      }
+      if (unreadable || notGiven) {
+        return afterAnUnreadName(fetched.settings(), cacheKey, path);
       }
       var settings = withItsWithheldList(fetched, cacheKey);
       cache.put(cacheKey, new CachedSettings(settings, clock.getAsLong() + CACHE_TTL_MS));
@@ -203,7 +209,15 @@ public class RepoSettingsResolver {
       return withKeptList(RepoSettings.EMPTY, cacheKey);
     }
 
-    // The repository has no config, so it lists no file: an answer, which ends any list kept.
+    // A config that is there and that GitHub gave none of says nothing of the withheld-files
+    // list, so the list kept applies or is marked as not known (#1959). Only a config that is
+    // really absent lists no file: an answer, which ends any list kept.
+    if (notGiven) {
+      var unread = withKeptList(RepoSettings.EMPTY, cacheKey);
+      cache.put(cacheKey, new CachedSettings(unread, clock.getAsLong() + NEGATIVE_CACHE_TTL_MS));
+      sweepExpiredEntries();
+      return unread;
+    }
     dropWithheldList(cacheKey);
     // Cache the negative result briefly so an unconfigured repo is not re-fetched every review.
     cache.put(
@@ -225,9 +239,10 @@ public class RepoSettingsResolver {
    *       RepoSettingsResolver#CACHE_TTL_MS} exactly like a config that did parse — deliberately,
    *       so a repository whose YAML is broken is not re-fetched on every single review. The cost
    *       is that fixing a broken config takes effect on the same TTL as fixing a working one.
-   *   <li>{@link #ABSENT} — GitHub said the file is not there (404), or answered without an inline
-   *       payload. The caller moves on to the next name in the chain, and "this repository has no
-   *       config" is a fact worth caching.
+   *   <li>{@link #ABSENT} — GitHub said the file is not there (404). The caller moves on to the
+   *       next name in the chain, and "this repository has no config" is a fact worth caching.
+   *   <li>{@link #NOT_GIVEN} — the file is there and GitHub gave none of it. The caller moves on as
+   *       past a missing file, without taking the repository to have said it lists no file.
    *   <li>{@link #READ_FAILED} — the request itself failed (5xx, the 403 secondary rate limit, a
    *       transport error) or the payload could not be decoded. Nothing was learned about the
    *       repository, so the caller must not write that non-answer into the cache (#481).
@@ -236,14 +251,42 @@ public class RepoSettingsResolver {
    * <p>Every case runs the review on the global list, so this only decides how many candidates are
    * tried and what is remembered — never whether a review proceeds.
    */
-  private record Fetched(RepoSettings settings, boolean unreadable, boolean withheldFilesUnread) {
+  private record Fetched(
+      RepoSettings settings, boolean unreadable, boolean withheldFilesUnread, boolean notGiven) {
 
-    static final Fetched ABSENT = new Fetched(null, false, false);
-    static final Fetched READ_FAILED = new Fetched(null, true, false);
+    static final Fetched ABSENT = new Fetched(null, false, false, false);
+    static final Fetched READ_FAILED = new Fetched(null, true, false, false);
+
+    /**
+     * The file is there and GitHub gave none of it: one over 1 MB, or one with no content. The
+     * chain goes on as past a missing file, but the file says nothing of the withheld-files list
+     * (#1959): a later name's list is added to the list kept and replaces nothing, and with no
+     * later name the list kept applies or is marked as not known, remembered as briefly as a
+     * missing file is.
+     */
+    static final Fetched NOT_GIVEN = new Fetched(null, false, false, true);
 
     static Fetched found(RepoSettingsParser.Read read) {
-      return new Fetched(read.settings(), false, read.withheldFilesUnread());
+      return new Fetched(read.settings(), false, read.withheldFilesUnread(), false);
     }
+  }
+
+  /**
+   * The settings a later name of the chain gave after an earlier name could not be read or was not
+   * given. The earlier name is the one the repository's list was kept from, so the later file's
+   * list does not stand for the repository's: it is added to the list kept, replaces nothing and is
+   * not remembered, and with no list kept the result is marked, since what the earlier name lists
+   * is not known.
+   */
+  private RepoSettings afterAnUnreadName(RepoSettings later, String cacheKey, String path) {
+    log.warn(
+        "Using repository config {} for {} for this review only: an earlier name could not be read",
+        path,
+        cacheKey);
+    var kept = keptWithheldList(cacheKey);
+    var list = new LinkedHashSet<String>(kept == null ? List.of() : kept);
+    list.addAll(later.withheldFiles());
+    return later.withWithheldFiles(List.copyOf(list), kept == null);
   }
 
   /**
@@ -269,12 +312,12 @@ public class RepoSettingsResolver {
       }
       if (InstructionsResolver.hasNoInlineContent(file)) {
         log.warn("Ignoring repository config {} for {}/{}: it is over 1 MB", path, owner, repo);
-        return Fetched.ABSENT;
+        return Fetched.NOT_GIVEN;
       }
       // hub4j's getContent() already decodes the base64 payload.
       var content = file.getContent();
       if (content == null) {
-        return Fetched.ABSENT;
+        return Fetched.NOT_GIVEN;
       }
       return Fetched.found(RepoSettingsParser.read(content, path));
     } catch (GHFileNotFoundException _) {

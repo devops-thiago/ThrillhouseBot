@@ -973,7 +973,7 @@ class RepoSettingsResolverTest {
     }
 
     @Test
-    void nullContentIsTreatedAsAbsent() throws Exception {
+    void aNameWithNoContentIsPassedOverAndSaysNothingOfTheWithheldList() throws Exception {
       var nullContent = mock(GHContent.class);
       doReturn(null).when(nullContent).getContent();
       doReturn(nullContent).when(repository).getFileContent(YML, DEFAULT_BRANCH);
@@ -982,6 +982,8 @@ class RepoSettingsResolverTest {
       var settings = resolve();
 
       assertEquals(List.of("from-yaml/**"), settings.ignoredFiles());
+      // #1959: what the first name lists is not known, so the later name does not stand for it.
+      assertTrue(settings.withheldFilesUnread());
     }
 
     @Test
@@ -1536,6 +1538,129 @@ class RepoSettingsResolverTest {
       when(reviewConfig.repoConfigEnabled()).thenReturn(false);
 
       assertFalse(resolver().afterFailedRead(OWNER, REPO, INSTALLATION_ID).withheldFilesUnread());
+    }
+  }
+
+  /** #1959, second round: what else says nothing of a repository's withheld-files list. */
+  @Nested
+  class WithheldListWhenAConfigIsThereButNotRead {
+
+    private static final String LISTING =
+        "review:\n  withheld-files:\n    - \"config/secrets.yml\"\n";
+    private static final String OTHER = "review:\n  withheld-files:\n    - \"other/**\"\n";
+
+    private void serverError(String path) throws Exception {
+      doThrow(
+              new HttpException(
+                  "server error", 503, "Service Unavailable", "https://api.github.com"))
+          .when(repository)
+          .getFileContent(path, DEFAULT_BRANCH);
+    }
+
+    private void tooLarge(String path) throws Exception {
+      var large = mock(GHContent.class);
+      doReturn("none").when(large).getEncoding();
+      doReturn(large).when(repository).getFileContent(path, DEFAULT_BRANCH);
+    }
+
+    private RepoSettingsResolver afterReadingTheList() throws Exception {
+      stubFile(YML, LISTING);
+      var resolver = resolver();
+      resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      currentTimeMs.addAndGet(RepoSettingsResolver.CACHE_TTL_MS + 1);
+      return resolver;
+    }
+
+    @Test
+    void aConfigTooLargeToReadKeepsTheListAndIsRememberedWithIt() throws Exception {
+      var resolver = afterReadingTheList();
+      tooLarge(YML);
+      stubMissing(YAML);
+
+      var settings = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      var again = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+
+      assertEquals(List.of("config/secrets.yml"), settings.withheldFiles());
+      assertEquals(settings, again);
+      verify(repository, times(2)).getFileContent(YML, DEFAULT_BRANCH);
+      currentTimeMs.addAndGet(RepoSettingsResolver.NEGATIVE_CACHE_TTL_MS + 1);
+      resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+      verify(repository, times(3)).getFileContent(YML, DEFAULT_BRANCH);
+    }
+
+    @Test
+    void aConfigTooLargeToReadWithNoListKeptSaysTheListIsNotKnown() throws Exception {
+      tooLarge(YML);
+      stubMissing(YAML);
+
+      assertTrue(resolve().withheldFilesUnread());
+    }
+
+    @Test
+    void aLaterNameAfterOneTooLargeToReadAddsToTheListKept() throws Exception {
+      var resolver = afterReadingTheList();
+      tooLarge(YML);
+      stubFile(YAML, OTHER);
+
+      var settings = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+
+      assertEquals(List.of("config/secrets.yml", "other/**"), settings.withheldFiles());
+      assertEquals(0, resolver.cache.size());
+    }
+
+    @Test
+    void aConfigWithNoContentIsNotReadEither() throws Exception {
+      var resolver = afterReadingTheList();
+      stubFile(YML, null);
+      stubMissing(YAML);
+
+      var settings = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+
+      assertEquals(List.of("config/secrets.yml"), settings.withheldFiles());
+    }
+
+    @Test
+    void aLaterNameReadAfterOneThatFailedAddsToTheListKeptAndReplacesNothing() throws Exception {
+      var resolver = afterReadingTheList();
+      serverError(YML);
+      stubFile(YAML, OTHER);
+
+      var settings = resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);
+
+      assertEquals(List.of("config/secrets.yml", "other/**"), settings.withheldFiles());
+      assertFalse(settings.withheldFilesUnread());
+      assertEquals(0, resolver.cache.size(), "not the repository's answer, so not remembered");
+      // The list kept is still the one the first name gave.
+      stubMissing(YAML);
+      assertEquals(
+          List.of("config/secrets.yml"),
+          resolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID).withheldFiles());
+    }
+
+    @Test
+    void aLaterNameReadAfterOneThatFailedWithNoListKeptIsMarkedToo() throws Exception {
+      serverError(YML);
+      stubFile(YAML, OTHER);
+
+      var settings = resolve();
+
+      assertEquals(List.of("other/**"), settings.withheldFiles());
+      assertTrue(settings.withheldFilesUnread(), "what the first name lists is not known");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"review:\n  - withheld-files\n", "review: text\n", "review: 3\n"})
+    void aReviewKeyThatIsNoMappingSaysNothingOfTheList(String yaml) throws Exception {
+      stubFile(YML, yaml);
+
+      assertTrue(resolve().withheldFilesUnread(), yaml);
+    }
+
+    @Test
+    void aReviewKeyWithNoValueListsNothing() throws Exception {
+      stubFile(YML, "review:\nother: 1\n");
+
+      assertFalse(resolve().withheldFilesUnread());
     }
   }
 }

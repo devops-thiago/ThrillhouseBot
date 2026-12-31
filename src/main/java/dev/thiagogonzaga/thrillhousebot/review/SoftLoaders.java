@@ -22,6 +22,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import io.quarkus.logging.Log;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Best-effort loaders shared by the review path and the on-request suggestion commands ({@code
@@ -64,15 +65,31 @@ final class SoftLoaders {
       int prNumber,
       String context,
       WithheldFiles.Globs withheld) {
+    return listedFiles(prClient, auth, target, prNumber, context, withheld).orElse(List.of());
+  }
+
+  /**
+   * {@link #files} that tells a pull request whose files could not be listed, which is empty, from
+   * one that changes none: a caller that reads a file by its path needs the list to know a withheld
+   * file under the name a rename gave it.
+   */
+  static Optional<List<GitHubPullRequestClient.FileDiff>> listedFiles(
+      GitHubPullRequestClient prClient,
+      String auth,
+      AbstractPrSuggestionGenerator.CommandTarget target,
+      int prNumber,
+      String context,
+      WithheldFiles.Globs withheld) {
     var owner = target.owner();
     var repo = target.repo();
     try {
-      return withheld
-          .screen(prClient.getPullRequestFiles(auth, ACCEPT, owner, repo, prNumber))
-          .files();
+      return Optional.of(
+          withheld
+              .screen(prClient.getPullRequestFiles(auth, ACCEPT, owner, repo, prNumber))
+              .files());
     } catch (RuntimeException e) {
       Log.warnf(e, "Failed to fetch PR files for %s on %s/%s #%d", context, owner, repo, prNumber);
-      return List.of();
+      return Optional.empty();
     }
   }
 

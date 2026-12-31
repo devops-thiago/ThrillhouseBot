@@ -1146,8 +1146,9 @@ public class SecurityScan {
   /**
    * The class of {@code file}, a withheld one. A file on the skip list is the operator's choice and
    * no gap. Of the others, one GitHub gave no patch for was not read: that is a gap unless the file
-   * is removed, which leaves nothing to read, or the key file rule reported it by its name. A pure
-   * rename is not among the reviewable files, so it is not asked about.
+   * is removed, which leaves nothing to read, or the key file rule reported it by its name, or it
+   * has no line added or removed and is no key file, so it is empty. A pure rename is not among the
+   * reviewable files, so it is not asked about.
    */
   private List<String> coverageClass(
       GitHubPullRequestClient.FileDiff file,
@@ -1158,7 +1159,14 @@ public class SecurityScan {
       return skipped;
     }
     boolean noPatch = file.patch() == null || file.patch().isBlank();
-    return noPatch && !"removed".equals(file.status()) && !addsKeyFile(file) ? unread : checked;
+    // With no line added or removed GitHub gives no patch because the file has none to show: an
+    // empty file. Only a key file may be binary, which GitHub reports with the same zero counts,
+    // as it does a change of its mode alone.
+    boolean mayHoldContent =
+        file.additions() + file.deletions() > 0 || WithheldFiles.isKeyFile(file.filename());
+    return noPatch && mayHoldContent && !"removed".equals(file.status()) && !addsKeyFile(file)
+        ? unread
+        : checked;
   }
 
   /**

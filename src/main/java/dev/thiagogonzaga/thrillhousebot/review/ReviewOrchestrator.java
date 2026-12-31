@@ -803,9 +803,9 @@ public class ReviewOrchestrator {
     return learnings.enabled()
         ? learnings.recall(
             req.scope(),
-            req.owner(),
-            req.repo(),
-            ctx.reviewableFiles().stream().map(GitHubPullRequestClient.FileDiff::filename).toList())
+            req.owner() + "/" + req.repo(),
+            ctx.reviewableFiles().stream().map(GitHubPullRequestClient.FileDiff::filename).toList(),
+            ctx.withheld()::refuses)
         : ReviewLearnings.Recall.EMPTY;
   }
 

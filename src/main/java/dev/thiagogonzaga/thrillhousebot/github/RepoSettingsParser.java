@@ -172,7 +172,10 @@ final class RepoSettingsParser {
         return new Read(RepoSettings.EMPTY, document != null);
       }
       var review = root.path("review");
-      return new Read(settingsOf(review, source), !isPatternList(review.path("withheld-files")));
+      // A review key that is there and is no mapping says nothing of the list, as a root does.
+      boolean readable = review.isMissingNode() || review.isNull() || review.isObject();
+      return new Read(
+          settingsOf(review, source), !readable || !isPatternList(review.path("withheld-files")));
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",

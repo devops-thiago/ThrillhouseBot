@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.kohsuke.github.GHRepository;
 
@@ -141,6 +142,9 @@ public class ReviewLearnings {
     return recall(scope, owner, repo, changedPaths).section();
   }
 
+  /** For a caller with no pull request at hand: no file's content is withheld. */
+  private static final Predicate<String> NOTHING_WITHHELD = path -> false;
+
   /** The same bounded selection feeds both the prompt and the deterministic decline check. */
   public record Recall(String section, List<ReviewLearningService.LearningView> selected) {
     public static final Recall EMPTY = new Recall("", List.of());
@@ -151,6 +155,16 @@ public class ReviewLearnings {
   }
 
   public Recall recall(RepoScope scope, String owner, String repo, List<String> changedPaths) {
+    return recall(scope, owner + "/" + repo, changedPaths, NOTHING_WITHHELD);
+  }
+
+  /**
+   * {@link #recall(RepoScope, String, String, List)} for a pull request with {@code withheld}
+   * files. The selection is the stored learnings as they are, which the decline check reads; only
+   * the section a model is given holds a reduced title.
+   */
+  public Recall recall(
+      RepoScope scope, String repository, List<String> changedPaths, Predicate<String> withheld) {
     if (!settings.enabled()) {
       return Recall.EMPTY;
     }
@@ -158,9 +172,9 @@ public class ReviewLearnings {
       var active = store.listActive(scope, settings.maxPerRepo());
       var selected =
           select(active, changedPaths, settings.promptMaxItems(), settings.promptMaxChars());
-      return new Recall(render(selected), selected);
+      return new Recall(render(selected, withheld), selected);
     } catch (RuntimeException e) {
-      Log.warnf(e, "Could not read review learnings for %s/%s (continuing without)", owner, repo);
+      Log.warnf(e, "Could not read review learnings for %s (continuing without)", repository);
       return Recall.EMPTY;
     }
   }
@@ -292,24 +306,43 @@ public class ReviewLearnings {
 
   /** The chosen learnings as the lines the prompt carries; blank when there are none. */
   static String render(List<ReviewLearningService.LearningView> chosen) {
+    return render(chosen, NOTHING_WITHHELD);
+  }
+
+  /** {@link #render(List)} for a pull request with {@code withheld} files. */
+  static String render(
+      List<ReviewLearningService.LearningView> chosen, Predicate<String> withheld) {
     if (chosen.isEmpty()) {
       return "";
     }
     var sb = new StringBuilder();
     for (var learning : chosen) {
-      sb.append(entry(learning)).append('\n');
+      sb.append(entry(learning, withheld)).append('\n');
     }
     return sb.toString().stripTrailing();
   }
 
   /** One learning as two lines: what it is about, then the maintainer's words. */
   static String entry(ReviewLearningService.LearningView learning) {
+    return entry(learning, NOTHING_WITHHELD);
+  }
+
+  /**
+   * {@link #entry(ReviewLearningService.LearningView)} for a pull request with {@code withheld}
+   * files: the title of a finding declined on one is a model's words about lines it was shown then,
+   * so it is given as {@link WithheldFiles#titleForPrompt} leaves it (#1959).
+   */
+  static String entry(ReviewLearningService.LearningView learning, Predicate<String> withheld) {
     var head = new StringBuilder("- [L").append(learning.id()).append("] ");
     if (ReviewLearning.KIND_DECLINE.equals(learning.kind())) {
       if (learning.findingTitle() == null || learning.findingTitle().isBlank()) {
         head.append("Declined an untitled finding");
       } else {
-        head.append("Declined finding \"").append(learning.findingTitle()).append('"');
+        var title =
+            withheld.test(learning.path())
+                ? WithheldFiles.titleForPrompt(learning.findingTitle())
+                : learning.findingTitle();
+        head.append("Declined finding \"").append(title).append('"');
       }
       if (learning.findingRisk() != null) {
         head.append(" (").append(learning.findingRisk()).append(')');

@@ -14586,7 +14586,7 @@ class ReviewOrchestratorTest {
     @Test
     void aPostedReviewHandsItsFinalStatusesToTheLearningsCapture() {
       when(learnings.enabled()).thenReturn(true);
-      when(learnings.recall(any(), anyString(), anyString(), any()))
+      when(learnings.recall(any(), anyString(), anyList(), any()))
           .thenReturn(ReviewLearnings.Recall.EMPTY);
 
       runReview(javaFile());
@@ -14607,7 +14607,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void withTheStoreOffNothingIsCaptured() {
-      when(learnings.recall(any(), anyString(), anyString(), any()))
+      when(learnings.recall(any(), anyString(), anyList(), any()))
           .thenReturn(ReviewLearnings.Recall.EMPTY);
 
       runReview(javaFile());

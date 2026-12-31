@@ -2836,4 +2836,109 @@ class MaintainerReplyServiceTest {
     verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
     assertFalse(codeContext.getValue().contains("@@ -1 +1 @@"), codeContext.getValue());
   }
+
+  @Test
+  void aFindingAMentionNamesOnTheNewNameOfARenamedWithheldFileLosesItsTitleToo() {
+    authorize();
+    var title = "Token API_TOKEN=first-value committed";
+    var row = storedFinding("settings.conf", 3, title, "open");
+    var listed = storedFinding(".npmrc", 1, "Registry token " + title, "open");
+    when(findingStates.load(new RepoScope(12345L, 67890L), 42))
+        .thenReturn(Map.of(row.key(), row, listed.key(), listed));
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubPullRequestClient.FileDiff.builder("settings.conf")
+                    .status("renamed")
+                    .previousFilename(".env")
+                    .additions(1)
+                    .patch("@@ -1 +1,2 @@\n KEEP=1\n+API_TOKEN=first-value")
+                    .build()));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(
+            mentionTask(
+                "@thrillhousebot what about settings.conf:3 — "
+                    + title
+                    + " and .npmrc:1 — Registry token "
+                    + title
+                    + "?"));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), any());
+    assertTrue(
+        finding.getValue().contains("settings.conf:3 — " + WithheldFiles.UNNAMED_FINDING),
+        finding.getValue());
+    assertTrue(
+        finding.getValue().contains(".npmrc:1 — " + WithheldFiles.UNNAMED_FINDING),
+        finding.getValue());
+  }
+
+  @Test
+  void whenAMentionsFilesCannotBeListedEveryNamedFindingLosesAModelsTitle() {
+    authorize();
+    var row = storedFinding("src/A.java", 10, "SQL injection", "open");
+    when(findingStates.load(new RepoScope(12345L, 67890L), 42)).thenReturn(Map.of(row.key(), row));
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("github down"));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(mentionTask("@thrillhousebot what about src/A.java:10 — SQL injection?"));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), any());
+    assertTrue(
+        finding.getValue().contains("src/A.java:10 — " + WithheldFiles.UNNAMED_FINDING),
+        finding.getValue());
+  }
+
+  @Test
+  void withNoListAMentionsNamedFindingKeepsItsTitleWhenTheFilesCannotBeListed() {
+    authorize();
+    var row = storedFinding("src/A.java", 10, "SQL injection", "open");
+    when(findingStates.load(new RepoScope(12345L, 67890L), 42)).thenReturn(Map.of(row.key(), row));
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("github down"));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(new ReviewDiffFormatter(List.of(), 5000))
+        .handle(mentionTask("@thrillhousebot what about src/A.java:10 — SQL injection?"));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), any());
+    assertTrue(finding.getValue().contains("src/A.java:10 — SQL injection"), finding.getValue());
+  }
+
+  @Test
+  void aReplyWrittenWithoutTheThreadsCodeBecauseTheListingFailedSaysSo() {
+    authorize();
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("github down"));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("src/Foo.java", "@@ -1 +1 @@\n+int port = 8080;"));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertEquals(
+        "An answer." + MaintainerReplyService.FILES_NOT_LISTED_NOTE, reply.getValue().body());
+  }
+
+  @Test
+  void aReplyOnAWithheldFileSaysNothingOfAListing() {
+    authorize();
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf(".env", "@@ -1 +1 @@\n+API_TOKEN=first-value"));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertEquals("An answer.", reply.getValue().body());
+  }
 }

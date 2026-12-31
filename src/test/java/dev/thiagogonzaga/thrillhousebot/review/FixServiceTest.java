@@ -134,6 +134,10 @@ class FixServiceTest {
   }
 
   private FixService serviceFor(BotIdentity identity) {
+    return serviceWith(diffFormatter, identity);
+  }
+
+  private FixService serviceWith(ReviewDiffFormatter diffFormatter, BotIdentity identity) {
     return new FixService(
         executor,
         authClient,
@@ -2211,5 +2215,46 @@ class FixServiceTest {
 
     verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq(".env"), any());
     assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+  }
+
+  /**
+   * A thread on a file renamed from {@code .env}, on a pull request whose files cannot be listed.
+   */
+  private void threadOnARenamedFileOfAPullRequestThatCannotBeListed() {
+    rootComment(
+        "settings.conf",
+        "**🔴 HIGH — Token committed**\n\n`API_TOKEN=first-value` is a token.",
+        "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"));
+    when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenThrow(new IllegalStateException("github down"));
+    stubFileContent("settings.conf", "API_TOKEN=first-value");
+  }
+
+  private static FixService.FixTask taskOn(String path) {
+    return new FixService.FixTask(
+        "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, path);
+  }
+
+  @Test
+  void withAListInForceAFixIsNotDraftedWhenThePullRequestsFilesCannotBeListed() {
+    threadOnARenamedFileOfAPullRequestThatCannotBeListed();
+
+    service.execute(taskOn("settings.conf"));
+
+    assertEquals(FixService.filesNotListed(BOT_NAME), threadReply());
+    verifyNoInteractions(fixGenerator);
+    verify(prClient, never()).getFileContent(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void withNoListAFixGoesOnAsBeforeWhenThePullRequestsFilesCannotBeListed() {
+    threadOnARenamedFileOfAPullRequestThatCannotBeListed();
+    modelReturns("{\"summary\":\"\",\"edits\":[],\"notes\":\"\"}");
+
+    serviceWith(new ReviewDiffFormatter(List.of(), 5000), BotIdentity.of("thrillhousebot[bot]"))
+        .execute(taskOn("settings.conf"));
+
+    assertTrue(generatorArgument(1).contains("first-value"), "the thread's file is read as before");
   }
 }

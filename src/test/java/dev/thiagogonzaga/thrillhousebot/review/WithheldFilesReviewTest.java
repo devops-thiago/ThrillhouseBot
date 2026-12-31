@@ -270,6 +270,21 @@ class WithheldFilesReviewTest {
   }
 
   @Test
+  void anEmptySettingsFileHasNothingToReadAndIsNoGap() {
+    // GitHub gives no patch for a file with no line: there is nothing in it to check.
+    var added = FileDiff.builder(".env").status("added").build();
+    var emptied = FileDiff.builder("web/.npmrc").status("modified").build();
+
+    var result = cleanVerdict(scanSkipping(), app(), added, emptied);
+
+    assertEquals(ReviewState.APPROVE, result.reviewState());
+    assertTrue(result.truncation().patchlessFileNames().isEmpty());
+    assertTrue(
+        result.summaryMarkdown().contains("2 files checked by fixed rules only"),
+        result.summaryMarkdown());
+  }
+
+  @Test
   void aKeyFileTheRuleReportsByItsNameIsNoGap() {
     var scan = scanSkipping();
     var key = FileDiff.builder("certs/new.p12").status("added").build();

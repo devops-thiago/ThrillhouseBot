@@ -153,6 +153,13 @@ public class FixService {
         + " repository.";
   }
 
+  static String filesNotListed(String botName) {
+    return opening(botName)
+        + " could not list this pull request's files, which it needs to tell which of them it"
+        + " may read. "
+        + TRY_AGAIN;
+  }
+
   static String noFileContext(String botName) {
     return opening(botName)
         + " could not load the affected file contents to draft a fix. "
@@ -349,8 +356,16 @@ public class FixService {
         return;
       }
 
-      var files =
-          SoftLoaders.files(prClient, auth, target(task), task.prNumber(), COMMAND, withheld(task));
+      var listed =
+          SoftLoaders.listedFiles(
+              prClient, auth, target(task), task.prNumber(), COMMAND, withheld(task));
+      if (listed.isEmpty() && !withheld(task).isEmpty()) {
+        // #1959: without the list, a withheld file a rename took off its name is not known, and
+        // the thread's own file is read by its path.
+        reply(auth, task, filesNotListed(botName));
+        return;
+      }
+      var files = listed.orElse(List.of());
       var reviewable = diffFormatter.reviewableFiles(files);
       // #1959: a withheld file the pull request renames is read under neither of its names.
       var withheldNames = WithheldFiles.namesOf(files);
