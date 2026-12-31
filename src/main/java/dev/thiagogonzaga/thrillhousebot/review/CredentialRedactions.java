@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -89,30 +90,72 @@ final class CredentialRedactions {
   private static final Pattern REFERENCE =
       Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,99}+(?:\\.[A-Za-z_][\\w-]{0,99}+){0,10}+");
 
+  /** What a key may name of a credential other than the credential itself. */
+  private static final List<String> PROPERTIES =
+      List.of(
+          "header",
+          "ref",
+          "name",
+          "file",
+          "path",
+          "url",
+          "uri",
+          "expiry",
+          "expires",
+          "expiration",
+          "timeout",
+          "ttl",
+          "lifetime",
+          "duration",
+          "created",
+          "updated",
+          "length",
+          "limit",
+          "type",
+          "encoder",
+          "algorithm",
+          "provider",
+          "policy",
+          "audience",
+          "issuer",
+          "scope",
+          "scopes");
+
   /**
    * A key that ends by naming a property of a credential, not the credential itself: {@code
-   * api_key_header}, {@code passwordSecretRef}, {@code token.expiry}, {@code TOKEN_URL}.
+   * api_key_header}, {@code passwordSecretRef}, {@code token_expires_at}, {@code TOKEN_URL}. The
+   * property is a word of its own, after a separator or as a camel-case one.
    */
   private static final Pattern PROPERTY_KEY =
       Pattern.compile(
-          "(?i)(?:header|ref|name|file|path|url|uri|expiry|expires|expiration|timeout|ttl|length"
-              + "|limit|type|encoder|algorithm|provider|policy)"
+          "(?:(?<=[_.-])(?i:"
+              + String.join("|", PROPERTIES)
+              + ")|(?<=[a-z0-9])(?:"
+              + PROPERTIES.stream()
+                  .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
+                  .collect(Collectors.joining("|"))
+              + "))(?:[_.-]?(?i:at|in|on))?"
               + "[\"']?\\s{0,4}+(?::=|=>|=|:)\\s{0,4}+[\"'`]?$");
+
+  /** The shortest value hidden; one below eight characters only where it stands alone. */
+  private static final int SHORTEST = 6;
 
   /** How far back from a value its key is read. */
   private static final int KEY_REACH = 80;
-
-  private static final Set<String> NETRC_NAMES = Set.of(".netrc", "_netrc", "netrc");
 
   /** The password entry of a {@code .netrc} line, which has no operator before its value. */
   private static final Pattern NETRC_PASSWORD =
       Pattern.compile("(?:^|\\s)password\\s{1,20}+(\\S{6,1000}+)");
 
-  /** A whole {@code .netrc} entry, which a file of another name may hold too. */
+  /**
+   * A {@code .netrc} entry, which a file of another name may hold too, as in a command that writes
+   * one; or the line of one that gives the login and the password alone.
+   */
   private static final Pattern NETRC_ENTRY =
       Pattern.compile(
-          "^\\s{0,20}+(?:machine\\s{1,20}+\\S{1,300}+|default)\\s{1,20}+login\\s{1,20}+\\S{1,300}+"
-              + "\\s{1,20}+password\\s");
+          "(?:^|[\\s\"'])(?:machine\\s{1,20}+\\S{1,300}+|default)\\s{1,20}+login\\s{1,20}+\\S{1,300}+"
+              + "\\s{1,20}+password\\s"
+              + "|^\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+$");
 
   /** What parts a value into the runs {@link RedactedAnchor} can match: it reads no quote. */
   private static final Pattern QUOTE = Pattern.compile("[\"'`]");
@@ -211,7 +254,7 @@ final class CredentialRedactions {
     }
     Matcher password = NETRC_PASSWORD.matcher(line);
     while (password.find()) {
-      addWrittenOut(password.group(1), 0, redactions);
+      addBare(password.group(1), 0, redactions);
     }
   }
 
@@ -230,10 +273,21 @@ final class CredentialRedactions {
       var value = assigned.group(group);
       if (group < 3) {
         addWrittenOut(value, UNQUOTED_ENTROPY_BAR, redactions);
-      } else if (style != AssignmentStyle.EXPRESSION || !isExpression(value)) {
-        addBare(value, redactions);
+      } else if (!opensPhrase(line, assigned.end(group), value)
+          && (style != AssignmentStyle.EXPRESSION || !isExpression(value))) {
+        addBare(value, UNQUOTED_ENTROPY_BAR, redactions);
       }
     }
+  }
+
+  /**
+   * Whether {@code value} is the first word of a quoted phrase or of a command between backticks:
+   * it opens with a quote that it does not close, and the line goes on.
+   */
+  private static boolean opensPhrase(String line, int end, String value) {
+    return QUOTE.matcher(value).lookingAt()
+        && value.indexOf(value.charAt(0), 1) < 0
+        && !line.substring(end).isBlank();
   }
 
   private static boolean isExpression(String bare) {
@@ -246,14 +300,14 @@ final class CredentialRedactions {
    * map or a statement: a line does not say whether those belong to the password. One that is no
    * credential without them is none with them.
    */
-  private static void addBare(String value, List<SecurityScan.Redaction> redactions) {
+  private static void addBare(String value, double bar, List<SecurityScan.Redaction> redactions) {
     var closed = CLOSING.matcher(value).replaceFirst("");
     if (!closed.isEmpty() && !SecretScanner.writesOutCredential(closed, 0)) {
       return;
     }
-    addWrittenOut(value, UNQUOTED_ENTROPY_BAR, redactions);
-    if (closed.length() >= SecretScanner.MIN_GENERIC_LENGTH) {
-      addWrittenOut(closed, UNQUOTED_ENTROPY_BAR, redactions);
+    addWrittenOut(value, bar, redactions);
+    if (closed.length() >= SHORTEST) {
+      addWrittenOut(closed, bar, redactions);
     }
   }
 
@@ -308,7 +362,7 @@ final class CredentialRedactions {
           filename
               .substring(filename.replace('\\', '/').lastIndexOf('/') + 1)
               .toLowerCase(Locale.ROOT);
-      if (NETRC_NAMES.contains(name)) {
+      if (name.contains("netrc")) {
         return NETRC;
       }
       var extension = name.substring(name.lastIndexOf('.') + 1);

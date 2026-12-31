@@ -216,6 +216,12 @@ class CredentialRedactionsTest {
     assertTrue(hidden >= 970, "hidden: " + hidden);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"summer2024", "qwertyuiop12", "slScLU/eDEu.Zq"})
+  void aPasswordThatIsNearlyANameIsHidden(String password) {
+    assertFalse(shown(".env", "DB_PASSWORD=" + password).contains(password));
+  }
+
   @Test
   void aMarkThatEndsAPasswordIsHiddenWithIt() {
     var password = "k7" + fake.genericSecret(6) + "})";
@@ -296,6 +302,12 @@ class CredentialRedactionsTest {
     "main.tf, '  admin_password = '",
     ".npmrc, //npm.example.org/:_auth=",
     ".env, 'DB_PWD='''",
+    ".env, API_TOKEN_PROFILE=",
+    ".env, TOKEN_PREF=",
+    ".env, SECRET_HREF=",
+    "netrc.txt, '  login ci password '",
+    "notes.txt, '  login ci password '",
+    "Dockerfile, 'RUN echo \"machine example.org login ci password '",
   })
   void anAssignedValueIsHidden(String name, String start) {
     var value = fake.genericSecret(12);
@@ -334,6 +346,23 @@ class CredentialRedactionsTest {
     "values.yaml, passwordSecretRef: MyApp-Db-Credentials",
     "values.yaml, private_key: config/keys/Jwt_RS256.pem",
     "values.yaml, password: production",
+    "values.yaml, private_key: Config/Keys/jwt.private.pem",
+    "values.yaml, token_expires_at: 2026-12-31T10:00:00Z",
+    "values.yaml, token: 2026-12-31T10:00:00+02:00",
+    "app.yaml, oauth_token_expires_in: 3600seconds",
+    "app.yaml, tokenLifetime: 3600seconds",
+    "app.yaml, token: 3600seconds",
+    "app.yaml, 'token_scopes: read:user,repo'",
+    "values.yaml, existingSecret: grafanaAdminCreds",
+    "values.yaml, secret: MyBackendService",
+    "README.md, '# password: optional.'",
+    "README.md, - token: (optional) the API token",
+    "README.md, - token: `string`",
+    "README.md, 'password: **required**'",
+    "README.md, The api_key: mandatory!",
+    "deploy.sh, TOKEN=`kubectl get secret x`",
+    "locales/en.yml, 'password: \"Password2 must be at least 8 characters\"'",
+    "netrc.md, machine learning login flows password strength",
     "src/App.java, String token = Tokens.next(req1);",
     "src/app.ts, const password = form!.Password1;",
   })
