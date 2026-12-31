@@ -2131,4 +2131,85 @@ class FixServiceTest {
     verify(prClient, never())
         .getFileContent(any(), any(), any(), any(), eq("config/secrets.yml"), any());
   }
+
+  @Test
+  void theNewNameOfARenamedWithheldFileIsNotReadEither() {
+    findingThreadExists();
+    var renamed =
+        FileDiff.builder("settings.conf")
+            .status("renamed")
+            .previousFilename(".env")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1,2 @@\n KEEP=1\n+API_TOKEN=first-value")
+            .build();
+    prWithFiles(modified("src/Foo.java"), renamed);
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("settings.conf", "KEEP=1\nAPI_TOKEN=first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("settings.conf"), any());
+  }
+
+  @Test
+  void theFindingOfAThreadOnAWithheldFileIsSentWithoutItsText() {
+    // #1959: a comment posted before the file was on the list can quote its lines.
+    rootComment(
+        ".env",
+        "**🔴 HIGH — Token committed**\n\nThe line `API_TOKEN=first-value` writes out a token.",
+        "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"), CredentialFiles.added(".env", "API_TOKEN=first-value"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, ".env"));
+
+    assertFalse(generatorArgument(0).contains("first-value"), generatorArgument(0));
+    assertTrue(generatorArgument(0).contains("File: .env"), generatorArgument(0));
+    assertTrue(generatorArgument(0).contains(WithheldFiles.UNNAMED_FINDING), generatorArgument(0));
+  }
+
+  @Test
+  void aRepositorysListKeptFromAnEarlierReadStillAppliesWhenItsConfigCannotBeRead() {
+    findingThreadExists();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("config down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 12345L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("config/**"), false));
+    prWithFiles(modified("src/Foo.java"), modified("config/secrets.yml"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("config/secrets.yml", "token: first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("config/secrets.yml"), any());
+  }
+
+  @Test
+  void aWithheldFileThePullRequestDoesNotChangeIsNotReadForAThreadOnIt() {
+    rootComment(".env", "**🔴 HIGH — Something**\n\nText.", "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent(".env", "API_TOKEN=first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, ".env"));
+
+    verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq(".env"), any());
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+  }
 }

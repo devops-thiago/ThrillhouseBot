@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.h2.tools.Server;
 import org.junit.jupiter.api.AfterAll;
@@ -41,12 +42,14 @@ import org.junit.jupiter.api.io.TempDir;
  * #1959: the requests the packaged application makes to its model for pull requests that add
  * credential files, read from the loopback model as it received them, system and user text alike.
  *
- * <p>Three pull requests add a {@code .env}, an {@code .npmrc}, a {@code .netrc} and a private key
+ * <p>Four pull requests add a {@code .env}, an {@code .npmrc}, a {@code .netrc} and a private key
  * with generated values, and GitHub would give the content of each to anyone who asked for it at
  * the head. With the default settings the first also changes a source file, so its review makes its
  * review call, its verification call and its summary call, and the second changes nothing else. The
- * third is reviewed by a bot whose withheld list is set empty, which is the behaviour before the
- * list existed: its requests are what show that this test would see a value if one were sent.
+ * third is reviewed twice with the secret scan on, whose findings on these files must name the rule
+ * and no part of a value. The fourth is reviewed by a bot whose withheld list is set empty, which
+ * is the behaviour before the list existed: its requests are what show that this test would see a
+ * value if one were sent.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class WithheldFilesEndToEndTest {
@@ -55,7 +58,11 @@ class WithheldFilesEndToEndTest {
   private static final String MIXED = "Adds the deploy settings";
   private static final String ALONE = "Adds the credentials alone";
   private static final String SENT = "Adds the settings to a bot with no list";
+  private static final String SCANNED = "Adds the settings with the secret scan on";
   private static final String NOTE = "is not included in this review";
+
+  /** The form a secret finding shows a value in on any other file: its start and its length. */
+  private static final Pattern REDACTED_FORM = Pattern.compile("…, \\d+ chars");
 
   private final CredentialFiles credentials = new CredentialFiles(1959);
 
@@ -69,6 +76,7 @@ class WithheldFilesEndToEndTest {
   private Pull mixed;
   private Pull alone;
   private Pull sent;
+  private Pull scanned;
 
   @BeforeAll
   void reviewThePullRequests(@TempDir Path dir) throws Exception {
@@ -85,6 +93,14 @@ class WithheldFilesEndToEndTest {
         mixed = open(bot, 1, MIXED, withSource());
         alone = open(bot, 2, ALONE, credentials.contents());
         Eventually.within(LIMIT, "both reviews end", () -> ended(mixed) && ended(alone));
+        bot.stop();
+      }
+      try (var bot = start(Map.of("REVIEW_SECRET_SCAN_ENABLED", "true"))) {
+        scanned = open(bot, 4, SCANNED, withSource());
+        Eventually.within(LIMIT, "the scanned review ends", () -> ended(scanned));
+        scanned.head = "abcd".repeat(10);
+        assertEquals(200, bot.deliver("pull_request", gitHub.event("synchronize", scanned)));
+        Eventually.within(LIMIT, "its second round ends", () -> ended(scanned, 2));
         bot.stop();
       }
       try (var bot = start(Map.of("REVIEW_WITHHELD_FILES", ""))) {
@@ -124,6 +140,8 @@ class WithheldFilesEndToEndTest {
     settings.put("DASHBOARD_URL", "https://bot.example");
     settings.put("OTEL_SDK_DISABLED", "true");
     settings.put("AUTO_REVIEW_MAX_CONCURRENT_PER_REPO", "10");
+    // The second round of one pull request follows its first at once.
+    settings.put("AUTO_REVIEW_MIN_INTERVAL", "1s");
     settings.put(
         "DATABASE_URL",
         "jdbc:h2:tcp://localhost:"
@@ -152,7 +170,11 @@ class WithheldFilesEndToEndTest {
   }
 
   private static boolean ended(Pull pull) {
-    return pull.checkRuns.size() == 1 && !pull.conclusions().contains("in_progress");
+    return ended(pull, 1);
+  }
+
+  private static boolean ended(Pull pull, int rounds) {
+    return pull.checkRuns.size() == rounds && !pull.conclusions().contains("in_progress");
   }
 
   private List<String> requestsFor(String title) {
@@ -209,6 +231,27 @@ class WithheldFilesEndToEndTest {
     var summary = alone.summaries().getFirst().toString();
     assertTrue(summary.contains("checked by fixed rules only"), summary);
     assertTrue(summary.contains("only files whose content is withheld"), summary);
+  }
+
+  @Test
+  void withTheSecretScanOnNoRequestOfEitherRoundHoldsAnyPartOfAValue() {
+    var requests = requestsFor(SCANNED);
+
+    // Two rounds: the second is given what the first one found.
+    assertTrue(requests.size() >= 5, "requests made: " + requests.size());
+    for (var request : requests) {
+      credentials.assertNoneIn("a model request", request);
+      assertFalse(REDACTED_FORM.matcher(request).find(), "a request shows the start of a value");
+    }
+    assertTrue(
+        requests.stream().anyMatch(request -> request.contains("Security scan: hardcoded ")),
+        "the scan's findings on the files are named to the model by their rule");
+    var posted = posted(scanned);
+    credentials.assertNoneIn("what was posted", posted);
+    assertFalse(REDACTED_FORM.matcher(posted).find(), "a comment shows the start of a value");
+    assertTrue(
+        scanned.inline.stream().anyMatch(comment -> ".env".equals(comment.get("path"))),
+        "the scan still reports the file");
   }
 
   @Test

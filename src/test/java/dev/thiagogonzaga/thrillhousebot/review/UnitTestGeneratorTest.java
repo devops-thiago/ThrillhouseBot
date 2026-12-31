@@ -963,4 +963,32 @@ class UnitTestGeneratorTest {
     assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
     credentials.assertNoneSentTo(testAssistant);
   }
+
+  @Test
+  void aPriorFindingOnAWithheldFileIsSentWithoutTheTextThatMayQuoteIt() {
+    // #1959: a round stored before the file was on the list can quote its lines.
+    var renamed =
+        FileDiff.builder("settings.conf")
+            .status("renamed")
+            .previousFilename(".env")
+            .additions(1)
+            .patch("@@ -1 +1,2 @@\n KEEP=1\n+API_TOKEN=first-value")
+            .build();
+    prWithFiles(foo(), renamed);
+    prDetails();
+    priorRoundFound(
+        finding("high", ".env", 3, "Token API_TOKEN=first-value committed", "Quotes first-value."),
+        finding("high", "settings.conf", 2, "Token moved", "Still quotes first-value."),
+        finding("low", "src/Foo.java", 1, "Leaks a handle", "The stream is never closed."));
+    when(testAssistant.generate(any(), any(), any(), any(), any())).thenReturn(aiOk(ONE_TEST));
+    generator = generatorWith(CredentialFiles.formatter(), BotIdentity.of("thrillhousebot[bot]"));
+
+    generate();
+
+    var sent = priorFindingsSentToAssistant();
+    assertFalse(sent.contains("first-value"), sent);
+    assertTrue(sent.contains("1. [HIGH] .env:3 — " + WithheldFiles.UNNAMED_FINDING), sent);
+    assertTrue(sent.contains("2. [HIGH] settings.conf:2 — " + WithheldFiles.UNNAMED_FINDING), sent);
+    assertTrue(sent.contains("The stream is never closed."), sent);
+  }
 }

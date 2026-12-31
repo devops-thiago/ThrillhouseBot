@@ -158,7 +158,21 @@ final class SoftLoaders {
           context,
           owner,
           repo);
-      return RepoSettings.EMPTY;
+      return afterFailedRead(resolver, owner, repo, installationId);
+    }
+  }
+
+  /**
+   * The settings to go on with after {@code resolver} failed outright: the deployment's, with the
+   * repository's withheld-files list as it was read last, or marked as not known (#1959).
+   */
+  private static RepoSettings afterFailedRead(
+      RepoSettingsResolver resolver, String owner, String repo, long installationId) {
+    try {
+      var kept = resolver.afterFailedRead(owner, repo, installationId);
+      return kept != null ? kept : RepoSettings.EMPTY;
+    } catch (RuntimeException _) {
+      return RepoSettings.EMPTY.withWithheldFiles(List.of(), true);
     }
   }
 }

@@ -234,12 +234,21 @@ final class CredentialRedactions {
   /**
    * Where the added lines of a patch write out a credential.
    *
-   * @param lines the lines no allow marker covers, each by its number in the new file
-   * @param text those lines, stripped and joined: what a fingerprint of them is taken from, never
-   *     shown
-   * @param waivedLines the lines an allow marker covers that would otherwise count
+   * @param lines the lines no allow marker covers, in the order of the patch
+   * @param waivedLines the lines an allow marker covers that would otherwise count, each by its
+   *     number in the new file
    */
-  record Added(List<Integer> lines, String text, List<Integer> waivedLines) {
+  record Added(List<Line> lines, List<Integer> waivedLines) {
+
+    /**
+     * One added line that writes out a credential.
+     *
+     * @param number its number in the new file
+     * @param text the line, stripped: what a fingerprint is taken from, never shown
+     * @param key whether it is a line of a private key
+     */
+    record Line(int number, String text, boolean key) {}
+
     Added {
       lines = List.copyOf(lines);
       waivedLines = List.copyOf(waivedLines);
@@ -254,8 +263,7 @@ final class CredentialRedactions {
   static Added added(String filename, PatchIndex patch, double entropyThreshold) {
     var lines = patch.lines();
     var reading = new Reading(AssignmentStyle.of(filename), entropyThreshold);
-    var written = new ArrayList<Integer>();
-    var text = new StringBuilder();
+    var written = new ArrayList<Added.Line>();
     var waivedLines = new ArrayList<Integer>();
     boolean inKey = false;
     for (int i = 0; i < lines.size(); i++) {
@@ -268,12 +276,11 @@ final class CredentialRedactions {
         if (waived) {
           waivedLines.add(line.rightLine());
         } else {
-          written.add(line.rightLine());
-          text.append(line.text().strip()).append('\n');
+          written.add(new Added.Line(line.rightLine(), line.text().strip(), inKeyAfter));
         }
       }
     }
-    return new Added(written, text.toString(), waivedLines);
+    return new Added(written, waivedLines);
   }
 
   /** How the lines of one file are read. */

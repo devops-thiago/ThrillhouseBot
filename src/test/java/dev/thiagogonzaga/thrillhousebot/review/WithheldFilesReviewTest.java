@@ -176,21 +176,109 @@ class WithheldFilesReviewTest {
     credentials.assertNoneIn("the batch", plan.batches().getFirst().text());
     assertFalse(plan.truncated());
     assertFalse(ctx.onlyWithheldFiles());
-    assertEquals(List.of(".env"), ctx.withheldFileNames());
+    assertEquals(List.of(".env"), ctx.withheld().namesAmong(ctx.reviewableFiles()));
+  }
+
+  /** The verdict of a clean review of {@code listed}, with {@code scan} as the bot's own checks. */
+  private ReviewResult cleanVerdict(SecurityScan scan, FileDiff... listed) {
+    var ctx = context(List.of(listed));
+    var plan = planner().plan(ctx.reviewableFiles(), 10_000, 4);
+    return new VerdictBuilder(
+            new PrSummaryGenerator(false),
+            new FollowUpAnalyzer(TestMappers.strict()),
+            BOT,
+            CiGatingMode.STRICT,
+            BlockingStrictness.BALANCED,
+            scan)
+        .build(ctx, ReviewResponse.builder().build(), CI_CLEAR, plan);
+  }
+
+  private static SecurityScan scanSkipping(String... skipped) {
+    return new SecurityScan(false, false, 3.5, List.of(skipped));
   }
 
   @Test
-  void aWithheldFileGitHubGaveNoPatchForIsNotAFileWithoutDiffContent() {
+  void aWithheldFileGitHubGaveNoPatchForHoldsApprovalAndIsNamedAsNotChecked() {
+    // The fixed rules read the patch, and GitHub gives none for a diff too large to show.
     var large = FileDiff.builder(".env").status("modified").additions(900).changes(900).build();
-    var ctx = context(List.of(app(), large));
 
-    var budgeted = planner().plan(ctx.reviewableFiles(), 10_000, 4);
-    var unbudgeted = planner().plan(ctx.reviewableFiles(), 0, 4);
+    var result = cleanVerdict(scanSkipping(), app(), large);
 
-    assertTrue(budgeted.patchlessFiles().isEmpty());
-    assertTrue(unbudgeted.patchlessFiles().isEmpty());
-    assertFalse(budgeted.truncated());
-    assertTrue(budgeted.batches().getFirst().text().contains(WithheldFiles.SECTION_NOTE));
+    assertEquals(ReviewState.COMMENT, result.reviewState());
+    assertTrue(result.truncated());
+    assertEquals(List.of(".env"), result.truncation().patchlessFileNames());
+    var summary = result.summaryMarkdown();
+    assertFalse(summary.contains("checked by fixed rules only"), summary);
+    assertTrue(
+        summary.contains(
+            "1 file withheld from AI review by configuration and not checked: GitHub provided no"
+                + " diff content for it (.env)"),
+        summary);
+  }
+
+  @Test
+  void aKeyStoreThatIsChangedOrCopiedWithNoPatchHoldsApprovalToo() {
+    var modified = FileDiff.builder("certs/store.jks").status("modified").build();
+    var copied =
+        FileDiff.builder("certs/copy.jks").status("copied").previousFilename("certs/a.jks").build();
+    var blank = FileDiff.builder("certs/blank.jks").status("modified").patch("").build();
+
+    var result = cleanVerdict(scanSkipping(), app(), modified, copied, blank);
+
+    assertEquals(ReviewState.COMMENT, result.reviewState());
+    assertEquals(
+        List.of("certs/store.jks", "certs/copy.jks", "certs/blank.jks"),
+        result.truncation().patchlessFileNames());
+  }
+
+  @Test
+  void aWithheldFileOnTheScansSkipListIsNoGapAndIsNotCalledChecked() {
+    var fixture = CredentialFiles.added("test/fixtures/.env", "LOG_LEVEL=debug");
+    var unread = FileDiff.builder("test/fixtures/a.jks").status("modified").build();
+
+    var result = cleanVerdict(scanSkipping("**/fixtures/**"), app(), fixture, unread);
+
+    assertEquals(ReviewState.APPROVE, result.reviewState());
+    var summary = result.summaryMarkdown();
+    assertFalse(summary.contains("checked by fixed rules only"), summary);
+    assertTrue(
+        summary.contains(
+            "2 files withheld from AI review by configuration and not checked:"
+                + " `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists them (test/fixtures/.env,"
+                + " test/fixtures/a.jks)"),
+        summary);
+  }
+
+  @Test
+  void whatTheRulesReadOrReportedOrHadNothingToReadOfIsNoGap() {
+    var read = CredentialFiles.added(".npmrc", "registry=https://registry.npmjs.org/");
+    var removed = FileDiff.builder(".netrc").status("removed").deletions(3).build();
+    var pureRename =
+        FileDiff.builder("config/.env").status("renamed").previousFilename(".env").build();
+
+    var result = cleanVerdict(scanSkipping(), app(), read, removed, pureRename);
+
+    assertEquals(ReviewState.APPROVE, result.reviewState());
+    assertTrue(result.truncation().patchlessFileNames().isEmpty());
+    assertTrue(
+        result
+            .summaryMarkdown()
+            .contains(
+                "2 files checked by fixed rules only: the content is withheld from AI review by"
+                    + " configuration (.npmrc, .netrc)"),
+        result.summaryMarkdown());
+  }
+
+  @Test
+  void aKeyFileTheRuleReportsByItsNameIsNoGap() {
+    var scan = scanSkipping();
+    var key = FileDiff.builder("certs/new.p12").status("added").build();
+
+    var coverage = scan.withheldCoverage(context(List.of(app(), key)).reviewableFiles());
+
+    assertEquals(List.of("certs/new.p12"), coverage.checked());
+    assertTrue(coverage.unread().isEmpty());
+    assertTrue(coverage.skipped().isEmpty());
   }
 
   @Test
@@ -325,7 +413,11 @@ class WithheldFilesReviewTest {
     assertFalse(result.heldOnCoverageOnly());
     assertTrue(result.summaryMarkdown().startsWith(ReviewResult.ONLY_WITHHELD_NOTICE));
     assertTrue(
-        result.summaryMarkdown().contains(WithheldFiles.formatScopeNote(List.of(".npmrc")).strip()),
+        result
+            .summaryMarkdown()
+            .contains(
+                "1 file checked by fixed rules only: the content is withheld from AI review by"
+                    + " configuration (.npmrc)"),
         result.summaryMarkdown());
     assertEquals(
         "Held: no file content was reviewed",
@@ -457,5 +549,28 @@ class WithheldFilesReviewTest {
   @Test
   void theHoldsOwnNoticeIsReadAsAStatusBody() {
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(ReviewResult.ONLY_WITHHELD_NOTICE));
+  }
+
+  @Test
+  void theScopeNoteSaysWhenTheRepositorysOwnListCouldNotBeRead() {
+    var ctx =
+        context(List.of(app())).toBuilder()
+            .repoSettings(RepoSettings.EMPTY.withWithheldFiles(List.of(), true))
+            .build();
+    var plan = planner().plan(ctx.reviewableFiles(), 10_000, 4);
+
+    var unread = verdicts().build(ctx, ReviewResponse.builder().build(), CI_CLEAR, plan);
+    var read =
+        verdicts().build(context(List.of(app())), ReviewResponse.builder().build(), CI_CLEAR, plan);
+
+    assertTrue(
+        unread
+            .summaryMarkdown()
+            .contains(
+                "This repository's own list of files to withhold from AI review could not be"
+                    + " read, so only the deployment's list was applied"),
+        unread.summaryMarkdown());
+    assertEquals(ReviewState.APPROVE, unread.reviewState());
+    assertFalse(read.summaryMarkdown().contains("could not be read"), read.summaryMarkdown());
   }
 }

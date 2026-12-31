@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -308,16 +309,30 @@ final class DirectiveFeedback {
     return Optional.of(feedback.render());
   }
 
-  /** The open findings {@code question} names by place, for the model that answers it. */
+  /**
+   * The open findings {@code question} names by place, for the model that answers it. One on a file
+   * in {@code withheld} is listed as {@link WithheldFiles#titleForPrompt} leaves its title (#1959).
+   */
   static String openNamedIn(
-      String question, BotIdentity botIdentity, Collection<FindingLedger.Row> rows) {
+      String question,
+      BotIdentity botIdentity,
+      Collection<FindingLedger.Row> rows,
+      Predicate<String> withheld) {
     var named =
         new DirectiveFeedback(question, botIdentity, rows)
             .onRecord.stream()
                 .filter(known -> known.open() && known.titled() && known.endIn(question) >= 0)
                 .limit(MAX_LISTED)
                 .map(Known::subject)
-                .map(s -> s.file() + ":" + s.line() + " — " + s.title())
+                .map(
+                    s ->
+                        s.file()
+                            + ":"
+                            + s.line()
+                            + " — "
+                            + (withheld.test(s.file())
+                                ? WithheldFiles.titleForPrompt(s.title())
+                                : s.title()))
                 .map(line -> "\n- " + MarkdownSafe.oneLine(line))
                 .collect(Collectors.joining());
     return named.isEmpty() ? "" : "Open findings of yours that the message names:" + named;

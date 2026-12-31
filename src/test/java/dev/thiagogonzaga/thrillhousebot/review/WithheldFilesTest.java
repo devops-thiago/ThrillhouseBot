@@ -21,10 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver.ResolvedInstructions;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import java.util.List;
+import java.util.logging.Level;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -189,6 +191,13 @@ class WithheldFilesTest {
   }
 
   @Test
+  void aListThatIsNotThereWithholdsNothing() {
+    assertFalse(new WithheldFiles(null).forRepository(RepoSettings.EMPTY).withholds(".env"));
+    assertTrue(new WithheldFiles(null).forRepository(RepoSettings.EMPTY).isEmpty());
+    assertFalse(defaults().isEmpty());
+  }
+
+  @Test
   void anOperatorCanReplaceTheList() {
     var replaced = new WithheldFiles(List.of("*.tfvars")).forRepository(RepoSettings.EMPTY);
 
@@ -269,19 +278,74 @@ class WithheldFilesTest {
     assertNull(globs.projectStack(null));
   }
 
+  private static SecurityScan.WithheldCoverage checked(List<String> names) {
+    return new SecurityScan.WithheldCoverage(names, List.of(), List.of());
+  }
+
   @Test
   void theScopeNoteNamesTheFilesAndCountsTheRestPastItsCap() {
-    assertEquals("", WithheldFiles.formatScopeNote(List.of()));
+    assertEquals("", WithheldFiles.formatScopeNote(checked(List.of())));
     assertEquals(
         "1 file checked by fixed rules only: the content is withheld from AI review by"
             + " configuration (.env)\n",
-        WithheldFiles.formatScopeNote(List.of(".env")));
+        WithheldFiles.formatScopeNote(checked(List.of(".env"))));
     var many =
         IntStream.range(0, WithheldFiles.NAMES_CAP + 2).mapToObj(i -> "k" + i + ".key").toList();
 
-    var note = WithheldFiles.formatScopeNote(many);
+    var note = WithheldFiles.formatScopeNote(checked(many));
 
     assertTrue(note.startsWith("32 files checked by fixed rules only"), note);
     assertTrue(note.endsWith("k29.key, and 2 more)\n"), note);
+  }
+
+  @Test
+  void theScopeNoteSaysWhichFilesWereNotChecked() {
+    var note =
+        WithheldFiles.formatScopeNote(
+            new SecurityScan.WithheldCoverage(
+                List.of(), List.of("a.jks", "b.jks"), List.of("test/fixtures/.env")));
+
+    assertEquals(
+        "2 files withheld from AI review by configuration and not checked: GitHub provided no"
+            + " diff content for them (a.jks, b.jks)\n"
+            + "1 file withheld from AI review by configuration and not checked:"
+            + " `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists it (test/fixtures/.env)\n",
+        note);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {".ENV", "deploy/ID_RSA", "tls/server.KEY", "android/Store.JKS", ".Npmrc"})
+  void theListMatchesWithoutRegardToCase(String path) {
+    assertTrue(defaults().withholds(path), path);
+  }
+
+  @Test
+  void aRepositorysPatternMatchesWithoutRegardToCaseToo() {
+    var globs =
+        new WithheldFiles(CredentialFiles.defaultPatterns())
+            .forRepository(adding("Config/Secrets.YML"));
+
+    assertTrue(globs.withholds("config/secrets.yml"));
+    assertTrue(globs.withholds("CONFIG/SECRETS.YML"));
+  }
+
+  @Test
+  void aKeyFileIsKnownByItsNameInAnyCase() {
+    assertTrue(WithheldFiles.isKeyFile("deploy/ID_RSA"));
+    assertTrue(WithheldFiles.isKeyFile("tls/server.KEY"));
+    assertTrue(WithheldFiles.isKeyFile("store.Jks"));
+  }
+
+  @Test
+  void aBadPatternIsReportedUnderItsOwnKey() {
+    try (var log = CapturedLog.of(ReviewDiffFormatter.class)) {
+      new WithheldFiles(List.of("!.env", "/", "[unclosed", "x".repeat(501)));
+
+      var warnings = String.join("\n", log.at(Level.WARNING));
+      assertEquals(4, log.at(Level.WARNING).size(), warnings);
+      assertFalse(warnings.contains("ignore glob"), warnings);
+      assertFalse(warnings.contains("ignored-files"), warnings);
+      assertTrue(warnings.contains("withheld-files"), warnings);
+    }
   }
 }

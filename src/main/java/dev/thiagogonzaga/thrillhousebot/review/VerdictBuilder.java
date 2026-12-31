@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -438,6 +439,10 @@ public class VerdictBuilder {
     // classes it does not depend on the plan being budgeted — the legacy uncapped single call
     // verifies its findings too, and an unverified set must disclose on that lane as well.
     var verificationCoverage = postedCoverage(plan.verificationCoverage(), aiResponse.findings());
+    // #1959: a withheld file with a change that GitHub gave no diff content for was read by
+    // nothing, the fixed rules included, so it holds approval and is named as any such file is.
+    var withheldCoverage = securityScan.withheldCoverage(ctx.reviewableFiles());
+    var patchless = withNames(plan.patchlessFiles(), withheldCoverage.unread());
     var truncation =
         plan.budgeted()
             ? ReviewResult.TruncationDetail.builder()
@@ -447,7 +452,7 @@ public class VerdictBuilder {
                 .clippedFileNames(clipped)
                 // Patchless files are their own class (#628): they hold approval like an omission,
                 // but the disclosure must say GitHub returned no content, not blame the budget.
-                .patchlessFileNames(plan.patchlessFiles())
+                .patchlessFileNames(patchless)
                 .spendCeilingSkippedFileNames(ceilingSkipped)
                 .responseCutFileNames(responseCut)
                 .callFailedFileNames(callFailed)
@@ -456,7 +461,7 @@ public class VerdictBuilder {
                 .callFailureCauses(plan.callFailureCauses())
                 .build()
             : ReviewResult.TruncationDetail.builder()
-                .patchlessFileNames(plan.patchlessFiles())
+                .patchlessFileNames(patchless)
                 .summaryDegradation(plan.summaryDegradation())
                 .verification(verificationCoverage)
                 .build();
@@ -465,8 +470,8 @@ public class VerdictBuilder {
             ? plan.effectiveOmittedFiles().size()
                 + clipped.size()
                 + responseCut.size()
-                + plan.patchlessFiles().size()
-            : ctx.omittedFiles() + plan.patchlessFiles().size();
+                + patchless.size()
+            : ctx.omittedFiles() + patchless.size();
     // GitHub PR-level totals when available; ignore-glob drops can undercount diff-derived stats.
     // Pure renames are excluded from reviewableFiles for AI budget (#386) but still belong in the
     // fallback file count / walkthrough when PR totals could not be fetched.
@@ -704,7 +709,8 @@ public class VerdictBuilder {
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
             ctx.heldUntilPush(),
-            WithheldFiles.formatScopeNote(ctx.withheldFileNames()),
+            WithheldFiles.formatScopeNote(withheldCoverage)
+                + WithheldFiles.formatUnreadList(ctx.repoSettings()),
             ctx.onlyWithheldFiles()),
         ciEvaluation,
         backstopStatuses,
@@ -1335,6 +1341,16 @@ public class VerdictBuilder {
     return names.stream().filter(n -> !excludedSet.contains(n)).toList();
   }
 
+  /** {@code names} then those of {@code more} it lacks; an empty addition returns it as it is. */
+  private static List<String> withNames(List<String> names, List<String> more) {
+    if (more.isEmpty()) {
+      return names;
+    }
+    var all = new LinkedHashSet<>(names);
+    all.addAll(more);
+    return List.copyOf(all);
+  }
+
   /**
    * Maps a prior path to its current rename target; blank means a content-identical pure rename.
    */
@@ -1584,7 +1600,7 @@ public class VerdictBuilder {
     var notes = new ArrayList<String>(4);
     addScopeNote(notes, summaryInputs.pureRenameRollup());
     addScopeNote(notes, summaryInputs.ignoredFiles());
-    addScopeNote(notes, summaryInputs.withheldFiles());
+    summaryInputs.withheldFiles().lines().forEach(note -> addScopeNote(notes, note));
     addScopeNote(notes, summaryInputs.unmatchedIgnoreGlobs());
     addScopeNote(notes, summaryInputs.coverageArtifactNotRead());
     addScopeNote(notes, summaryInputs.carriedFromSupersededRun());

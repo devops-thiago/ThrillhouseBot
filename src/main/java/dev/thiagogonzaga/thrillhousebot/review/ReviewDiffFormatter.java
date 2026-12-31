@@ -89,8 +89,26 @@ public class ReviewDiffFormatter {
       matchers = List.copyOf(matchers);
     }
 
+    /**
+     * How a list is named in the warning for a pattern of it that is not used.
+     *
+     * @param glob what one of its patterns is called
+     * @param set what the patterns make together
+     * @param key the configuration key the list is written under
+     */
+    record Declared(String glob, String set, String key) {
+      static final Declared IGNORED = new Declared("ignore glob", "ignore set", "ignored-files");
+      static final Declared WITHHELD =
+          new Declared("withheld-files glob", "withheld list", "withheld-files");
+    }
+
     static IgnoreGlobs compile(List<String> patterns) {
-      var compiled = compileGlobMatchers(patterns);
+      return compile(patterns, Declared.IGNORED);
+    }
+
+    /** {@link #compile(List)} for a list a warning names as {@code declared}. */
+    static IgnoreGlobs compile(List<String> patterns, Declared declared) {
+      var compiled = compileGlobMatchers(patterns, declared);
       return compiled.isEmpty() ? NONE : new IgnoreGlobs(compiled);
     }
 
@@ -102,13 +120,13 @@ public class ReviewDiffFormatter {
      * <p>Each declaration is judged on its own by {@link #compileDeclaration}, so one unusable
      * pattern costs only itself and never the rest of the list.
      */
-    private static List<GlobMatcher> compileGlobMatchers(List<String> patterns) {
+    private static List<GlobMatcher> compileGlobMatchers(List<String> patterns, Declared declared) {
       if (patterns == null || patterns.isEmpty()) {
         return List.of();
       }
       var matchers = new ArrayList<GlobMatcher>();
       for (String raw : patterns) {
-        matchers.addAll(compileDeclaration(raw));
+        matchers.addAll(compileDeclaration(raw, declared));
       }
       return List.copyOf(matchers);
     }
@@ -124,15 +142,15 @@ public class ReviewDiffFormatter {
      * all instead of a partial matcher set that would exclude a different set of files than the one
      * the maintainer wrote.
      */
-    private static List<GlobMatcher> compileDeclaration(String raw) {
+    private static List<GlobMatcher> compileDeclaration(String raw, Declared declared) {
       if (raw == null || raw.isBlank()) {
         return List.of();
       }
       var pattern = raw.trim();
       if (pattern.length() > MAX_DECLARED_GLOB_CHARS) {
         LOG.warnf(
-            "Ignoring ignore glob of %d characters: a pattern may have %d at most",
-            pattern.length(), MAX_DECLARED_GLOB_CHARS);
+            "Ignoring %s of %d characters: a pattern may have %d at most",
+            declared.glob(), pattern.length(), MAX_DECLARED_GLOB_CHARS);
         return List.of();
       }
       if (pattern.startsWith("!")) {
@@ -140,20 +158,20 @@ public class ReviewDiffFormatter {
         // per-repo and nothing may put back a file the union excludes. Compiling it would build a
         // matcher for a file literally named "!…" — the silent nonsense #481 is about.
         LOG.warnf(
-            "Ignoring negated ignore glob: re-includes are not supported, the effective ignore"
-                + " set is only ever added to: %s",
-            pattern);
+            "Ignoring negated %s: re-includes are not supported, the effective %s is only ever"
+                + " added to: %s",
+            declared.glob(), declared.set(), pattern);
         return List.of();
       }
       var forms = gitignoreForms(pattern);
       if (forms.isEmpty()) {
-        LOG.warnf("Ignoring ignore glob that names no path: %s", pattern);
+        LOG.warnf("Ignoring %s that names no path: %s", declared.glob(), pattern);
         return List.of();
       }
       try {
         return forms.stream().map(IgnoreGlobs::compileForm).toList();
       } catch (PatternSyntaxException e) {
-        LOG.warnf(e, "Ignoring invalid ignored-files glob pattern: %s", pattern);
+        LOG.warnf(e, "Ignoring invalid %s glob pattern: %s", declared.key(), pattern);
         return List.of();
       }
     }

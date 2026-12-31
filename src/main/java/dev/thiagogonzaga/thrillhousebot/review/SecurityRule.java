@@ -324,7 +324,10 @@ enum SecurityRule {
     return TITLE_PREFIX + label;
   }
 
-  /** The secret title head, which the redacted value and the key name follow. */
+  /**
+   * The secret title head, which the redacted value and the key name follow. On a file whose
+   * content is withheld from the model it is the whole title (#1959).
+   */
   String secretTitleHead() {
     return TITLE_PREFIX + "hardcoded " + label;
   }
@@ -342,7 +345,8 @@ enum SecurityRule {
         if (title.equals(TITLE_PREFIX + rule.label)) {
           return rule;
         }
-      } else if (title.startsWith(rule.secretTitleHead() + " (")
+      } else if (title.equals(rule.secretTitleHead())
+          || title.startsWith(rule.secretTitleHead() + " (")
           || title.startsWith(rule.secretTitleHead() + " in ")) {
         return rule;
       }

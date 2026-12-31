@@ -2659,14 +2659,31 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void aReplyWithNoHunkAsksNothingAboutItsFile() {
+  void aReplyWithNoHunkSendsNoCodeContext() {
     authorize();
 
-    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf(CredentialFiles.ENV, null));
-    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf(CredentialFiles.ENV, ""));
+    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf("src/Foo.java", null));
+    serviceWith(CredentialFiles.formatter()).handle(replyOnThreadOf("src/Foo.java", ""));
 
-    verify(replyAssistant, times(2)).reply(any(), any(), any(), any(), any());
-    verify(repoSettingsResolver, never()).resolve(any(), any(), any(), anyLong());
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant, times(2)).reply(any(), any(), any(), codeContext.capture(), any());
+    for (var sent : codeContext.getAllValues()) {
+      assertEquals("", PromptTemplateEscaper.unfence(sent).strip());
+    }
+  }
+
+  @Test
+  void aThreadWhosePullRequestCannotBeListedIsTreatedAsOneOnAWithheldFile() {
+    authorize();
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("github down"));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("settings.conf", "@@ -1 +1 @@\n+API_TOKEN=first-value"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("first-value"), codeContext.getValue());
   }
 
   @Test
@@ -2697,5 +2714,126 @@ class MaintainerReplyServiceTest {
         codeContext.getValue().contains("### .netrc (added, +1 -0)\n" + WithheldFiles.SECTION_NOTE),
         codeContext.getValue());
     credentials.assertNoneSentTo(replyAssistant);
+  }
+
+  @Test
+  void aReplyOnAThreadOfARenamedWithheldFileIsSentNoneOfItsLines() {
+    authorize();
+    when(prClient.getPullRequestFiles(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubPullRequestClient.FileDiff.builder("settings.conf")
+                    .status("renamed")
+                    .previousFilename(".env")
+                    .additions(1)
+                    .patch("@@ -1 +1,2 @@\n KEEP=1\n+API_TOKEN=first-value")
+                    .build()));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("settings.conf", "@@ -1 +1,2 @@\n+API_TOKEN=first-value"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("first-value"), codeContext.getValue());
+  }
+
+  @Test
+  void withNothingWithheldAHunkIsSentWhateverIsKnownOfItsFile() {
+    authorize();
+
+    serviceWith(new ReviewDiffFormatter(List.of(), 5000))
+        .handle(replyOnThreadOf(null, "@@ -1 +1 @@\n+int port = 8080;"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertTrue(codeContext.getValue().contains("int port = 8080;"), codeContext.getValue());
+    verify(prClient, never()).getPullRequestFiles(any(), any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void theBotsOwnCommentsOnAThreadOfAWithheldFileAreSentWithoutTheirText() {
+    // #1959: a comment posted before the file was on the list can quote its lines.
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path(".env")
+                    .body("**HIGH — Token committed**\n\n`API_TOKEN=first-value` is a token.")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
+                GitHubReviewClient.PullRequestComment.builder(500L)
+                    .inReplyToId(99L)
+                    .path(".env")
+                    .body("As the hunk shows, API_TOKEN=first-value.")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
+                GitHubReviewClient.PullRequestComment.builder(501L)
+                    .inReplyToId(99L)
+                    .path(".env")
+                    .body("It is a test value.")
+                    .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+                    .build()));
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(CredentialFiles.formatter()).handle(reviewThreadTask(true));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    var thread = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), thread.capture());
+    assertFalse(finding.getValue().contains("first-value"), finding.getValue());
+    assertTrue(finding.getValue().contains(WithheldFiles.UNNAMED_FINDING), finding.getValue());
+    assertFalse(thread.getValue().contains("first-value"), thread.getValue());
+    assertTrue(thread.getValue().contains("It is a test value."), thread.getValue());
+  }
+
+  @Test
+  void aFindingAMentionNamesOnAWithheldFileIsListedWithoutAModelsTitle() {
+    var rows =
+        List.of(
+            storedFinding(".env", 3, "Token API_TOKEN=first-value committed", "open"),
+            storedFinding("src/A.java", 10, "SQL injection", "open"));
+    var question =
+        "@thrillhousebot what about .env:3 — Token API_TOKEN=first-value committed"
+            + " and src/A.java:10 — SQL injection?";
+
+    var named =
+        DirectiveFeedback.openNamedIn(question, BotIdentity.from(null), rows, ".env"::equals);
+
+    assertFalse(named.contains("first-value"), named);
+    assertTrue(named.contains(".env:3 — " + WithheldFiles.UNNAMED_FINDING), named);
+    assertTrue(named.contains("src/A.java:10 — SQL injection"), named);
+  }
+
+  @Test
+  void aRepositorysListKeptFromAnEarlierReadStillAppliesToAReplyWhenItsConfigCannotBeRead() {
+    authorize();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("config down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 12345L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("config/**"), false));
+
+    serviceWith(CredentialFiles.formatter())
+        .handle(replyOnThreadOf("config/secrets.yml", "@@ -1 +1 @@\n+token: first-value"));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("first-value"), codeContext.getValue());
+  }
+
+  @Test
+  void aMentionOnAThreadWhoseRootIsNotFoundIsSentNoHunkWhileAListIsInForce() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of());
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("An answer."));
+
+    serviceWith(CredentialFiles.formatter()).handle(reviewThreadTask(true));
+
+    var codeContext = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), any(), codeContext.capture(), any());
+    assertFalse(codeContext.getValue().contains("@@ -1 +1 @@"), codeContext.getValue());
   }
 }

@@ -404,4 +404,166 @@ class WithheldFileRulesTest {
 
     assertFalse(merged.findings().getFirst().description().contains(token));
   }
+
+  // ---- Rework round 1 ----
+
+  @ParameterizedTest
+  @ValueSource(strings = {"renamed", "copied"})
+  void aFileRenamedOrCopiedOntoAKeyFileNameCountsAsAdded(String status) {
+    var key = FileDiff.builder("deploy/id_rsa").status(status).previousFilename("old.txt").build();
+    var moved = FileDiff.builder("keys/id_rsa").status(status).previousFilename("id_rsa").build();
+
+    assertEquals(
+        List.of("Security scan: key file added"),
+        raised(false, key).stream().map(f -> f.title()).toList());
+    assertTrue(raised(false, moved).isEmpty(), "a key file that only moved was there before");
+  }
+
+  @Test
+  void aCredentialNoSecretRuleReportsIsStillReportedBesideOneThatIs() {
+    var env =
+        CredentialFiles.added(
+            ".env", "API_TOKEN=" + fake.githubToken() + "\nDB_PASSWORD=" + fake.genericSecret(14));
+
+    var findings = raised(true, env);
+
+    assertEquals(2, findings.size());
+    assertEquals(SecurityRule.GITHUB_TOKEN, SecurityRule.fromTitle(findings.get(0).title()));
+    assertEquals(1, findings.get(0).line());
+    assertEquals(
+        "Security scan: credential written out in a settings file", findings.get(1).title());
+    assertEquals(2, findings.get(1).line());
+  }
+
+  @Test
+  void theRulesFindingStaysOpenWhenALineASecretRuleReportsIsAdded() {
+    var scan = scan(true);
+    var password = "DB_PASSWORD=" + fake.genericSecret(14);
+    var first = merged(scan, scanFiles(CredentialFiles.added(".env", password)), List.of());
+    var withToken =
+        scanFiles(CredentialFiles.added(".env", password + "\nAPI_TOKEN=" + fake.githubToken()));
+
+    var second = merged(scan, withToken, first.findings());
+
+    assertEquals(1, first.findings().size());
+    assertEquals("unresolved", second.previousFindingsStatus().getFirst().status());
+    assertEquals(1, second.findings().size(), "only the token is new");
+    assertEquals(
+        SecurityRule.GITHUB_TOKEN, SecurityRule.fromTitle(second.findings().getFirst().title()));
+  }
+
+  @Test
+  void aKeyFileTheSecretRuleReportsGetsNoSecondFindingForTheSameKey() {
+    var findings = raised(true, credentials.added(CredentialFiles.KEY));
+
+    assertEquals(1, findings.size());
+    assertEquals(SecurityRule.PRIVATE_KEY, SecurityRule.fromTitle(findings.getFirst().title()));
+  }
+
+  @Test
+  void aSecretRulesFindingOnAWithheldFileNamesTheRuleAndNothingOfTheValue() throws Exception {
+    var env =
+        CredentialFiles.added(
+            ".env",
+            "API_TOKEN=" + fake.githubToken() + "\nDB_PASSWORD=\"" + fake.genericSecret(20) + "\"");
+
+    var findings = raised(true, env);
+
+    assertEquals(
+        List.of("Security scan: hardcoded GitHub token", "Security scan: hardcoded credential"),
+        findings.stream().map(f -> f.title()).toList());
+    for (var finding : findings) {
+      var stored = TestMappers.strict().writeValueAsString(finding);
+      assertFalse(stored.contains("…"), "no first characters: " + finding.title());
+      assertFalse(stored.contains(" chars"), "no length: " + finding.title());
+      assertFalse(stored.contains("DB_PASSWORD"), "no key name: " + finding.title());
+      assertNull(finding.suggestionOld());
+      assertNull(finding.suggestionNew());
+      assertTrue(SecurityScan.raisedByScan(finding.title(), finding.description()));
+      assertEquals(
+          SecurityRule.Category.SECRET, SecurityRule.fromTitle(finding.title()).category());
+    }
+  }
+
+  @Test
+  void theSameRuleOnAFileThatIsNotWithheldStillShowsItsRedactedForm() {
+    var scan = scan(true);
+    var other = CredentialFiles.added("config/app.conf", "API_TOKEN=" + fake.githubToken());
+
+    var title = scan.scan(List.of(other)).detections().getFirst().finding().title();
+
+    assertTrue(title.startsWith("Security scan: hardcoded GitHub token (ghp_…, "), title);
+  }
+
+  @Test
+  void twoTokensOnOneWithheldFileAreFollowedApartAcrossRounds() {
+    var scan = scan(true);
+    var first = "API_TOKEN=" + fake.githubToken();
+    var second = "DEPLOY_TOKEN=" + fake.githubToken();
+    var both = scanFiles(CredentialFiles.added(".env", first + "\nLOG_LEVEL=debug\n" + second));
+    var raisedFirst = merged(scan, both, List.of());
+
+    var unchanged = merged(scan, both, raisedFirst.findings());
+    var oneLeft =
+        merged(
+            scan,
+            scanFiles(CredentialFiles.added(".env", "LOG_LEVEL=debug\n" + second)),
+            raisedFirst.findings());
+
+    assertEquals(2, raisedFirst.findings().size());
+    assertTrue(unchanged.findings().isEmpty());
+    assertEquals(
+        List.of("unresolved", "unresolved"),
+        unchanged.previousFindingsStatus().stream().map(status -> status.status()).toList());
+    assertTrue(oneLeft.findings().isEmpty());
+    assertEquals(
+        List.of("unresolved", "resolved"),
+        oneLeft.previousFindingsStatus().stream()
+            .sorted(
+                java.util.Comparator.comparing(
+                    status -> status.status(), java.util.Comparator.reverseOrder()))
+            .map(status -> status.status())
+            .toList());
+  }
+
+  @Test
+  void aDeclineOfOneTokenCoversThatTokenAndNotAnotherOnTheFile() {
+    var scan = scan(true);
+    var first = "API_TOKEN=" + fake.githubToken();
+    var files = scanFiles(CredentialFiles.added(".env", first));
+    var declined = merged(scan, files, List.of()).findings();
+    var declines = new SecurityScan.Declines(declined, false);
+    var withAnother =
+        scanFiles(CredentialFiles.added(".env", first + "\nDEPLOY_TOKEN=" + fake.githubToken()));
+
+    var later =
+        scan.merge(
+            ReviewResponse.builder().build(),
+            scan.scan(withAnother),
+            List.of(),
+            Set.of(),
+            List.of(),
+            declines);
+
+    assertEquals(1, later.findings().size());
+    assertEquals(2, later.findings().getFirst().line());
+  }
+
+  @Test
+  void aPrivateKeyInsideASettingsFileIsReportedOnceByWhicheverRuleReadsIt() {
+    var env =
+        CredentialFiles.added(
+            ".env", "LOG_LEVEL=debug\n" + credentials.content(CredentialFiles.KEY));
+
+    var off = raised(false, env);
+    var on = raised(true, env);
+
+    assertEquals(
+        List.of("Security scan: credential written out in a settings file"),
+        off.stream().map(f -> f.title()).toList());
+    assertEquals(2, off.getFirst().line());
+    // The private key rule reports the header's line, and with it the lines of the key's body.
+    assertEquals(
+        List.of("Security scan: hardcoded private key"), on.stream().map(f -> f.title()).toList());
+  }
 }

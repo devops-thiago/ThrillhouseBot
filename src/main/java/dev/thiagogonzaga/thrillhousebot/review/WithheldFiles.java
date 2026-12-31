@@ -20,12 +20,16 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -69,7 +73,8 @@ public final class WithheldFiles {
 
   /** A key file by its name: a private key or a key store, whatever it holds. */
   private static final Pattern KEY_FILE =
-      Pattern.compile("id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:key|p12|pfx|jks)");
+      Pattern.compile(
+          "id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:key|p12|pfx|jks)", Pattern.CASE_INSENSITIVE);
 
   /** The key a settings line assigns, with the {@code export} a shell file may put before it. */
   private static final Pattern ASSIGNED_KEY =
@@ -81,7 +86,24 @@ public final class WithheldFiles {
    * @param patterns the deployment's list, {@code thrillhousebot.review.withheld-files}
    */
   WithheldFiles(List<String> patterns) {
-    this.deployment = ReviewDiffFormatter.IgnoreGlobs.compile(patterns);
+    this.deployment = compiled(patterns);
+  }
+
+  /**
+   * The patterns in lower case, which {@link Globs#withholds(String)} matches a path in lower case
+   * against: a credential file is one under any spelling of its name, on a file system that tells
+   * {@code .ENV} from {@code .env} too.
+   */
+  private static ReviewDiffFormatter.IgnoreGlobs compiled(List<String> patterns) {
+    var lowered =
+        patterns == null
+            ? List.<String>of()
+            : patterns.stream()
+                .filter(Objects::nonNull)
+                .map(pattern -> pattern.toLowerCase(Locale.ROOT))
+                .toList();
+    return ReviewDiffFormatter.IgnoreGlobs.compile(
+        lowered, ReviewDiffFormatter.IgnoreGlobs.Declared.WITHHELD);
   }
 
   /** The deployment's list with the patterns {@code settings} adds. */
@@ -89,8 +111,7 @@ public final class WithheldFiles {
     if (settings == null || settings.withheldFiles().isEmpty()) {
       return new Globs(deployment);
     }
-    return new Globs(
-        deployment.union(ReviewDiffFormatter.IgnoreGlobs.compile(settings.withheldFiles())));
+    return new Globs(deployment.union(compiled(settings.withheldFiles())));
   }
 
   /** Whether {@code path} is a private key or a key store by its name. */
@@ -114,16 +135,18 @@ public final class WithheldFiles {
       this.globs = globs;
     }
 
-    /** The patterns, for a reader that filters a listing by the ignore list as well. */
-    ReviewDiffFormatter.IgnoreGlobs patterns() {
-      return globs;
-    }
-
     /** Whether the content of the file at {@code path} is never sent. */
     public boolean withholds(String path) {
-      return path != null
-          && !REVIEWED_EXAMPLES.contains(baseName(path).toLowerCase(Locale.ROOT))
-          && globs.matches(path);
+      if (path == null) {
+        return false;
+      }
+      var lowered = path.toLowerCase(Locale.ROOT);
+      return !REVIEWED_EXAMPLES.contains(baseName(lowered)) && globs.matches(lowered);
+    }
+
+    /** Whether no pattern is in force, so that no file is withheld. */
+    public boolean isEmpty() {
+      return globs.matchers().isEmpty();
     }
 
     /** Whether {@code file} is withheld: under the name it has, or the one it was renamed from. */
@@ -217,6 +240,15 @@ public final class WithheldFiles {
     }
 
     /**
+     * Whether the content of the file at {@code path} is never read for a prompt: a path on the
+     * list, or either name of a changed file that was withheld. A file renamed off the list is
+     * withheld by its old name, and its new name alone would not say so.
+     */
+    public boolean refuses(String path) {
+      return globs.withholds(path) || namesOf(originals).contains(path);
+    }
+
+    /**
      * This list with {@link #scanFiles} set: {@code reviewable} with each withheld file as GitHub
      * gave it. A withheld file that is not in {@code reviewable}, an ignored one, stays out. Built
      * once, so the scan's result is found again under the same list.
@@ -256,13 +288,113 @@ public final class WithheldFiles {
     }
   }
 
+  /** What stands for the title of a finding on a withheld file that no fixed rule raised. */
+  static final String UNNAMED_FINDING =
+      "(a finding on a file whose content is not included in this review)";
+
+  /**
+   * {@code finding} as a prompt may hold it when its file is in {@code withheld}: its place, its
+   * grade and {@link #titleForPrompt its title}, without the description, the anchor and the
+   * suggestion. A round stored before the file was on the list, or before the upgrade, can quote
+   * the file's lines in any of those. A finding on any other file, or on none, is returned as it
+   * is.
+   */
+  static ReviewResponse.Finding forPrompt(
+      ReviewResponse.Finding finding, Predicate<String> withheld) {
+    if (finding.file() == null || !withheld.test(finding.file())) {
+      return finding;
+    }
+    return finding.toBuilder()
+        .title(titleForPrompt(finding.title()))
+        .description(null)
+        .suggestionOld(null)
+        .suggestionNew(null)
+        .build();
+  }
+
+  /**
+   * The title of a finding on a withheld file as a prompt may hold it: the title a fixed rule or
+   * the scan gives, which says nothing of the file, and for a secret rule without the first
+   * characters, the length and the key name an earlier version wrote into it. Any other title is a
+   * model's own words about lines it was shown then, so {@link #UNNAMED_FINDING} stands for it.
+   */
+  static String titleForPrompt(String title) {
+    var rule = SecurityRule.fromTitle(title);
+    if (rule == null) {
+      return UNNAMED_FINDING;
+    }
+    return rule.category() == SecurityRule.Category.SECRET ? rule.secretTitleHead() : title;
+  }
+
+  /** The emphasis marks a posted title ends with. */
+  private static final Pattern TRAILING_MARKS = Pattern.compile("[*_`\\s]{0,8}+$");
+
+  /**
+   * A comment the bot posted on a withheld file as a prompt may hold it: the title of the finding a
+   * fixed rule or the scan raised there, as {@link #titleForPrompt} gives it, and {@link
+   * #UNNAMED_FINDING} for any other comment.
+   */
+  static String commentForPrompt(String body) {
+    int at = body == null ? -1 : body.indexOf(SecurityRule.TITLE_PREFIX);
+    if (at < 0) {
+      return UNNAMED_FINDING;
+    }
+    int end = body.indexOf('\n', at);
+    var line = end < 0 ? body.substring(at) : body.substring(at, end);
+    return titleForPrompt(TRAILING_MARKS.matcher(line).replaceFirst(""));
+  }
+
+  /** Every name the withheld files among {@code files} have or were renamed from. */
+  static Set<String> namesOf(List<GitHubPullRequestClient.FileDiff> files) {
+    var names = new HashSet<String>();
+    for (var file : files) {
+      if (file.withheld()) {
+        names.add(file.filename());
+        if (file.previousFilename() != null) {
+          names.add(file.previousFilename());
+        }
+      }
+    }
+    return names;
+  }
+
   /** Names the scope note gives before it counts the rest. */
   static final int NAMES_CAP = 30;
 
   /**
-   * The scope note naming the changed files whose content was not sent; empty when there is none.
+   * The scope notes naming the changed files whose content was not sent, one line for each class of
+   * {@code coverage} that has a file: those the fixed rules checked, those nothing could read, and
+   * those the scan's skip list keeps the rules off. Empty when no file is withheld.
    */
-  static String formatScopeNote(List<String> names) {
+  static String formatScopeNote(SecurityScan.WithheldCoverage coverage) {
+    return scopeNote(
+            coverage.checked(),
+            " checked by fixed rules only: the content is withheld from AI review by"
+                + " configuration")
+        + scopeNote(
+            coverage.unread(),
+            " withheld from AI review by configuration and not checked: GitHub provided no diff"
+                + " content for "
+                + (coverage.unread().size() == 1 ? "it" : "them"))
+        + scopeNote(
+            coverage.skipped(),
+            " withheld from AI review by configuration and not checked:"
+                + " `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists "
+                + (coverage.skipped().size() == 1 ? "it" : "them"));
+  }
+
+  /**
+   * The scope note of a review that could not read the repository's own list and knew none from an
+   * earlier read: a file only that list names was sent. Empty when the list was read.
+   */
+  static String formatUnreadList(RepoSettings settings) {
+    return settings.withheldFilesUnread()
+        ? "This repository's own list of files to withhold from AI review could not be read, so"
+            + " only the deployment's list was applied\n"
+        : "";
+  }
+
+  private static String scopeNote(List<String> names, String what) {
     if (names.isEmpty()) {
       return "";
     }
@@ -270,7 +402,8 @@ public final class WithheldFiles {
     int more = names.size() - named.size();
     return names.size()
         + (names.size() == 1 ? " file" : " files")
-        + " checked by fixed rules only: the content is withheld from AI review by configuration ("
+        + what
+        + " ("
         + String.join(", ", named.stream().map(MarkdownSafe::inline).toList())
         + (more > 0 ? ", and " + more + " more" : "")
         + ")\n";

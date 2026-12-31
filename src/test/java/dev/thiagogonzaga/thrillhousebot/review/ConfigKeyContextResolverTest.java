@@ -111,8 +111,7 @@ class ConfigKeyContextResolverTest {
   }
 
   private String resolve(List<FileDiff> files) {
-    return resolver.resolve(
-        "auth", "o", "r", "headsha", files, ReviewDiffFormatter.IgnoreGlobs.NONE);
+    return resolver.resolve("auth", "o", "r", "headsha", files, path -> false);
   }
 
   @Nested
@@ -1200,7 +1199,7 @@ class ConfigKeyContextResolverTest {
           "r",
           "headsha",
           List.of(docDiff(".env.example", "#WEBHOOK_DEDUP_TTL=24h")),
-          ReviewDiffFormatter.IgnoreGlobs.compile(List.of(pattern)));
+          ReviewDiffFormatter.IgnoreGlobs.compile(List.of(pattern))::matches);
     }
 
     private void verifyNeverFetched(String path) {
@@ -1388,8 +1387,7 @@ class ConfigKeyContextResolverTest {
                   false));
 
       var candidates =
-          resolver.candidatePaths(
-              "auth", "o", "r", "headsha", List.of(), ReviewDiffFormatter.IgnoreGlobs.NONE);
+          resolver.candidatePaths("auth", "o", "r", "headsha", List.of(), path -> false);
 
       assertEquals(
           List.of(
@@ -1440,7 +1438,7 @@ class ConfigKeyContextResolverTest {
               "r",
               "headsha",
               List.of(reader, docMentioningEnvironment),
-              ReviewDiffFormatter.IgnoreGlobs.NONE);
+              path -> false);
 
       assertEquals(
           List.of(

@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -262,11 +263,6 @@ public class ReviewContextLoader {
      */
     List<GitHubPullRequestClient.FileDiff> scanFiles() {
       return withheld.originals().isEmpty() ? reviewableFiles : withheld.scanFiles();
-    }
-
-    /** The reviewable files whose content was not sent, by name. */
-    List<String> withheldFileNames() {
-      return withheld.namesAmong(reviewableFiles);
     }
 
     /**
@@ -858,7 +854,7 @@ public class ReviewContextLoader {
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
     var headFiles =
         new HeadFileLines(
-            prClient, auth, req.owner(), req.repo(), req.commitSha(), withheldGlobs::withholds);
+            prClient, auth, req.owner(), req.repo(), req.commitSha(), withheld::refuses);
 
     var listedReviews = fetchPriorReviews(auth, req.owner(), req.repo(), req.prNumber());
     var priorReviews = listedReviews.orElse(List.of());
@@ -969,7 +965,7 @@ public class ReviewContextLoader {
               .stream()
               .filter(finding -> !listed.contains(finding))
               .toList();
-      earlierListed = FollowUpAnalyzer.formatEarlierListed(listing);
+      earlierListed = FollowUpAnalyzer.formatEarlierListed(listing, withheld::refuses);
       // A numbered finding is reported on: the answered list must not also say not to report it.
       answeredEarlier = FollowUpAnalyzer.withoutNumbered(answeredEarlier, listing);
     }
@@ -978,8 +974,11 @@ public class ReviewContextLoader {
             ? followUpAnalyzer.buildPreviousFindingsContext(
                     previousFindingsSource,
                     previousResponsePersisted,
-                    priorReviews,
-                    new FollowUpAnalyzer.ReplyThreads(inlineComments, botIdentity, verifiedWriters),
+                    // #1959: a review body names no file for each of its lines, so it is not
+                    // offered in place of stored findings beside a file whose content is withheld.
+                    withheld.originals().isEmpty() ? priorReviews : List.of(),
+                    new FollowUpAnalyzer.ReplyThreads(
+                        inlineComments, botIdentity, verifiedWriters, withheld::refuses),
                     answeredEarlier,
                     settledPreviousIds,
                     openEarlier)
@@ -1003,7 +1002,7 @@ public class ReviewContextLoader {
             auth,
             req,
             withheld.withKeyNames(reviewableFiles),
-            ignoreGlobs.union(withheldGlobs.patterns()));
+            path -> ignoreGlobs.matches(path) || withheld.refuses(path));
     // Reuses the repo settings and the post-ignore file list already computed above: the coverage
     // artifact name comes from the same single read, and an ignored file is never reported as
     // under-tested. The section goes to the prompt; a refusal goes to the summary's scope note.
@@ -1206,18 +1205,18 @@ public class ReviewContextLoader {
    * kept (#483). Best-effort enrichment like the project stack: a failure degrades to no extra
    * context, never a failed review.
    *
-   * @param ignoreGlobs the review's effective ignore set, applied to the candidate definition files
-   *     the resolver walks — which come from the repository tree, not the diff — so a config file
-   *     under an ignored path is neither fetched nor rendered (#483)
+   * @param skipped the review's effective ignore set and its withheld files, applied to the
+   *     candidate definition files the resolver walks — which come from the repository tree, not
+   *     the diff — so a config file under an ignored path is neither fetched nor rendered (#483)
    */
   String resolveConfigKeyContext(
       String auth,
       ReviewOrchestrator.ReviewRequest req,
       List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs) {
+      Predicate<String> skipped) {
     try {
       return configKeyContextResolver.resolve(
-          auth, req.owner(), req.repo(), req.commitSha(), reviewableFiles, ignoreGlobs);
+          auth, req.owner(), req.repo(), req.commitSha(), reviewableFiles, skipped);
     } catch (RuntimeException e) {
       Log.warn("Config-key context resolution failed, continuing without it", e);
       return "";

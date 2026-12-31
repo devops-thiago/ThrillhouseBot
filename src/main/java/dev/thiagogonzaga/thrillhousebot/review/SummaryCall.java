@@ -71,14 +71,14 @@ public class SummaryCall {
   /** Directory rows listed in the scope header before the remainder is rolled up by count. */
   private static final int MAX_SCOPE_DIRECTORIES = 10;
 
-  /**
-   * Per-file summary-overview note for a file GitHub returned no patch text for (#628): the honest
-   * reason, so the summary model never blames the review budget for it.
-   */
   /** Marks an overview row whose file was sent without its content (#1959). */
   private static final String WITHHELD_OVERVIEW_MARKER =
       "; content not included in this review by configuration, so describe it by its path only";
 
+  /**
+   * Per-file summary-overview note for a file GitHub returned no patch text for (#628): the honest
+   * reason, so the summary model never blames the review budget for it.
+   */
   private static final String PATCHLESS_OVERVIEW_NOTE =
       " (not analyzed — GitHub provided no diff content: binary, or too large to display)\n";
 

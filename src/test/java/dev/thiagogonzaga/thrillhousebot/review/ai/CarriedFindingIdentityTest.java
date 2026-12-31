@@ -77,10 +77,10 @@ class CarriedFindingIdentityTest {
    * A step that changes a finding builds its result with {@code Finding.with} or a copy through
    * {@code toBuilder()}, which keep the identity. Building one anew drops it, and the summary would
    * then count a posted finding as left out. Only the places that make a finding from nothing may:
-   * the deterministic scan's three (a secret, an infrastructure setting, and a file whose content
-   * is withheld from the model, #1959), the decline guard's probe, and a stored finding row, whose
-   * finding no stored round holds (#1437). A new such place is added here with the reason it has no
-   * finding to start from.
+   * the deterministic scan's four (a secret, a secret on a file whose content is withheld from the
+   * model, an infrastructure setting, and such a file itself, #1959), the decline guard's probe,
+   * and a stored finding row, whose finding no stored round holds (#1437). A new such place is
+   * added here with the reason it has no finding to start from.
    */
   @Test
   void noStepOfTheReviewBuildsAChangedFindingAnew() throws IOException {
@@ -102,7 +102,7 @@ class CarriedFindingIdentityTest {
     }
 
     assertEquals(
-        Map.of("DeclineLearningGuard.java", 1L, "FindingLedger.java", 1L, "SecurityScan.java", 3L),
+        Map.of("DeclineLearningGuard.java", 1L, "FindingLedger.java", 1L, "SecurityScan.java", 4L),
         builtAnew);
   }
 

@@ -89,7 +89,7 @@ public record ReviewEvidence(
             ctx.reviewableFiles(),
             budget,
             ctx.repositoryListing(),
-            ctx.withheld().globs()::withholds),
+            ctx.withheld()::refuses),
         ContextEvidenceResolver.forReview(
             ctx.patchCoverage(),
             ctx.pathInstructions(),

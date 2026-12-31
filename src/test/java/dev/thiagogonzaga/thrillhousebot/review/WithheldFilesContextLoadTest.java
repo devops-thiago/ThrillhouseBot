@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,9 +44,11 @@ import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -75,6 +78,11 @@ class WithheldFilesContextLoadTest {
 
   private final CredentialFiles credentials = new CredentialFiles(1959);
   private ReviewContextLoader loader;
+
+  /** What {@link #load} finds stored and posted of earlier rounds; none unless a test sets it. */
+  private List<String> priorJsons = List.of();
+
+  private List<GitHubReviewClient.ReviewResponse> priorReviews = List.of();
 
   @BeforeEach
   void setUp() {
@@ -147,11 +155,11 @@ class WithheldFilesContextLoadTest {
             any(), any(), eq("owner"), eq("repo"), eq("basesha1"), eq("headsha1")))
         .thenReturn(new GitHubPullRequestClient.CompareResponse(1, files));
     when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
-        .thenReturn(List.of());
+        .thenReturn(priorReviews);
     when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
         .thenReturn(List.of());
     when(sessionPersistence.findAllPriorAiResponseJsons(any(), eq(1), anyLong()))
-        .thenReturn(List.of());
+        .thenReturn(priorJsons);
     lenient()
         .when(instructionsResolver.resolve(any(), any(), any(), anyLong()))
         .thenReturn(new InstructionsResolver.ResolvedInstructions("", ""));
@@ -172,7 +180,9 @@ class WithheldFilesContextLoadTest {
     credentials.assertNoneIn("the base comparison", ctx.baseComparison());
     credentials.assertNoneIn("the changed files", ctx.files().toString());
     credentials.assertNoneIn("the reviewable files", ctx.reviewableFiles().toString());
-    assertEquals(List.of(".env", ".npmrc", ".netrc", "deploy/id_rsa"), ctx.withheldFileNames());
+    assertEquals(
+        List.of(".env", ".npmrc", ".netrc", "deploy/id_rsa"),
+        ctx.withheld().namesAmong(ctx.reviewableFiles()));
     assertFalse(ctx.onlyWithheldFiles());
   }
 
@@ -215,9 +225,8 @@ class WithheldFilesContextLoadTest {
 
     load(List.of(app(), env));
 
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<List<FileDiff>> files = ArgumentCaptor.forClass(List.class);
-    var globs = ArgumentCaptor.forClass(ReviewDiffFormatter.IgnoreGlobs.class);
+    ArgumentCaptor<List<FileDiff>> files = ArgumentCaptor.captor();
+    ArgumentCaptor<Predicate<String>> globs = ArgumentCaptor.captor();
     verify(configKeyContextResolver)
         .resolve(any(), any(), any(), any(), files.capture(), globs.capture());
     var names = files.getValue().get(1);
@@ -225,9 +234,20 @@ class WithheldFilesContextLoadTest {
     assertEquals(
         List.of("THRILLHOUSEBOT_REVIEW_MAX_INPUT_TOKENS"),
         ConfigKeyContextResolver.extractTokens(files.getValue()));
-    assertTrue(globs.getValue().matches("deploy/.env"));
-    assertTrue(globs.getValue().matches("config/id_rsa"));
-    assertFalse(globs.getValue().matches("src/main/resources/application.properties"));
+    assertTrue(globs.getValue().test("deploy/.env"));
+    assertTrue(globs.getValue().test("config/id_rsa"));
+    assertTrue(globs.getValue().test("deploy/.ENV"), "in any case");
+    assertFalse(globs.getValue().test("src/main/resources/application.properties"));
+  }
+
+  @Test
+  void aRenamedWithheldFileIsNoPlaceToLookADefinitionUpIn() {
+    load(List.of(app(), renamedOutOfTheList()));
+
+    ArgumentCaptor<Predicate<String>> skipped = ArgumentCaptor.captor();
+    verify(configKeyContextResolver).resolve(any(), any(), any(), any(), any(), skipped.capture());
+    assertTrue(skipped.getValue().test("settings.conf"));
+    assertTrue(skipped.getValue().test(".env"));
   }
 
   @Test
@@ -253,5 +273,116 @@ class WithheldFilesContextLoadTest {
     assertTrue(ctx.onlyWithheldFiles());
     assertEquals(4, ctx.withheld().originals().size());
     credentials.assertNoneIn("the diff", ctx.diff());
+  }
+
+  /** A {@code .env} the pull request renames to a name that is on no list, and edits. */
+  private static FileDiff renamedOutOfTheList() {
+    return FileDiff.builder("settings.conf")
+        .status("renamed")
+        .previousFilename(".env")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1,2 +1,3 @@\n KEEP=1\n OTHER=2\n+API_TOKEN=first-value")
+        .build();
+  }
+
+  @Test
+  void theNewNameOfARenamedWithheldFileIsNotReadAtTheHeadEither() {
+    var ctx = load(List.of(app(), renamedOutOfTheList()));
+    when(prClient.getFileContent(any(), any(), any(), any(), any(), any()))
+        .thenReturn(
+            new GitHubPullRequestClient.FileContent(
+                "settings.conf", "settings.conf", "QVBJX1RPS0VOPWZpcnN0LXZhbHVl", "base64", 9));
+
+    assertTrue(ctx.files().get(1).withheld());
+    ctx.lineResolver().isFindingPresent("settings.conf", "SOMETHING=else");
+
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("settings.conf"), any());
+  }
+
+  @Test
+  void aReadOfTheRepositorysSettingsThatFailsOutrightGoesOnWithTheListKept() {
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("resolver down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 99L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("src/**"), false));
+
+    var ctx = load(List.of(app()));
+
+    assertTrue(ctx.files().getFirst().withheld());
+    assertFalse(ctx.repoSettings().withheldFilesUnread());
+  }
+
+  @Test
+  void aReadThatFailsWithNoListKeptIsCarriedToTheReview() {
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("resolver down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 99L))
+        .thenThrow(new IllegalStateException("still down"));
+
+    var ctx = load(List.of(app()));
+
+    assertFalse(ctx.files().getFirst().withheld());
+    assertTrue(ctx.repoSettings().withheldFilesUnread());
+  }
+
+  @Test
+  void whatEarlierRoundsStoredIsListedForTheModelWithTheWithheldFilesKnown() {
+    priorJsons = List.of("{\"findings\":[]}");
+    priorReviews =
+        List.of(
+            GitHubReviewClient.ReviewResponse.builder(5)
+                .body("Finding on .env: the line API_TOKEN=first-value writes out a token.")
+                .state("COMMENTED")
+                .commitId("old")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                .build());
+    when(followUpAnalyzer.parsePreviousResponses(priorJsons))
+        .thenReturn(List.of(ReviewResponse.builder().build()));
+    when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
+        .thenReturn(List.of());
+
+    load(List.of(app(), renamedOutOfTheList()));
+
+    ArgumentCaptor<List<GitHubReviewClient.ReviewResponse>> bodies = ArgumentCaptor.captor();
+    var threads = ArgumentCaptor.forClass(FollowUpAnalyzer.ReplyThreads.class);
+    verify(followUpAnalyzer)
+        .buildPreviousFindingsContext(
+            anyList(), anyBoolean(), bodies.capture(), threads.capture(), any(), any(), any());
+    assertTrue(threads.getValue().withheld().test(".env"));
+    assertTrue(threads.getValue().withheld().test("settings.conf"), "its new name too");
+    assertFalse(threads.getValue().withheld().test("src/App.java"));
+    // A review body names no file for each of its lines, so none is offered beside such a file.
+    assertTrue(bodies.getValue().isEmpty());
+  }
+
+  @Test
+  void aReviewBodyIsStillOfferedWhenNoChangedFileIsWithheld() {
+    priorJsons = List.of("{\"findings\":[]}");
+    priorReviews =
+        List.of(
+            GitHubReviewClient.ReviewResponse.builder(5)
+                .body("A finding.")
+                .state("COMMENTED")
+                .commitId("old")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                .build());
+    when(followUpAnalyzer.parsePreviousResponses(priorJsons))
+        .thenReturn(List.of(ReviewResponse.builder().build()));
+
+    load(List.of(app()));
+
+    ArgumentCaptor<List<GitHubReviewClient.ReviewResponse>> bodies = ArgumentCaptor.captor();
+    verify(followUpAnalyzer)
+        .buildPreviousFindingsContext(
+            anyList(),
+            anyBoolean(),
+            bodies.capture(),
+            any(FollowUpAnalyzer.ReplyThreads.class),
+            any(),
+            any(),
+            any());
+    assertEquals(1, bodies.getValue().size());
   }
 }

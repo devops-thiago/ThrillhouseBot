@@ -740,4 +740,23 @@ class PrDescriptionGeneratorTest {
     assertNull(generate());
     verifyNoInteractions(describeAssistant);
   }
+
+  @Test
+  void aRepositorysListKeptFromAnEarlierReadStillWithholdsWhenItsConfigCannotBeRead() {
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("config down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 12345L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("config/**"), false));
+    prWithFiles(
+        foo(), CredentialFiles.added("config/secrets.yml", "token: first-value-of-the-secret"));
+    describeReturns("### Suggested title\n`feat: do x`\n");
+    generator = generatorWith(CredentialFiles.formatter());
+
+    generate();
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertFalse(diff.contains("first-value-of-the-secret"), diff);
+    assertTrue(
+        diff.contains("### config/secrets.yml (added, +1 -0)\n" + WithheldFiles.SECTION_NOTE));
+  }
 }

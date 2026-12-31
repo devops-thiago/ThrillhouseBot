@@ -981,8 +981,10 @@ public class DiffBudgetPlanner {
    * A reviewable file GitHub reported with real additions/deletions but no patch text (binary, or a
    * text diff too large to display). It survives {@link ReviewDiffFormatter#isPureRename} (which
    * needs a zero change count) yet has no diff to review, so it must be omitted, not packed. A file
-   * whose content the configuration withholds is not one of these: it is sent as its header and a
-   * note, whatever GitHub returned for it (#1959).
+   * whose content the configuration withholds is not classed here: it is sent as its header and a
+   * note whatever GitHub returned for it, and whether the bot's own checks could read it, which is
+   * what holds the approval for such a file, is the verdict's to say ({@code
+   * SecurityScan.withheldCoverage}, #1959).
    */
   private static boolean isPatchlessWithChanges(GitHubPullRequestClient.FileDiff file) {
     var patch = file.patch();

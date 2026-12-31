@@ -213,15 +213,18 @@ public class MaintainerReplyService {
       return;
     }
 
-    String finding = rootIsBot ? root.body() : "";
-    String thread = renderThread(comments, task.rootCommentId(), task.triggeringCommentId());
+    // #1959: of a thread on a file whose content is withheld, the model gets no line of the file:
+    // not the hunk, and not what the bot wrote there, which may quote it.
+    boolean withheld = onWithheldFile(auth, task, root);
+    String finding = rootIsBot ? ownComment(root.body(), withheld) : "";
+    String thread = renderThread(threadFor(comments, withheld), task);
 
     String reply =
         generateReply(
             task.question(),
             PromptSections.prContext(task.prTitle(), task.prDescription()),
             finding,
-            threadHunk(task, root),
+            withheld || task.diffHunk() == null ? "" : task.diffHunk(),
             thread,
             root != null && root.path() != null ? Set.of(root.path()) : Set.of());
     if (reply == null) {
@@ -828,7 +831,13 @@ public class MaintainerReplyService {
     }
     var named =
         storedFindings(task)
-            .map(rows -> DirectiveFeedback.openNamedIn(task.question(), botIdentity, rows))
+            .map(
+                rows ->
+                    DirectiveFeedback.openNamedIn(
+                        task.question(),
+                        botIdentity,
+                        rows,
+                        diffFormatter.withheld(repoSettings(task))::withholds))
             .orElse("");
     return named.isEmpty() || !holdsWriteAccess(task) ? "" : named;
   }
@@ -955,9 +964,9 @@ public class MaintainerReplyService {
    * Replies already on this thread, oldest first, excluding the message that triggered the reply.
    */
   private static String renderThread(
-      List<GitHubReviewClient.PullRequestComment> comments,
-      long rootCommentId,
-      long triggeringCommentId) {
+      List<GitHubReviewClient.PullRequestComment> comments, ReplyTask task) {
+    long rootCommentId = task.rootCommentId();
+    long triggeringCommentId = task.triggeringCommentId();
     var sb = new StringBuilder();
     for (var c : comments) {
       if (c.inReplyToId() == null
@@ -979,21 +988,43 @@ public class MaintainerReplyService {
     static final MentionDiff EMPTY = new MentionDiff("", "", Set.of());
   }
 
+  private static String ownComment(String body, boolean withheld) {
+    return withheld ? WithheldFiles.commentForPrompt(body) : body;
+  }
+
+  /** {@code comments} without the bot's own when the thread's file is withheld. */
+  private List<GitHubReviewClient.PullRequestComment> threadFor(
+      List<GitHubReviewClient.PullRequestComment> comments, boolean withheld) {
+    return withheld ? comments.stream().filter(comment -> !isFromBot(comment)).toList() : comments;
+  }
+
   /**
-   * The diff hunk GitHub sends with a comment on a thread, for the reply's model. It is lines of
-   * the file the thread is on, so nothing is sent for a file whose content is withheld (#1959), nor
-   * when the thread's file is not known.
+   * Whether the thread {@code root} opens is on a file whose content is withheld from the model: by
+   * its path, or as either name of a withheld file the pull request renames, for which the changed
+   * files are listed. With a list in force, a thread whose file is not known, or whose pull request
+   * cannot be listed, counts as one; with none, no thread does.
    */
-  private String threadHunk(ReplyTask task, GitHubReviewClient.PullRequestComment root) {
-    var hunk = task.diffHunk();
-    if (hunk == null || hunk.isEmpty()) {
-      return "";
+  private boolean onWithheldFile(
+      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment root) {
+    var withheld = diffFormatter.withheld(repoSettings(task));
+    if (withheld.isEmpty()) {
+      return false;
     }
     var path = root == null ? null : root.path();
-    if (path == null || diffFormatter.withheld(repoSettings(task)).withholds(path)) {
-      return "";
+    if (path == null || withheld.withholds(path)) {
+      return true;
     }
-    return hunk;
+    try {
+      var files =
+          prClient.getPullRequestFiles(auth, ACCEPT, task.owner(), task.repo(), task.prNumber());
+      return withheld.screen(files).refuses(path);
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not list the files of %s/%s #%d for a thread reply; sending none of the thread's"
+              + " file: %s",
+          task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.getMessage()));
+      return true;
+    }
   }
 
   /**

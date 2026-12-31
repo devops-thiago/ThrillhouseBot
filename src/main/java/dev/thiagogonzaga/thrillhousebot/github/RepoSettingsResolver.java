@@ -20,7 +20,9 @@ import io.quarkiverse.githubapp.GitHubClientProvider;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import org.kohsuke.github.GHFileNotFoundException;
@@ -77,6 +79,67 @@ public class RepoSettingsResolver {
     this.clock = clock;
   }
 
+  /** How many repositories' withheld-files lists are kept for a read that fails. */
+  static final int MAX_KEPT_WITHHELD_LISTS = 2_000;
+
+  /**
+   * The withheld-files list read last for each repository, by cache key, in the order they were
+   * read, the one read longest ago let go past {@link #MAX_KEPT_WITHHELD_LISTS}. A repository's
+   * list is what keeps a file's content from the model, so a read of its config that fails goes on
+   * with the list read before and not with none (#1959). Every other setting still fails soft to
+   * the deployment's. Guarded by itself.
+   */
+  private final Map<String, List<String>> keptWithheldLists = new LinkedHashMap<>();
+
+  private void keepWithheldList(String cacheKey, List<String> list) {
+    synchronized (keptWithheldLists) {
+      keptWithheldLists.remove(cacheKey);
+      keptWithheldLists.put(cacheKey, list);
+      if (keptWithheldLists.size() > MAX_KEPT_WITHHELD_LISTS) {
+        var oldest = keptWithheldLists.keySet().iterator();
+        oldest.next();
+        oldest.remove();
+      }
+    }
+  }
+
+  private void dropWithheldList(String cacheKey) {
+    synchronized (keptWithheldLists) {
+      keptWithheldLists.remove(cacheKey);
+    }
+  }
+
+  private List<String> keptWithheldList(String cacheKey) {
+    synchronized (keptWithheldLists) {
+      return keptWithheldLists.get(cacheKey);
+    }
+  }
+
+  /**
+   * What a caller whose read of the settings failed outright goes on with: the deployment's
+   * settings with the repository's withheld-files list as it was read last, or marked as not known
+   * when none was.
+   */
+  public RepoSettings afterFailedRead(String owner, String repo, long installationId) {
+    return enabled
+        ? withKeptList(RepoSettings.EMPTY, cacheKey(owner, repo, installationId))
+        : RepoSettings.EMPTY;
+  }
+
+  /** {@code settings} with the withheld-files list kept under {@code cacheKey}, or none known. */
+  private RepoSettings withKeptList(RepoSettings settings, String cacheKey) {
+    var kept = keptWithheldList(cacheKey);
+    return kept == null
+        ? settings.withWithheldFiles(List.of(), true)
+        : settings.withWithheldFiles(kept, false);
+  }
+
+  // Keyed by installation too (#1220): a repository of the same name under another installation
+  // has its own configuration.
+  private static String cacheKey(String owner, String repo, long installationId) {
+    return installationId + ":" + owner + "/" + repo;
+  }
+
   /**
    * The repository's declared settings, or {@link RepoSettings#EMPTY} when it declares none (or the
    * feature is disabled). Never throws.
@@ -86,9 +149,7 @@ public class RepoSettingsResolver {
     if (!enabled) {
       return RepoSettings.EMPTY;
     }
-    // Keyed by installation too (#1220): a repository of the same name under another installation
-    // has its own configuration.
-    var cacheKey = installationId + ":" + owner + "/" + repo;
+    var cacheKey = cacheKey(owner, repo, installationId);
 
     var cached = cache.get(cacheKey);
     if (cached != null) {
@@ -108,16 +169,16 @@ public class RepoSettingsResolver {
       return RepoSettings.EMPTY;
     } catch (RuntimeException | IOException e) {
       log.warn("Could not resolve repository {}/{}: {}", owner, repo, e.toString());
-      return RepoSettings.EMPTY;
+      return withKeptList(RepoSettings.EMPTY, cacheKey);
     }
     var unreadable = false;
     for (String path : CONFIG_FILE_CHAIN) {
       var fetched = fetchAndParse(repository, defaultBranch, path, owner, repo);
       unreadable |= fetched.unreadable();
-      var settings = fetched.settings();
-      if (settings == null) {
+      if (fetched.settings() == null) {
         continue;
       }
+      var settings = withItsWithheldList(fetched, cacheKey);
       cache.put(cacheKey, new CachedSettings(settings, clock.getAsLong() + CACHE_TTL_MS));
       sweepExpiredEntries();
       log.info(
@@ -139,9 +200,11 @@ public class RepoSettingsResolver {
           "Could not read a repository config for {}; running on the global settings for this"
               + " review only, without caching the result",
           cacheKey);
-      return RepoSettings.EMPTY;
+      return withKeptList(RepoSettings.EMPTY, cacheKey);
     }
 
+    // The repository has no config, so it lists no file: an answer, which ends any list kept.
+    dropWithheldList(cacheKey);
     // Cache the negative result briefly so an unconfigured repo is not re-fetched every review.
     cache.put(
         cacheKey,
@@ -173,14 +236,27 @@ public class RepoSettingsResolver {
    * <p>Every case runs the review on the global list, so this only decides how many candidates are
    * tried and what is remembered — never whether a review proceeds.
    */
-  private record Fetched(RepoSettings settings, boolean unreadable) {
+  private record Fetched(RepoSettings settings, boolean unreadable, boolean withheldFilesUnread) {
 
-    static final Fetched ABSENT = new Fetched(null, false);
-    static final Fetched READ_FAILED = new Fetched(null, true);
+    static final Fetched ABSENT = new Fetched(null, false, false);
+    static final Fetched READ_FAILED = new Fetched(null, true, false);
 
-    static Fetched found(RepoSettings settings) {
-      return new Fetched(settings, false);
+    static Fetched found(RepoSettingsParser.Read read) {
+      return new Fetched(read.settings(), false, read.withheldFilesUnread());
     }
+  }
+
+  /**
+   * The settings a file gave, with the withheld-files list settled: the one the file gives, which
+   * is kept for a later read that fails, or, when the file does not say what its list is, the one
+   * kept from an earlier read.
+   */
+  private RepoSettings withItsWithheldList(Fetched fetched, String cacheKey) {
+    if (fetched.withheldFilesUnread()) {
+      return withKeptList(fetched.settings(), cacheKey);
+    }
+    keepWithheldList(cacheKey, fetched.settings().withheldFiles());
+    return fetched.settings();
   }
 
   /** Fetches and parses one candidate path; see {@link Fetched} for what each outcome means. */
@@ -200,7 +276,7 @@ public class RepoSettingsResolver {
       if (content == null) {
         return Fetched.ABSENT;
       }
-      return Fetched.found(RepoSettingsParser.parse(content, path));
+      return Fetched.found(RepoSettingsParser.read(content, path));
     } catch (GHFileNotFoundException _) {
       // hub4j signals a missing file with GHFileNotFoundException (an IOException).
       log.debug("Repository config file not found: {}", path);

@@ -39,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Builds the {@code /generate-tests} suggestion: unit tests for the code the PR changed, posted as
@@ -220,7 +221,11 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
         new ExtraSections(
             PromptTemplateEscaper.escape(stack),
             PromptTemplateEscaper.escape(
-                priorFindings(owner, repo, new RepoScope(installationId, repositoryId), prNumber)));
+                priorFindings(
+                    target,
+                    new RepoScope(installationId, repositoryId),
+                    prNumber,
+                    withheldAmong(target, inputs.reviewableFiles()))));
     // The project stack and the prior findings ride on every batch call, so both have to be part
     // of the overhead the planner subtracts before sizing batches — see the six-argument
     // planBatches.
@@ -265,6 +270,17 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
   }
 
   /**
+   * The files whose content is withheld from the model: those the list names, and either name of a
+   * withheld file among {@code files}, which a rename can take off the list.
+   */
+  private Predicate<String> withheldAmong(
+      CommandTarget target, List<GitHubPullRequestClient.FileDiff> files) {
+    var globs = withheld(target, COMMAND);
+    var names = WithheldFiles.namesOf(files);
+    return path -> globs.withholds(path) || names.contains(path);
+  }
+
+  /**
    * The findings the bot's own review already reported on this PR, rendered for the prompt, or
    * empty when there is no prior round (or it raised nothing). Without this the command runs blind
    * to a defect the bot found, described and published on the very PR it is writing tests for, and
@@ -276,13 +292,19 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
    * here, and over the <em>whole</em> load: this is enrichment, so nothing in fetching or
    * deserializing prior rounds may cost a command that worked without them before.
    */
-  private String priorFindings(String owner, String repo, RepoScope scope, int prNumber) {
+  private String priorFindings(
+      CommandTarget target, RepoScope scope, int prNumber, Predicate<String> withheld) {
+    var owner = target.owner();
+    var repo = target.repo();
     try {
       var priorJsons =
           sessionPersistence.findAllPriorAiResponseJsons(scope, prNumber, NO_SESSION_IN_PROGRESS);
       var priorResponses = followUpAnalyzer.parsePreviousResponses(priorJsons);
+      // #1959: a round stored before a file was on the withheld list can quote its lines.
       return renderFindings(
-          FollowUpAnalyzer.effectivePreviousFindings(priorResponses),
+          FollowUpAnalyzer.effectivePreviousFindings(priorResponses).stream()
+              .map(finding -> WithheldFiles.forPrompt(finding, withheld))
+              .toList(),
           FollowUpAnalyzer.settledPreviousIds(priorResponses));
     } catch (RuntimeException e) {
       Log.warnf(

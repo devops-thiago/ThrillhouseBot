@@ -336,8 +336,6 @@ public class FixService {
         reply(auth, task, notAFinding(botName));
         return;
       }
-      var finding = findingBody(root, task);
-
       var pr =
           SoftLoaders.pullRequest(
               prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
@@ -354,7 +352,10 @@ public class FixService {
       var files =
           SoftLoaders.files(prClient, auth, target(task), task.prNumber(), COMMAND, withheld(task));
       var reviewable = diffFormatter.reviewableFiles(files);
-      var context = loadContext(auth, task, pr.head().sha(), reviewable);
+      // #1959: a withheld file the pull request renames is read under neither of its names.
+      var withheldNames = WithheldFiles.namesOf(files);
+      var finding = findingBody(root, task, withheldNames);
+      var context = loadContext(auth, task, pr.head().sha(), reviewable, withheldNames);
       if (context.notUtf8().contains(task.path())) {
         reply(auth, task, notUtf8(botName));
         return;
@@ -478,10 +479,19 @@ public class FixService {
     }
   }
 
-  /** The finding as the prompt carries it: the file it sits on, then the root comment's body. */
-  private static String findingBody(GitHubReviewClient.PullRequestComment root, FixTask task) {
+  /**
+   * The finding as the prompt carries it: the file it sits on, then the root comment's body. Of a
+   * comment on a file whose content is withheld, by the list or as one of {@code withheldNames},
+   * only what {@link WithheldFiles#commentForPrompt} leaves: it may quote the file (#1959).
+   */
+  private String findingBody(
+      GitHubReviewClient.PullRequestComment root, FixTask task, Set<String> withheldNames) {
     var file = isBlank(root.path()) ? task.path() : root.path();
-    return "File: " + (file == null ? "(unknown)" : file) + "\n\n" + root.body();
+    boolean withheld = withheldNames.contains(file) || withheld(task).withholds(file);
+    return "File: "
+        + (file == null ? "(unknown)" : file)
+        + "\n\n"
+        + (withheld ? WithheldFiles.commentForPrompt(root.body()) : root.body());
   }
 
   /**
@@ -532,8 +542,10 @@ public class FixService {
       String auth,
       FixTask task,
       String headSha,
-      List<GitHubPullRequestClient.FileDiff> reviewable) {
+      List<GitHubPullRequestClient.FileDiff> reviewable,
+      Set<String> withheldNames) {
     var candidates = contextCandidates(task, reviewable);
+    candidates.removeAll(withheldNames);
     var contents = new LinkedHashMap<String, String>();
     var crlf = new HashSet<String>();
     var notUtf8 = new HashSet<String>();

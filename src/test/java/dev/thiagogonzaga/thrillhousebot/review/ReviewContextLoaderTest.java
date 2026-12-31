@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -1020,7 +1021,7 @@ class ReviewContextLoaderTest {
           () -> "an ignored doc file must not reach config-key resolution: " + ctx.files());
       // #483: the same compiled ignore set reaches the resolver, so the candidate definition files
       // it walks (from the tree, not the diff) are filtered by the repository's own globs too.
-      var globs = ArgumentCaptor.forClass(ReviewDiffFormatter.IgnoreGlobs.class);
+      ArgumentCaptor<Predicate<String>> globs = ArgumentCaptor.captor();
       verify(configKeyContextResolver)
           .resolve(
               eq("auth"),
@@ -1030,9 +1031,9 @@ class ReviewContextLoaderTest {
               eq(ctx.reviewableFiles()),
               globs.capture());
       assertTrue(
-          globs.getValue().matches("docs/generated/application.yml"),
+          globs.getValue().test("docs/generated/application.yml"),
           "the repository's own glob must reach candidate filtering");
-      assertFalse(globs.getValue().matches("src/main/resources/application.properties"));
+      assertFalse(globs.getValue().test("src/main/resources/application.properties"));
     }
 
     @Test
@@ -2408,8 +2409,7 @@ class ReviewContextLoaderTest {
             .repositoryId(TestScopes.REPOSITORY_ID)
             .build();
 
-    private static final ReviewDiffFormatter.IgnoreGlobs GLOBS =
-        ReviewDiffFormatter.IgnoreGlobs.compile(List.of("config/"));
+    private static final Predicate<String> GLOBS = path -> false;
 
     @Test
     void shouldResolveAtThePrHeadShaWithTheReviewsIgnoreGlobs() {

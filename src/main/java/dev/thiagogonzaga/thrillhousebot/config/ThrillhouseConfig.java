@@ -624,15 +624,18 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated gitignore-style globs of files whose content is never sent to the model, in
-     * the syntax of {@code THRILLHOUSEBOT_REVIEW_IGNORED_FILES}. For such a file a review, a
-     * command or a reply gets the path, the change type and the line counts only, and the file is
-     * never read at the head commit for a prompt. The bot still checks it: a fixed rule reports a
-     * key file the pull request adds and an added line that writes out a credential, and the secret
-     * scan reads it when {@code REVIEW_SECRET_SCAN_ENABLED} is on. The summary's scope note names
-     * every such file, and a pull request that changes nothing else is not approved. Files named
-     * {@code .env.example}, {@code .env.sample} and {@code .env.template} are always reviewed.
-     * Setting it replaces the default list; an empty value withholds nothing. A file that is also
-     * on the ignore list stays ignored.
+     * the syntax of {@code THRILLHOUSEBOT_REVIEW_IGNORED_FILES}, matched without regard to case.
+     * For such a file a review, a command or a reply gets the path, the change type and the line
+     * counts, and the file is never read at the head commit for a prompt, under the name it has or
+     * one the pull request renames it from. The names of the configuration keys its added lines
+     * assign, never their values, are used to look up the keys' definitions in other files. The bot
+     * still checks the file: a fixed rule reports a key file the pull request adds and an added
+     * line that writes out a credential, and the secret scan reads it when {@code
+     * REVIEW_SECRET_SCAN_ENABLED} is on. The summary's scope note names every such file, a pull
+     * request that changes nothing else is not approved, and neither is one with such a file that
+     * GitHub gave no diff content for. Files named {@code .env.example}, {@code .env.sample} and
+     * {@code .env.template} are always reviewed. Setting it replaces the default list; an empty
+     * value withholds nothing. A file that is also on the ignore list stays ignored.
      *
      * <p>Compiled by {@code ReviewDiffFormatter.IgnoreGlobs}, which refuses negated patterns, so
      * the three example names are an exception in {@code WithheldFiles} and not a pattern. {@code
