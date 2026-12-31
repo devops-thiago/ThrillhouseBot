@@ -302,7 +302,9 @@ public class FindingPipeline {
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
       // #1200: taken here, before any step rebuilds the response without them.
-      evidence.criterionVerdicts().collect(aiResponse.linkedIssueCriteria());
+      evidence
+          .criterionVerdicts()
+          .collect(securityScan.scrubbed(aiResponse.linkedIssueCriteria(), ctx.reviewableFiles()));
     } catch (AiResponseTruncatedException e) {
       // #580: the call was made and billed, and its body is well-formed up to the cut. Losing the
       // whole review to it would discard exactly the paid work the multi-call lane already keeps.
@@ -839,7 +841,11 @@ public class FindingPipeline {
     var batchResponse =
         aiReviewService.reviewBatch(run.session(), batchInputs, index + 1, batches.size());
     // #1200: each batch judges the criteria from its own files; LinkedIssueCriteria combines them.
-    run.evidence().criterionVerdicts().collect(batchResponse.linkedIssueCriteria());
+    run.evidence()
+        .criterionVerdicts()
+        .collect(
+            securityScan.scrubbed(
+                batchResponse.linkedIssueCriteria(), run.ctx().reviewableFiles()));
     return refineBatchOutcome(index, batch, batchInputs, batchResponse, run);
   }
 

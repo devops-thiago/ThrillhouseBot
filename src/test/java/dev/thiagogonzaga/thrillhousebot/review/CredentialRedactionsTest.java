@@ -197,6 +197,94 @@ class CredentialRedactionsTest {
   }
 
   @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "abcdefghijklmnopqrstuvwxyz!#$%^&*+",
+        "abcdefghijklmnopqrstuvwxyz0123456789!#$%^&*+",
+        "abcdefghijklmnopqrstuvwxyz0123456789",
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "0123456789#$%^&*!",
+        "абвгдежзиклмнопрстуф0123456789",
+        "東京都大阪府北海道福岡県"
+      })
+  void aPasswordOfAnyAlphabetIsHidden(String alphabet) {
+    int hidden = 0;
+    for (int i = 0; i < 1000; i++) {
+      var line = "DB_PASSWORD=" + fake.random(alphabet, 16);
+      hidden += shown(".env", line).equals(line) ? 0 : 1;
+    }
+    assertTrue(hidden >= 970, "hidden: " + hidden);
+  }
+
+  @Test
+  void aMarkThatEndsAPasswordIsHiddenWithIt() {
+    var password = "k7" + fake.genericSecret(6) + "})";
+    assertFalse(shown(".env", "DB_PASSWORD=" + password).contains("}"));
+    var shorter = "k7" + fake.genericSecret(5) + "!)";
+    assertFalse(shown(".env", "DB_PASSWORD=" + shorter).contains(shorter));
+  }
+
+  /** Prose that reads like a .netrc line is none, and a short password hides no part of a word. */
+  @Test
+  void aWordOfTheDiffIsNotHiddenInTheRestOfTheReview() {
+    var text = "The migration must run before `mustache`; add a test for the latest contest.";
+    var response =
+        ReviewResponse.builder().findings(List.of(quoting("src/FooTest.java", text))).build();
+    var context =
+        context(
+            file("README.md", '+', "default password must be changed before first login"),
+            file("docs/setup.md", '+', "login with your password before running the migration"),
+            file(".netrc", '+', "machine example.org login ci password test"));
+    assertEquals(response, SecurityScan.disabled().merge(response, context, BOT));
+
+    var shortOne = "k7#q" + fake.random("abcdef", 2);
+    var netrc = context(file(".netrc", '+', "machine example.org login ci password " + shortOne));
+    var merged =
+        SecurityScan.disabled()
+            .merge(
+                ReviewResponse.builder()
+                    .findings(List.of(quoting(".netrc", shortOne + " and x" + shortOne + "y")))
+                    .build(),
+                netrc,
+                BOT);
+    var shown = merged.findings().getFirst().suggestionOld();
+    assertFalse(shown.startsWith(shortOne));
+    assertTrue(shown.endsWith("x" + shortOne + "y"));
+  }
+
+  @Test
+  void theEvidenceForACriterionIsScrubbed() {
+    var value = fake.genericSecret(20);
+    var files = List.of(file(".env", '+', "DB_PASSWORD=" + value));
+    var verdict =
+        new ReviewResponse.CriterionVerdict("No secrets", "unmet", "sets " + value, "#1", "abc");
+    var scrubbed = SecurityScan.disabled().scrubbed(List.of(verdict), files).getFirst();
+    assertFalse(scrubbed.note().contains(value));
+    assertEquals(
+        "No secrets unmet #1 abc",
+        String.join(
+            " ",
+            scrubbed.criterion(),
+            scrubbed.status(),
+            scrubbed.issueKey(),
+            scrubbed.verdictHead()));
+    assertEquals(List.of(), SecurityScan.disabled().scrubbed(List.of(), files));
+  }
+
+  /** The pass that reads code of the model's own belongs to the scan setting. */
+  @Test
+  void aSuggestionOnCodeKeepsItsCommitButtonWithTheScanOff() {
+    var code = "private static final String TOKEN_HEADER = \"X-Auth-Token-V2\";";
+    var merged =
+        SecurityScan.disabled()
+            .merge(
+                ReviewResponse.builder().findings(List.of(quoting("src/A.java", code))).build(),
+                context(file("src/A.java", '+', code)),
+                BOT);
+    assertTrue(Finding.fromAiResponse(merged.findings().getFirst()).hasSuggestion());
+  }
+
+  @ParameterizedTest
   @CsvSource({
     ".env, export API_KEY=",
     "config/app.yml, '  password: '",
@@ -235,6 +323,17 @@ class CredentialRedactionsTest {
     "main.tf, password = random_password.db1.result",
     "main.tf, 'password = lookup(var.Secrets1, db)'",
     "build.gradle, password = project.findProperty(Token1Name)",
+    "main.tf, master_password = var.MasterPassword",
+    "main.tf, password = aws_ssm_parameter.DbPass.value",
+    "build.gradle, password = nexusPassword1",
+    "gateway.yaml, api_key_header: X-API-Key",
+    "gateway.yaml, api_key: X-API-Key",
+    "app.properties, auth.token.header=X-Auth-Token",
+    "app.properties, token.expiry=3600seconds",
+    "config.json, '\"token_expiry\": \"2026-12-31T00:00:00Z\"'",
+    "values.yaml, passwordSecretRef: MyApp-Db-Credentials",
+    "values.yaml, private_key: config/keys/Jwt_RS256.pem",
+    "values.yaml, password: production",
     "src/App.java, String token = Tokens.next(req1);",
     "src/app.ts, const password = form!.Password1;",
   })

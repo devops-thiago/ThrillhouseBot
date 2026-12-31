@@ -1581,13 +1581,13 @@ IaC rules (high confidence):
 review is stored and posted, the credentials its diff holds are replaced in the
 findings, the notes on earlier findings and the summary by their first
 characters and length (`[redacted: ghp_…, 40 chars]`). This covers more than the
-secret rules above, because a wrong match only hides a few characters: also a
+secret rules above, because a match here raises no finding: also a
 value without quotes assigned to a credential-named key (`.env`, `.npmrc`, YAML,
 properties, shell scripts), the `password` entry of a `.netrc` file and npm
 tokens. References and placeholders stay as they are, and so does a line under
 `thrillhousebot:allow-secret`. A replacement that repeats such a line is not
 offered as a committable suggestion. A credential in a form none of these
-patterns know can still be quoted, and the replies to commands such as
+patterns know, or one that is a plain word, can still be quoted, and the replies to commands such as
 `/improve` are not covered.
 
 A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a

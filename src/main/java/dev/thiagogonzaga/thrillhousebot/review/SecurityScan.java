@@ -878,11 +878,13 @@ public class SecurityScan {
   }
 
   /**
-   * The scrubber for {@code result}'s redactions, also masking assigned literals past the entropy
-   * bar and every value in a known token format.
+   * The scrubber for {@code result}'s redactions, also masking every value in a known token format
+   * and, while the secret rules are on, assigned literals past the entropy bar. Without the rules
+   * that last pass stays off: it also reads code the model wrote itself, and would cost ordinary
+   * suggestions their commit button.
    */
   private Scrubber scrubberFor(Result result) {
-    return Scrubber.of(result.redactions(), scrubThreshold());
+    return Scrubber.of(result.redactions(), secretsEnabled ? scrubThreshold() : Double.NaN);
   }
 
   /**
@@ -909,6 +911,26 @@ public class SecurityScan {
             .summary(scrub(response.summary(), scrubber))
             .build();
     return scrubbed.equals(response) ? response : scrubbed;
+  }
+
+  /** The evidence a call gave for its criterion verdicts, scrubbed as {@link #merge} scrubs. */
+  List<ReviewResponse.CriterionVerdict> scrubbed(
+      List<ReviewResponse.CriterionVerdict> verdicts,
+      List<GitHubPullRequestClient.FileDiff> files) {
+    if (verdicts.isEmpty()) {
+      return verdicts;
+    }
+    var scrubber = scrubberFor(scanOnce(files));
+    return verdicts.stream()
+        .map(
+            verdict ->
+                new ReviewResponse.CriterionVerdict(
+                    verdict.criterion(),
+                    verdict.status(),
+                    scrubber.scrub(verdict.note()),
+                    verdict.issueKey(),
+                    verdict.verdictHead()))
+        .toList();
   }
 
   /**
@@ -2194,9 +2216,10 @@ public class SecurityScan {
    * Replaces every matched value in a text with its redacted form in one pass, longest first so a
    * value that contains another is replaced whole. The values are looked up by how they start, so a
    * text is read once however many a diff holds. It then redacts any quoted literal a line of the
-   * text assigns to a credential-named key ({@link SecretScanner#redactAssignedLiterals}) and any
-   * value in a known token format ({@link SecretScanner#redactTokens}), so a value the scan did not
-   * match is not echoed either (#916, #1958).
+   * text assigns to a credential-named key ({@link SecretScanner#redactAssignedLiterals}, unless
+   * its threshold is NaN) and any value in a known token format ({@link
+   * SecretScanner#redactTokens}), so a value the scan did not match is not echoed either (#916,
+   * #1958).
    */
   static final class Scrubber {
 
@@ -2227,8 +2250,11 @@ public class SecurityScan {
       if (text == null) {
         return null;
       }
+      var scrubbed = withoutValues(text);
       return SecretScanner.redactTokens(
-          SecretScanner.redactAssignedLiterals(withoutValues(text), assignedLiteralThreshold));
+          Double.isNaN(assignedLiteralThreshold)
+              ? scrubbed
+              : SecretScanner.redactAssignedLiterals(scrubbed, assignedLiteralThreshold));
     }
 
     private String withoutValues(String text) {
@@ -2250,12 +2276,20 @@ public class SecurityScan {
       return scrubbed.toString();
     }
 
+    /** Whether no letter or digit touches the run: a short value may be a part of longer words. */
+    private static boolean standsAlone(String text, int from, int to) {
+      return (from == 0 || !Character.isLetterOrDigit(text.charAt(from - 1)))
+          && (to == text.length() || !Character.isLetterOrDigit(text.charAt(to)));
+    }
+
     private Redaction valueAt(String text, int at) {
       if (at + start > text.length()) {
         return null;
       }
       for (var candidate : byStart.getOrDefault(text.substring(at, at + start), List.of())) {
-        if (text.startsWith(candidate.literal(), at)) {
+        if (text.startsWith(candidate.literal(), at)
+            && (candidate.literal().length() >= SecretScanner.MIN_GENERIC_LENGTH
+                || standsAlone(text, at, at + candidate.literal().length()))) {
           return candidate;
         }
       }

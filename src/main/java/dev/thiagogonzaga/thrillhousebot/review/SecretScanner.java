@@ -332,8 +332,24 @@ final class SecretScanner {
   /** What an Amazon Resource Name opens with. */
   private static final Pattern ARN = Pattern.compile("(?i)arn:");
 
-  /** A file path of short names, which a base64 value that opens with {@code /} is not. */
-  private static final Pattern PATH = Pattern.compile("[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?");
+  /**
+   * A file path of short names, which a base64 value that opens with {@code /} is not: absolute, or
+   * relative with an extension.
+   */
+  private static final Pattern PATH =
+      Pattern.compile(
+          "[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?"
+              + "|(?=[^.]{0,1000}+\\.[A-Za-z]{2,5}+$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
+
+  /** The name of an HTTP header of its own, {@code X-API-Key}. */
+  private static final Pattern HEADER_NAME = Pattern.compile("X(?:-[A-Z][A-Za-z]{0,20}+){1,6}+");
+
+  /** One word, as a word is written: no longer than words are, and in one case. */
+  private static final Pattern WORD = Pattern.compile("[A-Z]?[a-z]{1,15}+|[A-Z]{1,15}+");
+
+  private static final Pattern NAME_SEPARATOR = Pattern.compile("[-_./:]");
+
+  private static final Pattern NAME_PART = Pattern.compile("[a-z]{1,15}+\\d{0,4}+|\\d{1,20}+");
 
   /** The angle brackets a placeholder is written between, {@code <name>}. */
   private static final Pattern ANGLE_BRACKETS = Pattern.compile("[<>]");
@@ -857,20 +873,33 @@ final class SecretScanner {
   /**
    * Whether {@code value}, assigned to a credential-named key in a configuration file, is written
    * out there (#1958). It differs from {@link #looksLikeSecret} where a random password does from a
-   * token: one may open with {@code $} or {@code /} and hold angle brackets. A stand-in, a URL, a
-   * path, a name and a value of lower-case words are none.
+   * token: one may open with {@code $} or {@code /}, hold angle brackets, or use one kind of
+   * character only. A stand-in, a URL, a path, a header name and {@linkplain #isName a name} are
+   * none.
    */
   static boolean writesOutCredential(String value, double bar) {
     return !isStandIn(value)
         && !value.contains("://")
         && !PATH.matcher(value).matches()
+        && !HEADER_NAME.matcher(value).matches()
         && !isIdentifier(value)
         && !ARN.matcher(value).lookingAt()
-        && !Arrays.stream(NON_ALPHANUMERIC.split(value))
-            .allMatch(word -> word.isEmpty() || LOWER_WORD.matcher(word).matches())
-        && characterClasses(value) >= 2
-        && value.chars().anyMatch(c -> !Character.isLetter(c))
+        && !isName(value)
         && entropy(value) >= bar;
+  }
+
+  /**
+   * Whether {@code value} is one word, or lower-case words and numbers joined as a resource name
+   * joins them ({@code my-app-credentials-v2}). A run of letters longer than a word is none, nor is
+   * a value with any other mark in it: a password may well be lower-case.
+   */
+  private static boolean isName(String value) {
+    if (WORD.matcher(value).matches()) {
+      return true;
+    }
+    var words = NAME_SEPARATOR.split(value, -1);
+    return words.length >= 2
+        && Arrays.stream(words).allMatch(word -> NAME_PART.matcher(word).matches());
   }
 
   /**
@@ -1246,6 +1275,21 @@ final class SecretScanner {
                       + "]"
                       + whole.substring(start + value.length()));
             });
+  }
+
+  /**
+   * The start of every literal {@link #redactAssignedLiterals} would redact in {@code line}, with
+   * the literal: a credential of a diff line the scan's own rules do not read (#1958).
+   */
+  static Map<Integer, String> assignedLiterals(String line, double entropyThreshold) {
+    var literals = new LinkedHashMap<Integer, String>();
+    var assigned = ASSIGNED_LITERAL.matcher(line);
+    while (assigned.find()) {
+      if (looksLikeSecret(assigned.group(2), entropyThreshold)) {
+        literals.put(assigned.start(2), assigned.group(2));
+      }
+    }
+    return literals;
   }
 
   /** The text with every value in a {@linkplain #TOKEN_FORMATS token format} redacted (#1958). */

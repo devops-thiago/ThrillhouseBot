@@ -1812,7 +1812,7 @@ class SecurityScanTest {
     assertFalse(everySurface(merged).contains(value));
     assertTrue(merged.previousFindingsStatus().get(0).note().contains("[redacted: "));
 
-    // The scrub does not depend on the secret half (#1958).
+    // The diff's own values are scrubbed without the secret half too (#1958).
     var iacOnly = scan(false, true);
     var scrubbed = iacOnly.merge(response(quoting), iacOnly.scan(files), List.of(), Set.of());
     assertFalse(everySurface(scrubbed).contains(value));

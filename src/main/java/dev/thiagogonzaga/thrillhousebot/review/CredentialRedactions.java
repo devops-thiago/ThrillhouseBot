@@ -20,12 +20,13 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /**
  * Collects the credentials a file's patch holds, for the text the bot writes to leave out (#1958).
  *
- * <p>It reads more than the secret scan does, because it raises no finding: a false match here only
- * hides a few characters of a comment. Beside what {@link SecretScanner#scan} matches, it reads a
+ * <p>It reads more than the secret scan does, because it raises no finding: a false match here
+ * hides one value in the review's text. Beside what {@link SecretScanner#scan} matches, it reads a
  * value assigned to a credential-named key without quotes ({@code DB_PASSWORD=…}, {@code
  * :_authToken=…}), the {@code password} entry of a {@code .netrc} line, and an npm token. Removed
  * and context lines are read too, since a finding can quote those as well.
@@ -84,15 +85,34 @@ final class CredentialRedactions {
           "bazel",
           "cmake");
 
+  /** A bare reference to a value declared elsewhere, {@code aws_ssm_parameter.db.value}. */
+  private static final Pattern REFERENCE =
+      Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,99}+(?:\\.[A-Za-z_][\\w-]{0,99}+){0,10}+");
+
+  /**
+   * A key that ends by naming a property of a credential, not the credential itself: {@code
+   * api_key_header}, {@code passwordSecretRef}, {@code token.expiry}, {@code TOKEN_URL}.
+   */
+  private static final Pattern PROPERTY_KEY =
+      Pattern.compile(
+          "(?i)(?:header|ref|name|file|path|url|uri|expiry|expires|expiration|timeout|ttl|length"
+              + "|limit|type|encoder|algorithm|provider|policy)"
+              + "[\"']?\\s{0,4}+(?::=|=>|=|:)\\s{0,4}+[\"'`]?$");
+
+  /** How far back from a value its key is read. */
+  private static final int KEY_REACH = 80;
+
   private static final Set<String> NETRC_NAMES = Set.of(".netrc", "_netrc", "netrc");
 
   /** The password entry of a {@code .netrc} line, which has no operator before its value. */
   private static final Pattern NETRC_PASSWORD =
-      Pattern.compile("(?:^|\\s)password\\s{1,20}+(\\S{4,1000}+)");
+      Pattern.compile("(?:^|\\s)password\\s{1,20}+(\\S{6,1000}+)");
 
-  /** A line of {@code .netrc} syntax in a file of another name. */
+  /** A whole {@code .netrc} entry, which a file of another name may hold too. */
   private static final Pattern NETRC_ENTRY =
-      Pattern.compile("^\\s{0,20}+(?:machine\\s{1,20}+\\S|default\\s|login\\s{1,20}+\\S)");
+      Pattern.compile(
+          "^\\s{0,20}+(?:machine\\s{1,20}+\\S{1,300}+|default)\\s{1,20}+login\\s{1,20}+\\S{1,300}+"
+              + "\\s{1,20}+password\\s");
 
   /** What parts a value into the runs {@link RedactedAnchor} can match: it reads no quote. */
   private static final Pattern QUOTE = Pattern.compile("[\"'`]");
@@ -106,35 +126,57 @@ final class CredentialRedactions {
       double entropyThreshold,
       List<SecurityScan.Redaction> redactions) {
     var lines = patch.lines();
-    var kind = AssignmentStyle.of(filename);
+    var style = AssignmentStyle.of(filename);
     boolean inKey = false;
     for (int i = 0; i < lines.size(); i++) {
-      var line = lines.get(i);
       if (waived(lines, i)) {
         inKey = false;
         continue;
       }
-      var next = i + 1 < lines.size() && follows(line, lines.get(i + 1)) ? lines.get(i + 1) : null;
-      boolean header = false;
-      for (var hit :
-          SecretScanner.scan(line.text(), next == null ? null : next.text(), entropyThreshold)) {
-        if (hit.rule() == SecurityRule.PRIVATE_KEY) {
-          header = true;
-        } else {
-          redactions.add(redaction(hit.rule(), hit.literal()));
-        }
-      }
-      inKey =
-          header
-              || (inKey
-                  && follows(lines.get(i - 1), line)
-                  && SecretScanner.isPemBodyLine(line.text()));
+      var line = lines.get(i);
+      inKey = matched(lines, i, entropyThreshold, redactions) || inKey && goesOnWithKey(lines, i);
       if (inKey) {
         SecurityScan.addPemMaterial(line.text(), redactions);
       } else if (line.text().length() <= MAX_LINE_LENGTH) {
-        assignments(line.text(), kind, redactions);
+        literals(line.text(), entropyThreshold, redactions);
+        netrcPasswords(line.text(), style, redactions);
+        assignments(line.text(), style, redactions);
       }
     }
+  }
+
+  /** Adds what the scan's own rules match on a line; true when that opens a private key. */
+  private static boolean matched(
+      List<PatchIndex.Line> lines,
+      int index,
+      double entropyThreshold,
+      List<SecurityScan.Redaction> redactions) {
+    var line = lines.get(index);
+    var next =
+        index + 1 < lines.size() && follows(line, lines.get(index + 1))
+            ? lines.get(index + 1).text()
+            : null;
+    boolean opensKey = false;
+    for (var hit : SecretScanner.scan(line.text(), next, entropyThreshold)) {
+      if (hit.rule() == SecurityRule.PRIVATE_KEY) {
+        opensKey = true;
+      } else if (hit.rule() != SecurityRule.GENERIC_SECRET
+          || !assignsProperty(line.text(), line.text().indexOf(hit.literal()))) {
+        redactions.add(redaction(hit.rule(), hit.literal()));
+      }
+    }
+    return opensKey;
+  }
+
+  private static boolean goesOnWithKey(List<PatchIndex.Line> lines, int index) {
+    return follows(lines.get(index - 1), lines.get(index))
+        && SecretScanner.isPemBodyLine(lines.get(index).text());
+  }
+
+  /** Whether the key of the value at {@code start} names a property of a credential. */
+  private static boolean assignsProperty(String line, int start) {
+    return start > 0
+        && PROPERTY_KEY.matcher(line.substring(Math.max(0, start - KEY_REACH), start)).find();
   }
 
   /** Whether {@code next} is the line after {@code line} on one side of the same hunk. */
@@ -149,39 +191,77 @@ final class CredentialRedactions {
             && lines.get(index - 1).text().contains(SecurityScan.ALLOW_SECRET_MARKER));
   }
 
+  /** Adds the quoted values of declarations the scan's rules do not read. */
+  private static void literals(
+      String line, double entropyThreshold, List<SecurityScan.Redaction> redactions) {
+    SecretScanner.assignedLiterals(line, entropyThreshold)
+        .forEach(
+            (start, literal) -> {
+              if (!assignsProperty(line, start)) {
+                redactions.add(redaction(SecurityRule.GENERIC_SECRET, literal));
+              }
+            });
+  }
+
+  /** A password shorter than an assigned one needs a digit or a mark, which a word has not. */
+  private static void netrcPasswords(
+      String line, AssignmentStyle style, List<SecurityScan.Redaction> redactions) {
+    if (style != AssignmentStyle.NETRC && !NETRC_ENTRY.matcher(line).find()) {
+      return;
+    }
+    Matcher password = NETRC_PASSWORD.matcher(line);
+    while (password.find()) {
+      addWrittenOut(password.group(1), 0, redactions);
+    }
+  }
+
   private static void assignments(
       String line, AssignmentStyle style, List<SecurityScan.Redaction> redactions) {
-    if (style == AssignmentStyle.NETRC || NETRC_ENTRY.matcher(line).find()) {
-      Matcher password = NETRC_PASSWORD.matcher(line);
-      while (password.find()) {
-        if (!SecretScanner.isStandIn(password.group(1))) {
-          redactions.add(redaction(SecurityRule.GENERIC_SECRET, password.group(1)));
-        }
-      }
-    }
     if (style == AssignmentStyle.SOURCE) {
       return;
     }
     Matcher assigned = ASSIGNMENT.matcher(line);
     while (assigned.find()) {
-      var value = valueOf(assigned, style);
-      if (value.length() >= SecretScanner.MIN_GENERIC_LENGTH
-          && SecretScanner.writesOutCredential(value, UNQUOTED_ENTROPY_BAR)) {
-        redactions.add(redaction(SecurityRule.GENERIC_SECRET, value));
+      int group =
+          IntStream.of(1, 2, 3).filter(i -> assigned.group(i) != null).findFirst().orElse(3);
+      if (assignsProperty(line, assigned.start(group))) {
+        continue;
+      }
+      var value = assigned.group(group);
+      if (group < 3) {
+        addWrittenOut(value, UNQUOTED_ENTROPY_BAR, redactions);
+      } else if (style != AssignmentStyle.EXPRESSION || !isExpression(value)) {
+        addBare(value, redactions);
       }
     }
   }
 
-  /** The value an assignment gives its key, empty when it is an expression rather than a value. */
-  private static String valueOf(Matcher assigned, AssignmentStyle style) {
-    if (assigned.group(3) == null) {
-      return assigned.group(1) == null ? assigned.group(2) : assigned.group(1);
+  private static boolean isExpression(String bare) {
+    return EXPRESSION.matcher(bare).lookingAt()
+        || REFERENCE.matcher(CLOSING.matcher(bare).replaceFirst("")).matches();
+  }
+
+  /**
+   * Adds a value without quotes, as it stands and without the marks that may close it in an inline
+   * map or a statement: a line does not say whether those belong to the password. One that is no
+   * credential without them is none with them.
+   */
+  private static void addBare(String value, List<SecurityScan.Redaction> redactions) {
+    var closed = CLOSING.matcher(value).replaceFirst("");
+    if (!closed.isEmpty() && !SecretScanner.writesOutCredential(closed, 0)) {
+      return;
     }
-    var bare = assigned.group(3);
-    if (style == AssignmentStyle.EXPRESSION && EXPRESSION.matcher(bare).lookingAt()) {
-      return "";
+    addWrittenOut(value, UNQUOTED_ENTROPY_BAR, redactions);
+    if (closed.length() >= SecretScanner.MIN_GENERIC_LENGTH) {
+      addWrittenOut(closed, UNQUOTED_ENTROPY_BAR, redactions);
     }
-    return CLOSING.matcher(bare).replaceFirst("");
+  }
+
+  private static void addWrittenOut(
+      String value, double bar, List<SecurityScan.Redaction> redactions) {
+    if (SecretScanner.writesOutCredential(value, bar)) {
+      redactions.add(redaction(SecurityRule.GENERIC_SECRET, value));
+    }
   }
 
   /**
