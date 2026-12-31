@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -111,15 +112,7 @@ class VerificationResponseTest {
     assertEquals(List.of(), verdict.cut());
     var withNulls =
         new VerificationResponse.Verdict(
-            1,
-            "k1",
-            "confirmed",
-            "low",
-            "high",
-            "ok",
-            null,
-            null,
-            java.util.Arrays.asList("a", null));
+            1, "k1", "confirmed", "low", "high", "ok", null, null, Arrays.asList("a", null));
     assertEquals(List.of("a"), withNulls.cut());
   }
 

@@ -17,10 +17,13 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RaisedAnchor;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -116,7 +119,7 @@ class StoredRoundChangesTest {
   /** #1915: a commit an earlier review closed a finding on may be no prior round's head. */
   @Test
   void aCommitThatIsNoRoundsHeadIsAnsweredFromTheRowsAndThenTheFallback() {
-    var asked = new java.util.ArrayList<String>();
+    var asked = new ArrayList<String>();
     var fallback =
         new DiffLineResolver.RoundChanges() {
           @Override
@@ -163,7 +166,7 @@ class StoredRoundChangesTest {
   void onlyFilesWithABlobShaAreListedAtTheHead() {
     var files =
         List.of(
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(FILE)
+            GitHubPullRequestClient.FileDiff.builder(FILE)
                 .status("modified")
                 .additions(1)
                 .deletions(1)
@@ -171,14 +174,14 @@ class StoredRoundChangesTest {
                 .patch("")
                 .sha("sha-a")
                 .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
+            GitHubPullRequestClient.FileDiff.builder(OTHER)
                 .status("modified")
                 .additions(1)
                 .deletions(1)
                 .changes(2)
                 .patch("")
                 .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(null)
+            GitHubPullRequestClient.FileDiff.builder(null)
                 .status("modified")
                 .additions(1)
                 .deletions(1)
@@ -193,9 +196,7 @@ class StoredRoundChangesTest {
   @Test
   void rowsThatCannotBeReadLeaveTheFallbackToAnswer() {
     // Outside the application there is no database, so reading the rows fails.
-    var states =
-        new FindingStates(
-            dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
+    var states = new FindingStates(BotIdentity.from(List.of("bot[bot]")));
     var request =
         ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
             .commitSha("head")

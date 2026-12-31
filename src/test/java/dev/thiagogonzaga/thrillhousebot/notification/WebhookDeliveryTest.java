@@ -27,6 +27,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.thiagogonzaga.thrillhousebot.config.TestHttpClients;
 import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -35,7 +36,9 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -73,7 +76,7 @@ class WebhookDeliveryTest {
           lastBody = exchange.getRequestBody().readAllBytes();
           exchange
               .getRequestHeaders()
-              .forEach((k, v) -> lastHeaders.put(k.toLowerCase(java.util.Locale.ROOT), v.get(0)));
+              .forEach((k, v) -> lastHeaders.put(k.toLowerCase(Locale.ROOT), v.get(0)));
           var status = statuses.get(Math.min(i, statuses.size() - 1));
           if (status >= 300 && status < 400) {
             exchange.getResponseHeaders().add("Location", "/elsewhere");
@@ -129,7 +132,7 @@ class WebhookDeliveryTest {
     // X-Hub-Signature-256.
     var mac = Mac.getInstance("HmacSHA256");
     mac.init(new SecretKeySpec("top-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-    var expected = "sha256=" + java.util.HexFormat.of().formatHex(mac.doFinal(lastBody));
+    var expected = "sha256=" + HexFormat.of().formatHex(mac.doFinal(lastBody));
     assertThat(lastHeaders).containsEntry("x-thrillhousebot-signature-256", expected);
     assertThat(sleeps).isEmpty();
   }
@@ -247,7 +250,7 @@ class WebhookDeliveryTest {
   @Test
   void connectionFailuresEndInADrop() throws Exception {
     var client = mock(HttpClient.class);
-    when(client.send(any(), any())).thenThrow(new java.net.ConnectException());
+    when(client.send(any(), any())).thenThrow(new ConnectException());
 
     var result =
         new WebhookDelivery(client, sleeps::add).deliver(settings(Optional.empty(), 2), REQUEST);

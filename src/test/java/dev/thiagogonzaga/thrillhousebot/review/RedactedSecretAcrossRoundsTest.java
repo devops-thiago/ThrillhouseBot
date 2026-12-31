@@ -34,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -280,7 +281,7 @@ class RedactedSecretAcrossRoundsTest {
 
   private ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> priorRounds, FileDiff file, boolean headUnchanged) throws Exception {
-    var jsons = new java.util.ArrayList<String>();
+    var jsons = new ArrayList<String>();
     for (var round : priorRounds) {
       jsons.add(mapper.writeValueAsString(round));
     }

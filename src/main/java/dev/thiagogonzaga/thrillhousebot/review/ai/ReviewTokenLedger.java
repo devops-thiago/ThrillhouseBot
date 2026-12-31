@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -196,7 +197,7 @@ public class ReviewTokenLedger {
    * exists for unpersisted sessions (unit tests, defensive callers) — mapping them here, at the
    * ledger boundary, means no call site ever unboxes the nullable {@code ReviewSession.id} itself.
    */
-  public static long keyFor(dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession session) {
+  public static long keyFor(ReviewSession session) {
     return session.id == null ? Long.MIN_VALUE : session.id;
   }
 

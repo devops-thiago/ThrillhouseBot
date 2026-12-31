@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -330,7 +331,7 @@ class ReviewDimensionRouterTest {
             .describe()
             .endsWith("; left out nothing"));
     var onlyAlwaysOn =
-        new ReviewDimensionRouter.Routing(java.util.Map.of(ReviewDimension.SECURITY, "always on"));
+        new ReviewDimensionRouter.Routing(Map.of(ReviewDimension.SECURITY, "always on"));
     assertTrue(onlyAlwaysOn.describe().startsWith("included no routed dimension;"));
   }
 

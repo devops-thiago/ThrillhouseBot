@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -436,7 +437,7 @@ public class CiFailureContextResolver {
         .limit(MAX_CHECKS_DETAILED)
         .filter(CiFailureContextResolver::hasAnnotationsToRead)
         .map(CiStatusEvaluator.FailedCheck::checkRunId)
-        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   private static boolean hasAnnotationsToRead(CiStatusEvaluator.FailedCheck check) {

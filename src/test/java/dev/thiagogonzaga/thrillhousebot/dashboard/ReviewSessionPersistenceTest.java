@@ -21,6 +21,9 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -125,7 +128,7 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
     var jsons =
         persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 3, current.id);
 
-    assertEquals(java.util.List.of("{\"v\":2}", "{\"v\":1}"), jsons);
+    assertEquals(List.of("{\"v\":2}", "{\"v\":1}"), jsons);
   }
 
   @Test
@@ -141,16 +144,16 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
         persistSessionWith("owner/repo", 3, ReviewSession.STATUS_IN_PROGRESS, null, "sha-now");
 
     assertEquals(
-        java.util.List.of("{\"v\":4}", "{\"v\":1}"),
+        List.of("{\"v\":4}", "{\"v\":1}"),
         persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 3, current.id));
     assertEquals(
-        java.util.List.of("sha-two", "sha-one"),
+        List.of("sha-two", "sha-one"),
         persistence.findAllPriorCommitShas(TestScopes.scope("owner/repo"), 3, current.id));
     assertEquals(
-        java.util.List.of(startedAt(second), startedAt(first)),
+        List.of(startedAt(second), startedAt(first)),
         persistence.findAllPriorStartTimes(TestScopes.scope("owner/repo"), 3, current.id));
     assertEquals(
-        java.util.List.of(second.id, first.id),
+        List.of(second.id, first.id),
         persistence.findAllPriorIds(TestScopes.scope("owner/repo"), 3, current.id));
   }
 
@@ -180,7 +183,7 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
         Optional.of("{\"v\":10}"),
         persistence.findPreviousAiResponseJson(TestScopes.scope("owner/repo"), 9, current.id));
     assertEquals(
-        java.util.List.of("{\"v\":10}"),
+        List.of("{\"v\":10}"),
         persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 9, current.id));
   }
 
@@ -190,7 +193,7 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
    */
   @Test
   void aRoundsEndIsItsDurationAfterItsStartAndNoLaterThanTheNextReview() throws Exception {
-    var start = java.time.Instant.parse("2026-01-01T12:00:00Z");
+    var start = Instant.parse("2026-01-01T12:00:00Z");
     persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start, 60_000);
     persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start.plusSeconds(600), 90_000);
     persistTimed(4, ReviewSession.STATUS_FAILED, null, start.plusSeconds(610), 0);
@@ -201,13 +204,12 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
         persistTimed(3, ReviewSession.STATUS_IN_PROGRESS, null, start.plusSeconds(1200), 0);
 
     assertEquals(
-        java.util.Arrays.asList(null, null, start.plusSeconds(630), start.plusSeconds(60)),
+        Arrays.asList(null, null, start.plusSeconds(630), start.plusSeconds(60)),
         persistence.findAllPriorEndTimes(TestScopes.scope("owner/repo"), 3, current.id));
   }
 
   private ReviewSession persistTimed(
-      int prNumber, String status, String json, java.time.Instant start, long durationMs)
-      throws Exception {
+      int prNumber, String status, String json, Instant start, long durationMs) throws Exception {
     var session = persistSessionWith("owner/repo", prNumber, status, json);
     tx.begin();
     ReviewSession stored = ReviewSession.findById(session.id);
@@ -218,7 +220,7 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
   }
 
   /** The start time as the database holds it, which may be coarser than the one set. */
-  private static java.time.Instant startedAt(ReviewSession session) {
+  private static Instant startedAt(ReviewSession session) {
     ReviewSession stored = ReviewSession.findById(session.id);
     return stored.getTimestamp();
   }
@@ -246,7 +248,7 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
     var current = persistSessionIn(scope, "owner/repo", ReviewSession.STATUS_IN_PROGRESS, null);
 
     assertEquals(
-        java.util.List.of("{\"v\":1}"),
+        List.of("{\"v\":1}"),
         persistence.findAllPriorAiResponseJsons(scope, 3, current.id),
         "a rename keeps the history; another installation and an unmatched row never join it");
   }

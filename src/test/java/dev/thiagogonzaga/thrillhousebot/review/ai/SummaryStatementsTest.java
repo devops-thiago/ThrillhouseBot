@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -432,7 +433,7 @@ class SummaryStatementsTest {
       purpose.append("Sentence ").append(i).append(". ");
     }
     var statements = SummaryStatements.of(summary(purpose.toString(), List.of(), null), false);
-    var all = new java.util.HashMap<String, SummaryStatements.Source>();
+    var all = new HashMap<String, SummaryStatements.Source>();
     for (var statement : statements.statements()) {
       all.put(statement.id(), SummaryStatements.Source.DIFF);
     }

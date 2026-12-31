@@ -38,37 +38,55 @@ import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseCap;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
 import io.opentelemetry.api.OpenTelemetry;
+import io.quarkiverse.githubapp.GitHubClientProvider;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.jboss.logmanager.LogContext;
+import org.jboss.resteasy.reactive.ClientWebApplicationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -80,6 +98,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import org.mockito.stubbing.Answer;
@@ -167,8 +186,7 @@ class ReviewOrchestratorTest {
 
   private FindingPipeline findingPipeline;
 
-  private final ReviewSkipEmitter skipEmitter =
-      new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
+  private final ReviewSkipEmitter skipEmitter = new ReviewSkipEmitter(OpenTelemetry.noop());
 
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
@@ -270,7 +288,7 @@ class ReviewOrchestratorTest {
             budgetPlanner,
             new TokenCounter(),
             mock(ReviewTokenLedger.class),
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(mapper),
+            new TruncatedResponseSalvager(mapper),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -1899,7 +1917,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2475,7 +2493,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2533,7 +2551,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2608,7 +2626,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2658,7 +2676,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2731,7 +2749,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2817,7 +2835,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2856,7 +2874,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2917,7 +2935,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2985,7 +3003,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3043,7 +3061,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3104,7 +3122,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3171,7 +3189,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3198,20 +3216,18 @@ class ReviewOrchestratorTest {
         var webhook = mock(ThrillhouseConfig.NotificationsConfig.OutgoingWebhookConfig.class);
         when(config.notifications()).thenReturn(notifications);
         when(notifications.webhook()).thenReturn(webhook);
-        when(webhook.url()).thenReturn(java.util.Optional.of("https://hooks.example/secret"));
+        when(webhook.url()).thenReturn(Optional.of("https://hooks.example/secret"));
         when(webhook.format()).thenReturn("json");
-        when(webhook.secret()).thenReturn(java.util.Optional.empty());
+        when(webhook.secret()).thenReturn(Optional.empty());
         when(webhook.events()).thenReturn(List.of("completed", "failed"));
         when(webhook.timeout()).thenReturn(Duration.ofSeconds(10));
         when(webhook.maxAttempts()).thenReturn(3);
         var refusing = mock(ExecutorService.class);
-        doThrow(new java.util.concurrent.RejectedExecutionException("shutting down"))
-            .when(refusing)
-            .execute(any());
+        doThrow(new RejectedExecutionException("shutting down")).when(refusing).execute(any());
         notifier =
             new ReviewNotifier(
                 config,
-                java.net.http.HttpClient.newHttpClient(),
+                HttpClient.newHttpClient(),
                 refusing,
                 "test",
                 BotIdentity.of("thrillhousebot[bot]"));
@@ -3249,7 +3265,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3320,7 +3336,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3384,7 +3400,7 @@ class ReviewOrchestratorTest {
     @Test
     void aShutdownInterruptThatFailsThePostResultStepRunsItOnceMoreWithTheFlagCleared() {
       var interruptSeenByRetry = new AtomicReference<Boolean>();
-      var conclusionCalls = new java.util.concurrent.atomic.AtomicInteger();
+      var conclusionCalls = new AtomicInteger();
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
@@ -3392,7 +3408,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3456,7 +3472,7 @@ class ReviewOrchestratorTest {
     @Test
     void aStepFailureCarryingTheInterruptAsItsCauseRunsOnceMoreEvenWhenTheFlagIsGone() {
       var interruptSeenByRetry = new AtomicReference<Boolean>();
-      var conclusionCalls = new java.util.concurrent.atomic.AtomicInteger();
+      var conclusionCalls = new AtomicInteger();
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
@@ -3464,7 +3480,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3533,7 +3549,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3581,7 +3597,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3665,7 +3681,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3729,7 +3745,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3805,7 +3821,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3873,7 +3889,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -3924,7 +3940,7 @@ class ReviewOrchestratorTest {
                 .build());
 
         // Once before the first post (#1879), and once with the outcome.
-        var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+        var updater = ArgumentCaptor.forClass(Consumer.class);
         verify(sessionPersistence, times(2)).update(eq(1L), updater.capture());
 
         var managed = new ReviewSession();
@@ -3943,7 +3959,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -4009,7 +4025,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -4169,7 +4185,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -4249,7 +4265,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -4366,7 +4382,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -4677,14 +4693,12 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
-        org.mockito.MockedStatic<ReviewSession> mockedStatic, boolean forceSummary) {
+        MockedStatic<ReviewSession> mockedStatic, boolean forceSummary) {
       return reviewAFollowUpWithASupersededPrevious(mockedStatic, forceSummary, false);
     }
 
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
-        org.mockito.MockedStatic<ReviewSession> mockedStatic,
-        boolean forceSummary,
-        boolean failRendering) {
+        MockedStatic<ReviewSession> mockedStatic, boolean forceSummary, boolean failRendering) {
       return reviewAFollowUpWithASupersededPrevious(
           mockedStatic,
           forceSummary,
@@ -4700,7 +4714,7 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
-        org.mockito.MockedStatic<ReviewSession> mockedStatic,
+        MockedStatic<ReviewSession> mockedStatic,
         boolean forceSummary,
         boolean failRendering,
         List<ReviewResponse.Finding> raised) {
@@ -4713,7 +4727,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       mockedStatic
           .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
           .thenReturn(session);
@@ -4846,7 +4860,7 @@ class ReviewOrchestratorTest {
 
     /** A clean {@code /review} follow-up on head {@code abcdefgh} with one earlier bot review. */
     private ReviewSession reviewCleanFollowUpCommand(
-        org.mockito.MockedStatic<ReviewSession> mockedStatic,
+        MockedStatic<ReviewSession> mockedStatic,
         GitHubReviewClient.ReviewResponse priorBotReview) {
       when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
@@ -4856,7 +4870,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       mockedStatic
           .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
           .thenReturn(session);
@@ -4906,7 +4920,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5000,7 +5014,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5084,7 +5098,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5161,7 +5175,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5222,7 +5236,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5316,7 +5330,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5418,7 +5432,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5578,7 +5592,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5697,7 +5711,7 @@ class ReviewOrchestratorTest {
       var session =
           ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 42, "T", "abcdefgh");
       session.id = 7L;
-      session.setTimestamp(java.time.Instant.now().minusSeconds(30));
+      session.setTimestamp(Instant.now().minusSeconds(30));
 
       orchestrator.closeSupersededWhileLoading("auth", headRequest(), session, -1L, "d4389d2aa");
 
@@ -5733,7 +5747,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -5800,7 +5814,7 @@ class ReviewOrchestratorTest {
         verify(commentClient, never())
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         // Counted as a structured skip, and the stale check run is concluded as skipped.
-        assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         var updateCaptor =
             ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
         verify(checkRunClient)
@@ -5823,14 +5837,14 @@ class ReviewOrchestratorTest {
      * returned from the static factory, and the check run is created with id 1.
      */
     private ReviewSession stubLoadReadingHead(
-        org.mockito.MockedStatic<ReviewSession> mockedStatic, GitHubPullRequestClient.Ref head) {
+        MockedStatic<ReviewSession> mockedStatic, GitHubPullRequestClient.Ref head) {
       var session = mock(ReviewSession.class);
       session.id = 1L;
       when(session.getRepository()).thenReturn("owner/repo");
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       mockedStatic
           .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
           .thenReturn(session);
@@ -5882,7 +5896,7 @@ class ReviewOrchestratorTest {
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
-        assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         var updateCaptor =
             ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
         verify(checkRunClient)
@@ -5977,7 +5991,7 @@ class ReviewOrchestratorTest {
         when(newSession.getPrNumber()).thenReturn(42);
         when(newSession.getPrTitle()).thenReturn("Test PR");
         when(newSession.getCommitSha()).thenReturn("d4389d2aa");
-        when(newSession.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(newSession.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -6029,7 +6043,7 @@ class ReviewOrchestratorTest {
                 anyString(),
                 anyInt(),
                 argThat(req -> req.body().contains("review could not be completed")));
-        assertNull(skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertNull(skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
         verify(outcomeMetrics).recordFailed(FailureCategory.INTERNAL);
         verify(notifier).reviewFailed(any(), anyString(), any());
@@ -6066,7 +6080,7 @@ class ReviewOrchestratorTest {
 
     /** A response-carrying 422 in the REST client's own exception type — a definite refusal. */
     private static RuntimeException refusal422() {
-      return new org.jboss.resteasy.reactive.ClientWebApplicationException(
+      return new ClientWebApplicationException(
           Response.status(422).entity("{\"message\":\"Unprocessable\"}").build());
     }
 
@@ -6103,11 +6117,11 @@ class ReviewOrchestratorTest {
       // The production shape end-to-end: the REST client throws ClientWebApplicationException
       // (a jakarta.ws.rs.WebApplicationException carrying the response), and the 422 body must
       // land in the log through the GitHubApiError seam (redacted + capped).
-      var records = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+      var records = new CopyOnWriteArrayList<LogRecord>();
       var handler =
-          new java.util.logging.Handler() {
+          new Handler() {
             @Override
-            public void publish(java.util.logging.LogRecord logRecord) {
+            public void publish(LogRecord logRecord) {
               records.add(logRecord);
             }
 
@@ -6121,19 +6135,17 @@ class ReviewOrchestratorTest {
               // Nothing to release.
             }
           };
-      var logger =
-          org.jboss.logmanager.LogContext.getLogContext()
-              .getLogger(ReviewPublisher.class.getName());
+      var logger = LogContext.getLogContext().getLogger(ReviewPublisher.class.getName());
       var previousLevel = logger.getLevel();
       logger.addHandler(handler);
-      logger.setLevel(java.util.logging.Level.ALL);
+      logger.setLevel(Level.ALL);
       try {
         var response =
             Response.status(422)
                 .entity(
                     "{\"message\":\"Unprocessable Entity\",\"errors\":[\"commit_id is stale\"]}")
                 .build();
-        var rejection = new org.jboss.resteasy.reactive.ClientWebApplicationException(response);
+        var rejection = new ClientWebApplicationException(response);
         var req = new GitHubReviewClient.CreateReviewRequest("sha", "body", "COMMENT", List.of());
         when(reviewClient.createReview(
                 anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
@@ -6236,9 +6248,7 @@ class ReviewOrchestratorTest {
           .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
       // A response-carrying 5xx is equally ambiguous: GitHub may have applied the write.
-      var serverError =
-          new org.jboss.resteasy.reactive.ClientWebApplicationException(
-              Response.status(502).build());
+      var serverError = new ClientWebApplicationException(Response.status(502).build());
       doThrow(serverError)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -6248,7 +6258,7 @@ class ReviewOrchestratorTest {
           () -> reviewPublisher.createReviewWithFallback("Bearer tok", "owner", "repo", 7, req));
 
       // A non-4xx response (however unlikely on this path) is not a refusal either.
-      var redirect = new jakarta.ws.rs.WebApplicationException(Response.status(302).build());
+      var redirect = new WebApplicationException(Response.status(302).build());
       doThrow(redirect)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -6348,14 +6358,14 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
 
       orchestrator.handleReviewFailure(
           "Bearer tok", reviewRequest(), session, 0L, new RuntimeException("boom"));
 
       verify(commentClient)
           .createComment(eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(42), any());
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(1L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -6376,7 +6386,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       var rejection = new AiApiKeyRejectedException("The AI provider rejected the API key", null);
 
       orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, rejection);
@@ -6395,7 +6405,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       var outage =
           new AiReviewException("failed after 5 attempts", 5, new InternalServerException("503"));
 
@@ -6416,7 +6426,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       var lost = ReviewPostException.ambiguous("review lost", null).leavingThreads(1);
 
       orchestrator.handleReviewFailure(
@@ -6436,7 +6446,7 @@ class ReviewOrchestratorTest {
     void theNoticeOfAnInterruptedReviewDoesNotAskToResolveItsCommentsByHand() {
       var session = new ReviewSession();
       session.id = 5L;
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       var lost =
           ReviewPostException.ambiguous("cut off", new InterruptedException()).leavingThreads(2);
 
@@ -6456,7 +6466,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
 
       orchestrator.handleReviewFailure(
           "Bearer tok", reviewRequest(), session, 0L, new RuntimeException());
@@ -6472,7 +6482,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
 
       doThrow(new RuntimeException("check run update failed"))
           .when(checkRunClient)
@@ -6493,7 +6503,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(42);
       session.setPrTitle("Test PR");
       session.setCommitSha("abcdefgh");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       return session;
     }
 
@@ -6509,7 +6519,7 @@ class ReviewOrchestratorTest {
           reviewRequest(),
           session,
           99L,
-          new dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException(
+          new AiContextWindowExceededException(
               "Provider rejected the request for exceeding the model's context window", null));
 
       var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -6552,7 +6562,7 @@ class ReviewOrchestratorTest {
           0L,
           new IllegalStateException(
               "wrapped",
-              new dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException(
+              new AiContextWindowExceededException(
                   "Provider rejected the request for exceeding the model's context window", null)));
 
       var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -6612,7 +6622,7 @@ class ReviewOrchestratorTest {
           reviewRequest(),
           session,
           99L,
-          new dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException(
+          new AiResponseTruncatedException(
               "Model stopped at its response-length cap (finish_reason=length)"));
 
       var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -6658,7 +6668,7 @@ class ReviewOrchestratorTest {
           reviewRequest(),
           session,
           99L,
-          new dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException(
+          new AiResponseTruncatedException(
               "Model stopped at its response-length cap (finish_reason=length)", null, true));
 
       var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -6690,21 +6700,12 @@ class ReviewOrchestratorTest {
     }
 
     /** A truncation carrying the figures the streaming lane attaches (#895). */
-    private dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException
-        truncationWithUsage(
-            dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane lane,
-            int licensed,
-            String setting,
-            int prompt,
-            int completion) {
-      return new dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException(
+    private AiResponseTruncatedException truncationWithUsage(
+        AiResponses.ModelLane lane, int licensed, String setting, int prompt, int completion) {
+      return new AiResponseTruncatedException(
           "Model stopped on a length limit (finish_reason=length)",
           null,
-          new dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport(
-              lane,
-              new dev.thiagogonzaga.thrillhousebot.review.ai.ResponseCap(lane, licensed, setting),
-              prompt,
-              completion));
+          new TruncationReport(lane, new ResponseCap(lane, licensed, setting), prompt, completion));
     }
 
     private String postedNoticeBody() {
@@ -6746,12 +6747,7 @@ class ReviewOrchestratorTest {
           reviewRequest(),
           failureSession(),
           99L,
-          truncationWithUsage(
-              dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane.ACTIVE,
-              96_000,
-              setting,
-              163_342,
-              65_536));
+          truncationWithUsage(AiResponses.ModelLane.ACTIVE, 96_000, setting, 163_342, 65_536));
 
       var body = postedNoticeBody();
       assertTrue(body.contains("licensed max_tokens=96000 (from `" + setting + "`)"), body);
@@ -6779,7 +6775,7 @@ class ReviewOrchestratorTest {
           failureSession(),
           99L,
           truncationWithUsage(
-              dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane.CONCISE,
+              AiResponses.ModelLane.CONCISE,
               8192,
               "REVIEW_CONCISE_MAX_OUTPUT_TOKENS",
               40_000,
@@ -6806,7 +6802,7 @@ class ReviewOrchestratorTest {
           0L,
           new IllegalStateException(
               "wrapped",
-              new dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException(
+              new AiResponseTruncatedException(
                   "Model stopped at its response-length cap (finish_reason=length)")));
 
       var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -6837,7 +6833,7 @@ class ReviewOrchestratorTest {
           reviewRequest(),
           session,
           0L,
-          new dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException(
+          new AiResponseTruncatedException(
               "Model stopped at its response-length cap (finish_reason=length)"));
 
       verify(sessionPersistence).update(eq(5L), any());
@@ -7089,12 +7085,12 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(req -> req.subjectType() == null));
 
-      var julLogger = java.util.logging.Logger.getLogger(InlineFindingThreads.class.getName());
-      var logged = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+      var julLogger = Logger.getLogger(InlineFindingThreads.class.getName());
+      var logged = new CopyOnWriteArrayList<LogRecord>();
       var capture =
-          new java.util.logging.Handler() {
+          new Handler() {
             @Override
-            public void publish(java.util.logging.LogRecord entry) {
+            public void publish(LogRecord entry) {
               logged.add(entry);
             }
 
@@ -7118,7 +7114,7 @@ class ReviewOrchestratorTest {
 
       var warning =
           logged.stream()
-              .map(java.util.logging.LogRecord::getMessage)
+              .map(LogRecord::getMessage)
               .filter(m -> m.contains("GitHub throttled the inline comment"))
               .findFirst()
               .orElse("");
@@ -7167,12 +7163,12 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(req -> req.subjectType() == null));
 
-      var julLogger = java.util.logging.Logger.getLogger(InlineFindingThreads.class.getName());
-      var logged = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+      var julLogger = Logger.getLogger(InlineFindingThreads.class.getName());
+      var logged = new CopyOnWriteArrayList<LogRecord>();
       var capture =
-          new java.util.logging.Handler() {
+          new Handler() {
             @Override
-            public void publish(java.util.logging.LogRecord entry) {
+            public void publish(LogRecord entry) {
               logged.add(entry);
             }
 
@@ -7196,7 +7192,7 @@ class ReviewOrchestratorTest {
 
       var warning =
           logged.stream()
-              .map(java.util.logging.LogRecord::getMessage)
+              .map(LogRecord::getMessage)
               .filter(m -> m.contains("GitHub throttled the inline comment"))
               .findFirst()
               .orElse("");
@@ -7940,7 +7936,7 @@ class ReviewOrchestratorTest {
     @Test
     void firstReviewStillListsAnUnanchoredFindingBeyondTheSummaryTopFive() {
       rejectFileLevelComments();
-      var findings = new java.util.ArrayList<Finding>();
+      var findings = new ArrayList<Finding>();
       for (int i = 1; i <= 5; i++) {
         findings.add(new Finding(RiskLevel.HIGH, "src/Main.java", 10, "Top " + i, "d", null, null));
       }
@@ -8194,7 +8190,7 @@ class ReviewOrchestratorTest {
       session.setPrNumber(7);
       session.setPrTitle("title");
       session.setCommitSha("sha");
-      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
       return session;
     }
 
@@ -8509,7 +8505,7 @@ class ReviewOrchestratorTest {
       assertEquals(3, session.getMediumFindings());
       assertEquals(4, session.getLowFindings());
 
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(7L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -8532,7 +8528,7 @@ class ReviewOrchestratorTest {
 
       orchestrator.applyReviewResult(session, result);
 
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(8L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -8546,7 +8542,7 @@ class ReviewOrchestratorTest {
       // time instead, and no error.
       var session = new ReviewSession();
       session.id = 11L;
-      session.setTimestamp(java.time.Instant.now().minusSeconds(90));
+      session.setTimestamp(Instant.now().minusSeconds(90));
       session.setDurationMs(500_000L);
       session.setErrorMessage("OpenAI REST API returned a response that could not be converted");
       var result =
@@ -8558,7 +8554,7 @@ class ReviewOrchestratorTest {
 
       assertNull(session.getErrorMessage());
       assertTrue(session.getDurationMs() >= 90_000L && session.getDurationMs() < 120_000L);
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(11L), updater.capture());
       var managed = new ReviewSession();
       managed.setErrorMessage("left by a failed call");
@@ -8573,7 +8569,7 @@ class ReviewOrchestratorTest {
     void aDegradedCompletedReviewRecordsCompletedDegradedAndReasons() {
       var session = new ReviewSession();
       session.id = 12L;
-      session.setTimestamp(java.time.Instant.now().minusSeconds(10));
+      session.setTimestamp(Instant.now().minusSeconds(10));
       var result =
           ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
               .firstReview(true)
@@ -8610,12 +8606,12 @@ class ReviewOrchestratorTest {
       // #1417: the real failure is the one that sets the status and the message.
       var session = new ReviewSession();
       session.id = 12L;
-      session.setTimestamp(java.time.Instant.now().minusSeconds(30));
+      session.setTimestamp(Instant.now().minusSeconds(30));
 
       orchestrator.applyReviewFailure(session, FailureCategory.AI_TIMEOUT, "AI request timed out");
 
       assertTrue(session.getDurationMs() >= 30_000L && session.getDurationMs() < 60_000L);
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(12L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -8642,7 +8638,7 @@ class ReviewOrchestratorTest {
 
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
       assertEquals(FailureCategory.GITHUB_AUTH.wireName(), session.getFailureCategory());
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(9L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -8662,7 +8658,7 @@ class ReviewOrchestratorTest {
 
       orchestrator.applyReviewFailure(session, null, "context load failed");
 
-      var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
+      var updater = ArgumentCaptor.forClass(Consumer.class);
       verify(sessionPersistence).update(eq(10L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
@@ -8712,7 +8708,7 @@ class ReviewOrchestratorTest {
               budgetPlanner,
               new TokenCounter(),
               mock(ReviewTokenLedger.class),
-              new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(mapper),
+              new TruncatedResponseSalvager(mapper),
               ReviewDimensionRouter.disabled(),
               SecurityScan.disabled(),
               SummaryVerificationService.disabled(),
@@ -10210,7 +10206,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
           .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
@@ -10506,7 +10502,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(7);
         when(session.getPrTitle()).thenReturn("(manual review)");
         when(session.getCommitSha()).thenReturn("");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -10596,7 +10592,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(7);
         when(session.getPrTitle()).thenReturn("(manual review)");
         when(session.getCommitSha()).thenReturn("");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -10630,7 +10626,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(7);
         when(session.getPrTitle()).thenReturn("(manual review)");
         when(session.getCommitSha()).thenReturn("");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -10701,7 +10697,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(7);
         when(session.getPrTitle()).thenReturn("(manual review)");
         when(session.getCommitSha()).thenReturn("");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -10823,7 +10819,7 @@ class ReviewOrchestratorTest {
       when(session.getRepository()).thenReturn("owner/repo");
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPublicId()).thenReturn("test-public-id");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       return session;
     }
 
@@ -11315,15 +11311,14 @@ class ReviewOrchestratorTest {
                       .conclusion("failure")
                       .app(actions)
                       .build()));
-      var logUri = java.net.URI.create("https://blob.example/log");
-      var logReads = mock(dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.class);
-      when(logReads.jobLogLocation(any(), any(), any(), eq(2L)))
-          .thenReturn(java.util.Optional.of(logUri));
+      var logUri = URI.create("https://blob.example/log");
+      var logReads = mock(GitHubTokenReads.class);
+      when(logReads.jobLogLocation(any(), any(), any(), eq(2L))).thenReturn(Optional.of(logUri));
       var fetcher = mock(ArtifactZipFetcher.class);
       when(fetcher.fetchTail(eq(logUri), anyInt()))
           .thenReturn(
               "test rms_uses_exactly_the_last_window_values ... FAILED\ngot 4\n"
-                  .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                  .getBytes(StandardCharsets.UTF_8));
       when(prClient.getPullRequestFiles(
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
@@ -11393,10 +11388,10 @@ class ReviewOrchestratorTest {
               new GitHubPullRequestClient.FileContent(
                   "VerdictBuilder.java",
                   builder,
-                  java.util.Base64.getEncoder()
+                  Base64.getEncoder()
                       .encodeToString(
                           "class VerdictBuilder {\n  static String newFindingsSummary() {}\n}\n"
-                              .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                              .getBytes(StandardCharsets.UTF_8)),
                   "base64",
                   40));
       var described =
@@ -11588,7 +11583,7 @@ class ReviewOrchestratorTest {
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         verify(commentClient, never())
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
-        assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("EXCLUDED_LABEL"));
+        assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("EXCLUDED_LABEL"));
         var update = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
         verify(checkRunClient)
             .updateCheckRun(
@@ -11697,7 +11692,7 @@ class ReviewOrchestratorTest {
                 eq("repo"),
                 eq(1L),
                 argThat(update -> "skipped".equals(update.conclusion())));
-        assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("EXCLUDED_LABEL"));
+        assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("EXCLUDED_LABEL"));
         assertTrue(ciHoldRegistry.pullRequestsAt("owner", "repo", "abcdefgh").isEmpty());
       }
     }
@@ -11709,7 +11704,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -11745,7 +11740,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -11818,7 +11813,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -11863,7 +11858,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -11914,7 +11909,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -11953,7 +11948,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -12000,7 +11995,7 @@ class ReviewOrchestratorTest {
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -12035,8 +12030,7 @@ class ReviewOrchestratorTest {
     }
 
     private List<GitHubCheckRunClient.BranchRule> requiredStatusCheckRuleset(String... contexts) {
-      var checks =
-          new java.util.ArrayList<GitHubCheckRunClient.BranchRule.Parameters.RequiredCheck>();
+      var checks = new ArrayList<GitHubCheckRunClient.BranchRule.Parameters.RequiredCheck>();
       for (String context : contexts) {
         checks.add(new GitHubCheckRunClient.BranchRule.Parameters.RequiredCheck(context, null));
       }
@@ -12366,7 +12360,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       return session;
     }
 
@@ -12431,7 +12425,7 @@ class ReviewOrchestratorTest {
         stubTwoRuns();
 
         assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
-        assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertEquals(1L, skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         var prompts = ArgumentCaptor.forClass(PromptInputs.class);
@@ -12453,7 +12447,7 @@ class ReviewOrchestratorTest {
         verify(findingStates).prepare(any(), ctx.capture(), result.capture());
         var rows =
             FindingLedger.afterRound(
-                    java.util.Map.of(),
+                    Map.of(),
                     new FindingLedger.Round(
                         null,
                         "d4389d2aa",
@@ -12461,9 +12455,9 @@ class ReviewOrchestratorTest {
                         FindingLedger.statuses(
                             result.getValue().previousStatuses(),
                             ctx.getValue().previousFindingsList()),
-                        java.util.Map.of(),
+                        Map.of(),
                         ctx.getValue().lineResolver(),
-                        java.util.Map.of()))
+                        Map.of()))
                 .rows()
                 .values();
         assertEquals(
@@ -12512,7 +12506,7 @@ class ReviewOrchestratorTest {
         assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
         assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
-        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertEquals(2L, skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         var comment =
             ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
         verify(reviewClient)
@@ -12551,7 +12545,7 @@ class ReviewOrchestratorTest {
         assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
         assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
-        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        assertEquals(2L, skipEmitter.countsByReason(List.of(123L)).get("HEAD_MOVED"));
         // Run 2 reviewed nothing: the model was called for run 1 and run 3 only.
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), any());
         var comment =
@@ -14251,7 +14245,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -14299,7 +14293,7 @@ class ReviewOrchestratorTest {
               180,
               "https://github.com/owner/repo/pull/180#discussion_r12",
               "maintainer",
-              java.time.Instant.parse("2026-09-01T00:00:00Z"),
+              Instant.parse("2026-09-01T00:00:00Z"),
               true,
               null,
               null);
@@ -14311,7 +14305,7 @@ class ReviewOrchestratorTest {
               store,
               followUpAnalyzer,
               BOT_ID,
-              mock(io.quarkiverse.githubapp.GitHubClientProvider.class),
+              mock(GitHubClientProvider.class),
               new ReviewLearnings.Settings(true, 100, 10, 3000));
       orchestrator = newOrchestrator();
       var raw =
@@ -14356,11 +14350,7 @@ class ReviewOrchestratorTest {
         ReviewLearningService store, ReviewLearnings.Settings settings) throws Exception {
       learnings =
           new ReviewLearnings(
-              store,
-              followUpAnalyzer,
-              BOT_ID,
-              mock(io.quarkiverse.githubapp.GitHubClientProvider.class),
-              settings);
+              store, followUpAnalyzer, BOT_ID, mock(GitHubClientProvider.class), settings);
       return imageFindingWithCurrentLearnings();
     }
 
@@ -14406,7 +14396,7 @@ class ReviewOrchestratorTest {
           180,
           "https://github.com/owner/repo/pull/180#discussion_r12",
           "maintainer",
-          java.time.Instant.parse("2026-09-01T00:00:00Z"),
+          Instant.parse("2026-09-01T00:00:00Z"),
           true,
           null,
           null);
@@ -14423,7 +14413,7 @@ class ReviewOrchestratorTest {
           180,
           null,
           "maintainer",
-          java.time.Instant.parse("2026-09-02T00:00:00Z"),
+          Instant.parse("2026-09-02T00:00:00Z"),
           true,
           null,
           null);
@@ -14515,7 +14505,7 @@ class ReviewOrchestratorTest {
               store,
               followUpAnalyzer,
               BOT_ID,
-              mock(io.quarkiverse.githubapp.GitHubClientProvider.class),
+              mock(GitHubClientProvider.class),
               new ReviewLearnings.Settings(true, 100, 10, 3000));
       orchestrator = newOrchestrator();
 
@@ -14560,7 +14550,7 @@ class ReviewOrchestratorTest {
                       136,
                       "https://github.com/owner/repo/pull/136#discussion_r1",
                       "maintainer",
-                      java.time.Instant.parse("2026-09-01T00:00:00Z"),
+                      Instant.parse("2026-09-01T00:00:00Z"),
                       true,
                       null,
                       null)));
@@ -14569,7 +14559,7 @@ class ReviewOrchestratorTest {
               store,
               followUpAnalyzer,
               BOT_ID,
-              mock(io.quarkiverse.githubapp.GitHubClientProvider.class),
+              mock(GitHubClientProvider.class),
               new ReviewLearnings.Settings(true, 100, 10, 3000));
       orchestrator = newOrchestrator();
 
@@ -14638,7 +14628,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       mockedStatic
           .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
           .thenReturn(session);
@@ -14705,7 +14695,7 @@ class ReviewOrchestratorTest {
       when(session.getPrNumber()).thenReturn(42);
       when(session.getPrTitle()).thenReturn("Test PR");
       when(session.getCommitSha()).thenReturn("abcdefgh");
-      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
       mockedStatic
           .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
           .thenReturn(session);
@@ -14824,7 +14814,7 @@ class ReviewOrchestratorTest {
                       OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BOT_ID))
                           + "\n\nretry",
                       BOT_LOGIN,
-                      java.time.Instant.EPOCH,
+                      Instant.EPOCH,
                       false,
                       "")));
       when(visibility.reviews(anyString(), anyString(), anyString(), anyInt()))
@@ -15000,7 +14990,7 @@ class ReviewOrchestratorTest {
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
         when(session.getPublicId()).thenReturn("test-public-id");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -15102,7 +15092,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -15324,9 +15314,7 @@ class ReviewOrchestratorTest {
       var stored = new ReviewSession();
       doAnswer(
               invocation -> {
-                invocation
-                    .<java.util.function.Consumer<ReviewSession>>getArgument(1)
-                    .accept(stored);
+                invocation.<Consumer<ReviewSession>>getArgument(1).accept(stored);
                 return null;
               })
           .when(sessionPersistence)
@@ -15351,7 +15339,7 @@ class ReviewOrchestratorTest {
           .thenAnswer(
               _ -> {
                 Thread.currentThread().interrupt();
-                throw new jakarta.ws.rs.WebApplicationException(502);
+                throw new WebApplicationException(502);
               });
 
       try {
@@ -15368,7 +15356,7 @@ class ReviewOrchestratorTest {
     @Test
     void theSameFailureWithoutAShutdownKeepsItsOwnCategory() {
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenThrow(new jakarta.ws.rs.WebApplicationException(502));
+          .thenThrow(new WebApplicationException(502));
 
       review(null);
 

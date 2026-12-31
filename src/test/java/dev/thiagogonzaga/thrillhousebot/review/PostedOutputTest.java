@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
@@ -49,8 +50,7 @@ class PostedOutputTest {
   private static final Instant START = Instant.parse("2026-01-01T12:00:00Z");
 
   private final List<PullRequestComment> comments = new ArrayList<>();
-  private final List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse>
-      reviews = new ArrayList<>();
+  private final List<GitHubReviewClient.ReviewResponse> reviews = new ArrayList<>();
   private final List<IssueComment> conversation = new ArrayList<>();
   private List<String> heads = List.of("head");
   private boolean reviewsRead = true;
@@ -81,9 +81,9 @@ class PostedOutputTest {
         .build();
   }
 
-  private static dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse posted(
+  private static GitHubReviewClient.ReviewResponse posted(
       long id, User user, String state, String body, String head, String time) {
-    return dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.builder(id)
+    return GitHubReviewClient.ReviewResponse.builder(id)
         .user(user)
         .state(state)
         .body(body)

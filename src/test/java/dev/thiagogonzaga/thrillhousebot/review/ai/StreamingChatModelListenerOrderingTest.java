@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -137,7 +138,7 @@ class StreamingChatModelListenerOrderingTest {
     var ledger = new ReviewTokenLedger(config);
     ledger.open(7L);
 
-    var spentSeenAtCompletion = new java.util.concurrent.atomic.AtomicLong(-1);
+    var spentSeenAtCompletion = new AtomicLong(-1);
     var ceilingSeenAtCompletion = new AtomicReference<Boolean>();
 
     var listener =

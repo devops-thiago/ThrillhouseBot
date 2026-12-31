@@ -18,6 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import java.util.HashSet;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -54,9 +56,9 @@ class AbstractPrSuggestionGeneratorTest {
     // (PromptSections.instructionsSection), so the overhead sizes that fence at its fixed width.
     var generator = new ProxyShape();
     var instructions =
-        new dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver.ResolvedInstructions(
+        new InstructionsResolver.ResolvedInstructions(
             "Prefer small functions.", ".github/thrillhousebot.md");
-    var overheads = new java.util.HashSet<String>();
+    var overheads = new HashSet<String>();
     for (var i = 0; i < 20; i++) {
       var inputs =
           new AbstractPrSuggestionGenerator.Inputs(

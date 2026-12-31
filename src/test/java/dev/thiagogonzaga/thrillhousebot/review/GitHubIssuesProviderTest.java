@@ -42,8 +42,10 @@ import io.quarkiverse.githubapp.GitHubClientProvider;
 import io.smallrye.graphql.client.Response;
 import io.smallrye.graphql.client.dynamic.api.DynamicGraphQLClient;
 import jakarta.ws.rs.WebApplicationException;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -60,6 +62,7 @@ import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -117,7 +120,7 @@ class GitHubIssuesProviderTest {
     when(response.getData()).thenReturn(dataObj);
     when(response.hasError()).thenReturn(parsed.has("errors"));
     when(response.getErrors()).thenReturn(List.of());
-    doReturn(response).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+    doReturn(response).when(graphQLClient).executeSync(anyString(), any(Map.class));
   }
 
   private static String links(String headRef, String... nameWithOwnerAndNumber) {
@@ -577,7 +580,7 @@ class GitHubIssuesProviderTest {
       }
       doThrow(new IllegalStateException("down"))
           .when(graphQLClient)
-          .executeSync(anyString(), any(java.util.Map.class));
+          .executeSync(anyString(), any(Map.class));
       assertEquals(
           List.of("#17"),
           keys(tickets(lookup("Prose mentioning ``` mid-line.\n\nCloses #17", false), 3)));
@@ -693,7 +696,7 @@ class GitHubIssuesProviderTest {
       tickets(lookup("", false), 3);
 
       var queryCaptor = ArgumentCaptor.forClass(String.class);
-      var varsCaptor = ArgumentCaptor.forClass(java.util.Map.class);
+      var varsCaptor = ArgumentCaptor.forClass(Map.class);
       verify(graphQLClient).executeSync(queryCaptor.capture(), varsCaptor.capture());
       assertEquals(GitHubIssuesProvider.LINKS_QUERY, queryCaptor.getValue());
       assertEquals("o", varsCaptor.getValue().get("owner"));
@@ -785,7 +788,7 @@ class GitHubIssuesProviderTest {
     @Test
     void theLinkedSetIsNotKnownWhenALinkMayHaveBeenMissed() throws Exception {
       // The closing references could not be read.
-      when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
+      when(graphQLClient.executeSync(anyString(), any(Map.class)))
           .thenThrow(new WebApplicationException(502));
       assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
       // They came back without the list.
@@ -825,19 +828,19 @@ class GitHubIssuesProviderTest {
 
     @Test
     void aFailedOrPartialClosingReferenceReadKeepsTheBodyLinks() throws Exception {
-      when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
+      when(graphQLClient.executeSync(anyString(), any(Map.class)))
           .thenThrow(new WebApplicationException(502));
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       graphQl("{\"data\":null,\"errors\":[{\"message\":\"Resource not accessible\"}]}");
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
-      doReturn(null).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+      doReturn(null).when(graphQLClient).executeSync(anyString(), any(Map.class));
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       doThrow(new IllegalStateException("boom"))
           .when(graphQLClient)
-          .executeSync(anyString(), any(java.util.Map.class));
+          .executeSync(anyString(), any(Map.class));
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       // data == null
@@ -845,14 +848,14 @@ class GitHubIssuesProviderTest {
       when(nullDataResp.hasData()).thenReturn(true);
       when(nullDataResp.getData()).thenReturn(null);
       when(nullDataResp.hasError()).thenReturn(false);
-      doReturn(nullDataResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+      doReturn(nullDataResp).when(graphQLClient).executeSync(anyString(), any(Map.class));
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       // hasData false
       var noDataResp = mock(Response.class);
       when(noDataResp.hasData()).thenReturn(false);
       when(noDataResp.hasError()).thenReturn(false);
-      doReturn(noDataResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+      doReturn(noDataResp).when(graphQLClient).executeSync(anyString(), any(Map.class));
       assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
     }
 
@@ -867,7 +870,7 @@ class GitHubIssuesProviderTest {
                 return null;
               })
           .when(graphQLClient)
-          .executeSync(anyString(), any(java.util.Map.class));
+          .executeSync(anyString(), any(Map.class));
       Thread.currentThread().interrupt();
       try {
         assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
@@ -894,7 +897,7 @@ class GitHubIssuesProviderTest {
                 }
               })
           .when(graphQLClient)
-          .executeSync(anyString(), any(java.util.Map.class));
+          .executeSync(anyString(), any(Map.class));
       var impatient = providerWaiting(Duration.ofSeconds(1));
 
       var outcome =
@@ -936,7 +939,7 @@ class GitHubIssuesProviderTest {
 
     verify(repository, times(2)).getIssue(anyInt());
     verifyNoMoreInteractions(repository);
-    verify(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+    verify(graphQLClient).executeSync(anyString(), any(Map.class));
     // Closing the client is not a write: it releases the connection the query used.
     verify(graphQLClient).close();
     verifyNoMoreInteractions(graphQLClient);
@@ -971,9 +974,7 @@ class GitHubIssuesProviderTest {
 
   @Test
   void repositoryResolutionFailureReturnsEmpty() throws Exception {
-    doThrow(new java.io.IOException("boom"))
-        .when(gitHub)
-        .getRepository(org.mockito.ArgumentMatchers.anyString());
+    doThrow(new IOException("boom")).when(gitHub).getRepository(ArgumentMatchers.anyString());
 
     var tickets = tickets(lookup("Closes #1", true), 3);
 

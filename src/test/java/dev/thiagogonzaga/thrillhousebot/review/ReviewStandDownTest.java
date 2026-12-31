@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -65,8 +66,7 @@ class ReviewStandDownTest {
   private final PrePublishGuard first = mock(PrePublishGuard.class);
   private final PrePublishGuard second = mock(PrePublishGuard.class);
   private final CheckRunManager checkRunManager = mock(CheckRunManager.class);
-  private final ReviewSkipEmitter skipEmitter =
-      new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
+  private final ReviewSkipEmitter skipEmitter = new ReviewSkipEmitter(OpenTelemetry.noop());
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
   private final ReviewStandDown standDown =
       new ReviewStandDown(
@@ -85,8 +85,8 @@ class ReviewStandDownTest {
     assertSame(SUPERSEDED, standDown.beforeFirstWrite(run).orElseThrow());
 
     verify(second, never()).check(any());
-    assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(1L)).get("HEAD_MOVED"));
-    assertFalse(skipEmitter.countsByReason(java.util.List.of(1L)).containsKey("EXCLUDED_LABEL"));
+    assertEquals(1L, skipEmitter.countsByReason(List.of(1L)).get("HEAD_MOVED"));
+    assertFalse(skipEmitter.countsByReason(List.of(1L)).containsKey("EXCLUDED_LABEL"));
     var update = ArgumentCaptor.forClass(CheckRunManager.CheckRunUpdate.class);
     verify(checkRunManager).updateCheckRun(update.capture());
     assertEquals(
@@ -114,7 +114,7 @@ class ReviewStandDownTest {
     var order = inOrder(first, second);
     order.verify(first).check(run);
     order.verify(second).check(run);
-    assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(1L)).get("EXCLUDED_LABEL"));
+    assertEquals(1L, skipEmitter.countsByReason(List.of(1L)).get("EXCLUDED_LABEL"));
   }
 
   @Test
@@ -126,7 +126,7 @@ class ReviewStandDownTest {
     assertTrue(standDown.beforeFirstWrite(run).isEmpty());
 
     verifyNoInteractions(checkRunManager);
-    assertTrue(skipEmitter.countsByReason(java.util.List.of(1L)).isEmpty());
+    assertTrue(skipEmitter.countsByReason(List.of(1L)).isEmpty());
   }
 
   @Test
@@ -139,7 +139,7 @@ class ReviewStandDownTest {
     doThrow(new RuntimeException("check run API down")).when(checkRunManager).updateCheckRun(any());
     assertDoesNotThrow(() -> standDown.beforeFirstWrite(review(false, 1L)));
 
-    assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(1L)).get("HEAD_MOVED"));
+    assertEquals(2L, skipEmitter.countsByReason(List.of(1L)).get("HEAD_MOVED"));
   }
 
   @Test
@@ -154,7 +154,7 @@ class ReviewStandDownTest {
     assertEquals("superseded", stoodDown.kind());
     assertTrue(stoodDown.sessionError().startsWith("Superseded: the PR head moved to newhead1"));
     assertTrue(stoodDown.skipDetail().contains("from abcdefgh to newhead1"));
-    assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(1L)).get("HEAD_MOVED"));
+    assertEquals(1L, skipEmitter.countsByReason(List.of(1L)).get("HEAD_MOVED"));
     var update = ArgumentCaptor.forClass(CheckRunManager.CheckRunUpdate.class);
     verify(checkRunManager).updateCheckRun(update.capture());
     assertEquals(9L, update.getValue().checkRunId());

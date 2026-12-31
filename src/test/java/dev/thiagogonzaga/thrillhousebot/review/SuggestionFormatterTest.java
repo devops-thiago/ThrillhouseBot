@@ -20,7 +20,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -41,10 +44,10 @@ class SuggestionFormatterTest {
     var marked = SuggestionFormatter.withMarkedLine(body, 12);
 
     assertTrue(marked.contains(keyed.replace(" -->", " line=12 -->")), marked);
-    assertEquals(java.util.OptionalInt.of(12), SuggestionFormatter.parseMarkedLine(marked));
-    assertEquals(java.util.OptionalInt.of(3), SuggestionFormatter.parseFindingMarker(marked));
+    assertEquals(OptionalInt.of(12), SuggestionFormatter.parseMarkedLine(marked));
+    assertEquals(OptionalInt.of(3), SuggestionFormatter.parseFindingMarker(marked));
     assertEquals(
-        java.util.Optional.of(SuggestionFormatter.findingKey("src/A.java", 12, "Bug")),
+        Optional.of(SuggestionFormatter.findingKey("src/A.java", 12, "Bug")),
         SuggestionFormatter.parseFindingKey(marked));
     assertEquals(marked, SuggestionFormatter.withMarkedLine(marked, 40));
   }
@@ -52,10 +55,10 @@ class SuggestionFormatterTest {
   @Test
   void aBodyWithoutAMarkerOrALineReadsNoMarkedLine() {
     assertEquals("plain", SuggestionFormatter.withMarkedLine("plain", 5));
-    assertEquals(java.util.OptionalInt.empty(), SuggestionFormatter.parseMarkedLine(null));
-    assertEquals(java.util.OptionalInt.empty(), SuggestionFormatter.parseMarkedLine(" "));
+    assertEquals(OptionalInt.empty(), SuggestionFormatter.parseMarkedLine(null));
+    assertEquals(OptionalInt.empty(), SuggestionFormatter.parseMarkedLine(" "));
     assertEquals(
-        java.util.OptionalInt.empty(),
+        OptionalInt.empty(),
         SuggestionFormatter.parseMarkedLine(SuggestionFormatter.findingMarker(1)));
   }
 
@@ -140,7 +143,7 @@ class SuggestionFormatterTest {
     assertTrue(
         comment.indexOf(SuggestionFormatter.FEEDBACK_CUE) < comment.indexOf(marker), comment);
     assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).getAsInt());
-    assertEquals(java.util.Optional.of(key), SuggestionFormatter.parseFindingKey(comment));
+    assertEquals(Optional.of(key), SuggestionFormatter.parseFindingKey(comment));
   }
 
   // #1661: a reaction is counted for the dashboard and changes no later review.
@@ -165,7 +168,7 @@ class SuggestionFormatterTest {
             + " -->\n";
 
     assertEquals(3, SuggestionFormatter.parseFindingMarker(posted).orElseThrow());
-    assertEquals(java.util.Optional.of(key), SuggestionFormatter.parseFindingKey(posted));
+    assertEquals(Optional.of(key), SuggestionFormatter.parseFindingKey(posted));
   }
 
   @Test
@@ -243,7 +246,7 @@ class SuggestionFormatterTest {
     assertNotEquals(key, SuggestionFormatter.findingKey("Main.java", 10, "Other bug"));
     assertEquals(
         SuggestionFormatter.findingKey(null, 1, null), SuggestionFormatter.findingKey("", 1, ""));
-    org.junit.jupiter.api.Assertions.assertThrows(
+    Assertions.assertThrows(
         IllegalStateException.class,
         () -> SuggestionFormatter.findingKey("NO-SUCH-DIGEST", "f", 1, "t"));
   }
@@ -264,7 +267,7 @@ class SuggestionFormatterTest {
 
     assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).getAsInt());
     assertEquals(
-        java.util.Optional.of(SuggestionFormatter.findingKey("Main.java", 10, finding.title())),
+        Optional.of(SuggestionFormatter.findingKey("Main.java", 10, finding.title())),
         SuggestionFormatter.parseFindingKey(comment));
   }
 

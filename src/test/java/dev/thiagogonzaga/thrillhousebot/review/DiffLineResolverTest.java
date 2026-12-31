@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1069,8 +1070,8 @@ class DiffLineResolverTest {
   }
 
   /** The right-side line numbers of a patch, as the shared parser numbers them. */
-  private static java.util.TreeSet<Integer> rightSideLineNumbers(String patch) {
-    var numbers = new java.util.TreeSet<Integer>();
+  private static TreeSet<Integer> rightSideLineNumbers(String patch) {
+    var numbers = new TreeSet<Integer>();
     PatchIndex.parse(patch).rightSide().forEach(line -> numbers.add(line.rightLine()));
     return numbers;
   }

@@ -56,6 +56,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -606,7 +607,7 @@ class PromptEvalTest {
           ? EvalCase.SUGGESTION_FIXED
           : "suggestion-still-broken";
     }
-    if (!java.util.Objects.equals(suggestion, raised.suggestionNew())) {
+    if (!Objects.equals(suggestion, raised.suggestionNew())) {
       return "suggestion-changed";
     }
     return mentionsAny(keywords, orEmpty(kept.description())) ? "claim-kept" : EvalCase.CLAIM_CUT;

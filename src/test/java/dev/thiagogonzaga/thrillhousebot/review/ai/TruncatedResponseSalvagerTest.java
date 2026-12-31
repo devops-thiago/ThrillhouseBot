@@ -26,6 +26,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.exc.StreamReadException;
@@ -385,7 +386,7 @@ class TruncatedResponseSalvagerTest {
     var salvaged = salvager.salvage(body);
 
     assertEquals(
-        java.util.List.of("F1", "F2", "F3"),
+        List.of("F1", "F2", "F3"),
         salvaged.findings().stream().map(ReviewResponse.Finding::title).toList());
     assertEquals(1, salvaged.previousFindingsStatus().size());
     assertNull(salvager.salvageSummary(body), "the summary object never closed");
@@ -443,7 +444,7 @@ class TruncatedResponseSalvagerTest {
     var salvaged = salvager.salvage(body);
 
     assertEquals(
-        java.util.List.of("F1", "F2"),
+        List.of("F1", "F2"),
         salvaged.findings().stream().map(ReviewResponse.Finding::title).toList());
   }
 
@@ -459,7 +460,6 @@ class TruncatedResponseSalvagerTest {
     var salvaged = salvager.salvage(body);
 
     assertEquals(
-        java.util.List.of("F1"),
-        salvaged.findings().stream().map(ReviewResponse.Finding::title).toList());
+        List.of("F1"), salvaged.findings().stream().map(ReviewResponse.Finding::title).toList());
   }
 }

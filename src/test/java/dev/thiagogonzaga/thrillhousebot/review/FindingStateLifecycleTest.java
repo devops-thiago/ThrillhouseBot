@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RaisedAnchor;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.test.junit.QuarkusTest;
@@ -36,8 +37,12 @@ import jakarta.transaction.UserTransaction;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -80,7 +85,7 @@ class FindingStateLifecycleTest {
   }
 
   private void store(RepoScope scope, int pr, String... keys) {
-    var rows = new java.util.LinkedHashMap<String, FindingLedger.Row>();
+    var rows = new LinkedHashMap<String, FindingLedger.Row>();
     for (var key : keys) {
       rows.put(key, row(key, FindingLedger.OPEN));
     }
@@ -135,9 +140,7 @@ class FindingStateLifecycleTest {
             request("head2"), List.of("head1"), unchanged, DiffLineResolver.RoundChanges.NONE);
 
     assertEquals(DiffLineResolver.FileChange.UNCHANGED, changes.since(0, "src/A.java"));
-    assertEquals(
-        java.util.Optional.of(new RaisedAnchor(Side.LEFT, false)),
-        changes.raisedAnchor("aaaa0002"));
+    assertEquals(Optional.of(new RaisedAnchor(Side.LEFT, false)), changes.raisedAnchor("aaaa0002"));
   }
 
   /** #1437: a reply that resolves a thread closes the row at once; the next round finishes it. */
@@ -364,7 +367,7 @@ class FindingStateLifecycleTest {
               return 9L;
             });
     var broken = mock(FindingStates.class);
-    var queued = new java.util.ArrayList<Runnable>();
+    var queued = new ArrayList<Runnable>();
     var lifecycle =
         new FindingStateLifecycle(
             broken, auth, prClient, vertx, RETENTION, Instant::now, queued::add);
@@ -384,7 +387,7 @@ class FindingStateLifecycleTest {
   @Test
   void aSweepIsNotStartedWhileOneIsRunning() {
     var broken = mock(FindingStates.class);
-    var queued = new java.util.ArrayList<Runnable>();
+    var queued = new ArrayList<Runnable>();
     var lifecycle =
         new FindingStateLifecycle(
             broken, auth, prClient, vertx, RETENTION, Instant::now, queued::add);
@@ -411,7 +414,7 @@ class FindingStateLifecycleTest {
             RETENTION,
             Instant::now,
             task -> {
-              throw new java.util.concurrent.RejectedExecutionException("stopped");
+              throw new RejectedExecutionException("stopped");
             });
 
     assertDoesNotThrow(lifecycle::scheduleSweep);
@@ -458,8 +461,7 @@ class FindingStateLifecycleTest {
         .build();
   }
 
-  private static ReviewContextLoader.ReviewContext context(
-      List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding> previous) {
+  private static ReviewContextLoader.ReviewContext context(List<ReviewResponse.Finding> previous) {
     var ctx = mock(ReviewContextLoader.ReviewContext.class);
     when(ctx.previousFindingsList()).thenReturn(previous);
     when(ctx.files())
@@ -494,7 +496,7 @@ class FindingStateLifecycleTest {
 
     var previous =
         List.of(
-            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding.builder()
+            ReviewResponse.Finding.builder()
                 .risk("medium")
                 .file("src/A.java")
                 .line(1)

@@ -28,14 +28,23 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 
@@ -123,7 +132,7 @@ class DashboardSessionPurgeTest {
   void onStopShutsDownItsExecutorService() {
     var sessions = mock(DashboardSessionRepository.class);
     var tickets = mock(DashboardSocketTicketRepository.class);
-    var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    var executor = Executors.newSingleThreadExecutor();
     var purge =
         new DashboardSessionPurge(sessions, tickets, mock(Vertx.class), Instant::now, executor);
 
@@ -156,7 +165,7 @@ class DashboardSessionPurgeTest {
     var sessions = mock(DashboardSessionRepository.class);
     var tickets = mock(DashboardSocketTicketRepository.class);
     var submitted = new ArrayList<Runnable>();
-    var refusing = new java.util.concurrent.atomic.AtomicBoolean(true);
+    var refusing = new AtomicBoolean(true);
     var purge =
         new DashboardSessionPurge(
             sessions,
@@ -168,7 +177,7 @@ class DashboardSessionPurgeTest {
                 submitted.add(task);
                 return;
               }
-              throw new java.util.concurrent.RejectedExecutionException("shutting down");
+              throw new RejectedExecutionException("shutting down");
             });
 
     purge.schedule();
@@ -187,7 +196,7 @@ class DashboardSessionPurgeTest {
     var sessions = mock(DashboardSessionRepository.class);
     var tickets = mock(DashboardSocketTicketRepository.class);
     var submitted = new ArrayList<Runnable>();
-    var erroring = new java.util.concurrent.atomic.AtomicBoolean(true);
+    var erroring = new AtomicBoolean(true);
     var purge =
         new DashboardSessionPurge(
             sessions,
@@ -214,30 +223,30 @@ class DashboardSessionPurgeTest {
   void purgeAndScheduleFailuresWarnWithCauseChainOnlyAndLogDetailAtDebug() {
     var sessions = mock(DashboardSessionRepository.class);
     var tickets = mock(DashboardSocketTicketRepository.class);
-    var sqlFailure = new RuntimeException(new java.sql.SQLException("purge-sql-secret", "40P01"));
+    var sqlFailure = new RuntimeException(new SQLException("purge-sql-secret", "40P01"));
     when(sessions.purgeExpired(any(), anyInt())).thenThrow(sqlFailure);
     when(tickets.purgeExpired(any(), anyInt())).thenReturn(0);
     var purge =
         new DashboardSessionPurge(
             sessions, tickets, mock(Vertx.class), Instant::now, Runnable::run);
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionPurge.class)) {
+    try (var log = CapturedLog.of(DashboardSessionPurge.class)) {
       purge.purge();
 
-      var warns = log.recordsAt(java.util.logging.Level.WARNING);
-      assertEquals(1, warns.size(), String.join("\n", log.at(java.util.logging.Level.WARNING)));
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
       assertNull(warns.getFirst().getThrown(), "the purge WARN carries no throwable");
-      var warnText = log.at(java.util.logging.Level.WARNING).getFirst();
+      var warnText = log.at(Level.WARNING).getFirst();
       assertTrue(warnText.contains("java.sql.SQLException (SQLState 40P01)"), warnText);
       assertFalse(warnText.contains("purge-sql-secret"), warnText);
 
-      var debugs = log.recordsAt(java.util.logging.Level.FINE);
+      var debugs = log.recordsAt(Level.FINE);
       assertTrue(
           debugs.stream().anyMatch(r -> r.getThrown() == sqlFailure),
           "the purge DEBUG record carries the throwable");
     }
 
-    var schedFailure = new java.util.concurrent.RejectedExecutionException("purge-sched-secret");
+    var schedFailure = new RejectedExecutionException("purge-sched-secret");
     var refusingPurge =
         new DashboardSessionPurge(
             sessions,
@@ -247,17 +256,17 @@ class DashboardSessionPurgeTest {
             task -> {
               throw schedFailure;
             });
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionPurge.class)) {
+    try (var log = CapturedLog.of(DashboardSessionPurge.class)) {
       refusingPurge.schedule();
 
-      var warns = log.recordsAt(java.util.logging.Level.WARNING);
-      assertEquals(1, warns.size(), String.join("\n", log.at(java.util.logging.Level.WARNING)));
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
       assertNull(warns.getFirst().getThrown(), "the schedule WARN carries no throwable");
-      var warnText = log.at(java.util.logging.Level.WARNING).getFirst();
+      var warnText = log.at(Level.WARNING).getFirst();
       assertTrue(warnText.contains("RejectedExecutionException"), warnText);
       assertFalse(warnText.contains("purge-sched-secret"), warnText);
 
-      var debugs = log.recordsAt(java.util.logging.Level.FINE);
+      var debugs = log.recordsAt(Level.FINE);
       assertTrue(
           debugs.stream().anyMatch(r -> r.getThrown() == schedFailure),
           "the schedule DEBUG record carries the throwable");
@@ -266,11 +275,11 @@ class DashboardSessionPurgeTest {
 
   /** Every line a class logged while {@code body} ran, as the log manager would render it. */
   private static void capturing(Class<?> source, List<String> into, Runnable body) {
-    var records = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+    var records = new CopyOnWriteArrayList<LogRecord>();
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord logRecord) {
+          public void publish(LogRecord logRecord) {
             records.add(logRecord);
           }
 
@@ -284,10 +293,10 @@ class DashboardSessionPurgeTest {
             // Nothing to release.
           }
         };
-    var logger = org.jboss.logmanager.LogContext.getLogContext().getLogger(source.getName());
+    var logger = LogContext.getLogContext().getLogger(source.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
-    logger.setLevel(java.util.logging.Level.ALL);
+    logger.setLevel(Level.ALL);
     try {
       body.run();
     } finally {

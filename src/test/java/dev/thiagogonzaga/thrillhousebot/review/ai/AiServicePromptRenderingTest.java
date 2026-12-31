@@ -38,6 +38,7 @@ import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -393,9 +394,8 @@ class AiServicePromptRenderingTest {
     // that string — the monolith byte for byte with routing off (it carries JSON braces a template
     // pass could touch), and a routed prompt with its skipped blocks really absent.
     var routed =
-        PrReviewPrompts.reviewSystemPrompt(
-            java.util.Set.of(ReviewDimension.CONFIG_KEY_DOCUMENTATION));
-    for (var expected : java.util.List.of(PrReviewPrompts.SYSTEM, routed)) {
+        PrReviewPrompts.reviewSystemPrompt(Set.of(ReviewDimension.CONFIG_KEY_DOCUMENTATION));
+    for (var expected : List.of(PrReviewPrompts.SYSTEM, routed)) {
       var request =
           captureStreamingRequest(
               streamingChatModel,
@@ -408,10 +408,8 @@ class AiServicePromptRenderingTest {
 
   @Test
   void verifierSystemMessageIsTheRoutedPromptVerbatim() {
-    var routed =
-        FindingVerifierPrompts.verifierSystemPrompt(
-            java.util.Set.of(ReviewDimension.MOCK_FIDELITY));
-    for (var expected : java.util.List.of(FindingVerifierPrompts.SYSTEM, routed)) {
+    var routed = FindingVerifierPrompts.verifierSystemPrompt(Set.of(ReviewDimension.MOCK_FIDELITY));
+    for (var expected : List.of(FindingVerifierPrompts.SYSTEM, routed)) {
       var request =
           captureBlockingRequest(
               conciseChatModel, () -> findingVerifier.verify("[]", "", "d", "", "", expected));
@@ -471,7 +469,7 @@ class AiServicePromptRenderingTest {
                 .replace("{{", "{")
                 .replace("}}", "}"));
     var cases =
-        java.util.List.of(
+        List.of(
             PromptInputs.builder()
                 .diff("DIFF\nline {{x}}")
                 .prContext("CTX")

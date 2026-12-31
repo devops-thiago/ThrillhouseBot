@@ -33,7 +33,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
@@ -171,10 +173,10 @@ class Pr1315ReplayTest {
   private Map<String, String> blobs(String head, Map<String, String> patches) {
     // The listing names every file the pull request changes; the stored patches only some, so the
     // files the stored rows sit in are listed too.
-    var paths = new java.util.TreeSet<>(patches.keySet());
+    var paths = new TreeSet<>(patches.keySet());
     rows.values().stream()
         .map(row -> row.subject().file())
-        .filter(java.util.Objects::nonNull)
+        .filter(Objects::nonNull)
         .forEach(paths::add);
     var blobs = new HashMap<String, String>();
     for (var path : paths) {

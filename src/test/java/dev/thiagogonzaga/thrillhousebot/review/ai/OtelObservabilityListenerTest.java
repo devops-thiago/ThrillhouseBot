@@ -28,6 +28,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.AiPricingConfig;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.AiPricingConfig.ModelPricing;
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionUpdater;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import io.opentelemetry.api.OpenTelemetry;
@@ -42,7 +43,9 @@ import io.opentelemetry.api.metrics.LongHistogram;
 import io.opentelemetry.api.metrics.LongHistogramBuilder;
 import io.opentelemetry.api.metrics.Meter;
 import io.vertx.core.Future;
+import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -177,22 +180,20 @@ class OtelObservabilityListenerTest {
     Meter meter = mock(Meter.class);
     when(localOtel.getMeter("thrillhousebot")).thenReturn(meter);
     DoubleHistogramBuilder tokenDoubleBuilder =
-        mock(DoubleHistogramBuilder.class, org.mockito.Answers.RETURNS_SELF);
-    LongHistogramBuilder tokenLongBuilder =
-        mock(LongHistogramBuilder.class, org.mockito.Answers.RETURNS_SELF);
+        mock(DoubleHistogramBuilder.class, Answers.RETURNS_SELF);
+    LongHistogramBuilder tokenLongBuilder = mock(LongHistogramBuilder.class, Answers.RETURNS_SELF);
     LongHistogram tokenHist = mock(LongHistogram.class);
     when(meter.histogramBuilder("gen_ai.client.token.usage")).thenReturn(tokenDoubleBuilder);
     when(tokenDoubleBuilder.ofLongs()).thenReturn(tokenLongBuilder);
     when(tokenLongBuilder.build()).thenReturn(tokenHist);
     DoubleHistogramBuilder durationBuilder =
-        mock(DoubleHistogramBuilder.class, org.mockito.Answers.RETURNS_SELF);
+        mock(DoubleHistogramBuilder.class, Answers.RETURNS_SELF);
     DoubleHistogram durationHist = mock(DoubleHistogram.class);
     when(meter.histogramBuilder("gen_ai.client.operation.duration")).thenReturn(durationBuilder);
     when(durationBuilder.build()).thenReturn(durationHist);
-    LongCounterBuilder longCounterBuilder =
-        mock(LongCounterBuilder.class, org.mockito.Answers.RETURNS_SELF);
+    LongCounterBuilder longCounterBuilder = mock(LongCounterBuilder.class, Answers.RETURNS_SELF);
     DoubleCounterBuilder doubleCounterBuilder =
-        mock(DoubleCounterBuilder.class, org.mockito.Answers.RETURNS_SELF);
+        mock(DoubleCounterBuilder.class, Answers.RETURNS_SELF);
     DoubleCounter costCnt = mock(DoubleCounter.class);
     when(meter.counterBuilder("thrillhouse.ai.cost.total")).thenReturn(longCounterBuilder);
     when(longCounterBuilder.ofDoubles()).thenReturn(doubleCounterBuilder);
@@ -206,10 +207,10 @@ class OtelObservabilityListenerTest {
 
     var failedFuture = mock(Future.class);
     when(failingVertx.<Void>executeBlocking(any(Callable.class))).thenReturn(failedFuture);
-    when(failedFuture.onFailure(any(io.vertx.core.Handler.class)))
+    when(failedFuture.onFailure(any(Handler.class)))
         .thenAnswer(
             invocation -> {
-              io.vertx.core.Handler<Throwable> handler = invocation.getArgument(0);
+              Handler<Throwable> handler = invocation.getArgument(0);
               handler.handle(new RuntimeException("db down"));
               return failedFuture;
             });
@@ -279,12 +280,12 @@ class OtelObservabilityListenerTest {
 
   @Test
   void onResponseBroadcastsTheReviewsSpendSoFarOnceTheCallIsRecorded() {
-    var updated = new dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession();
+    var updated = new ReviewSession();
     updated.id = 42L;
     updated.setInputTokens(900);
     updated.setOutputTokens(100);
     updated.setCost(0.02);
-    updated.setTimestamp(java.time.Instant.parse("2026-10-27T10:00:00Z"));
+    updated.setTimestamp(Instant.parse("2026-10-27T10:00:00Z"));
     when(sessionUpdater.recordModelUsage(
             anyLong(), any(), anyInt(), anyInt(), anyDouble(), anyBoolean()))
         .thenReturn(updated);
