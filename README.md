@@ -25,12 +25,6 @@ ThrillhouseBot is a self-hosted GitHub App that reviews pull requests with a mod
   <a href="https://github.com/devops-thiago/ThrillhouseBot/discussions">Questions</a>
 </p>
 
-Two things can be looked at without installing anything: the
-[documentation site](https://devops-thiago.github.io/ThrillhouseBot/), which
-keeps the setup, configuration and operations pages for each release, and the
-[hosted installer](https://devops-thiago.github.io/ThrillhouseBot/install.html),
-the page that registers the GitHub App for your own deployment.
-
 <p align="center">
   <img src="docs/assets/pr-approval.png" alt="ThrillhouseBot approving a clean pull request" width="800" />
 </p>
@@ -40,8 +34,8 @@ the page that registers the GitHub App for your own deployment.
 - Teams that want automated pull-request review on GitHub and want to run it
   themselves: their own GitHub App, their own host, their own database and logs.
 - Teams that need to choose where the code goes. Diffs are sent to the
-  OpenAI-compatible endpoint you configure, which can be a hosted provider or a
-  server on your network such as Ollama, so the code stays there.
+  OpenAI-compatible endpoint you configure. With a server on your network, such
+  as Ollama, the code does not leave it.
 - Maintainers who want the review to follow repository rules: instructions in
   `.github/thrillhousebot.md`, and ignore globs and per-path rules in
   `.github/thrillhousebot.yml`.
@@ -94,10 +88,13 @@ in the [feature list](docs/FEATURES.md).
 
 | You need | Details |
 |---|---|
-| A host GitHub can reach | GitHub delivers webhooks to `https://<your-host>/api/webhook`, so the bot needs a public HTTPS hostname, usually a reverse proxy or tunnel in front of port 8080. Only that path has to be public; the [dashboard can stay private](docs/GITHUB_APP_SETUP.md#public-webhook-private-dashboard). For local development a [Smee.io](https://smee.io/) channel forwards the webhooks instead. |
+| A host GitHub can reach | GitHub delivers webhooks to `https://<your-host>/api/webhook`. Only that path has to be public; the [dashboard can stay private](docs/GITHUB_APP_SETUP.md#public-webhook-private-dashboard). |
 | [Docker and Docker Compose](https://docs.docker.com/compose/install/) | The Compose file starts the bot and a PostgreSQL database. |
 | A model endpoint | An API key for any [OpenAI-compatible provider](docs/PROVIDERS.md), or a local server such as Ollama (see [Examples](#examples)). |
 | An account or organization where you can register a GitHub App | Each deployment creates its own app, because the bot signs API calls with your app's private key and receives webhooks on your host. |
+
+To try it on a machine GitHub cannot reach, forward the webhooks through a
+[Smee.io](https://smee.io/) channel, as in [Development](docs/DEVELOPMENT.md).
 
 ## Quick start
 
@@ -180,7 +177,7 @@ for the other keys, the glob syntax and the limits.
 
 ### Ask for a review or a fix in a comment
 
-Comment on the pull request:
+Someone with write access to the repository comments on the pull request:
 
 ```text
 /review
@@ -200,6 +197,7 @@ permission. [Commands](docs/COMMANDS.md) lists every command and who may run it.
 ## Documentation
 
 Most of these pages are also on the [documentation site](https://devops-thiago.github.io/ThrillhouseBot/), kept per release.
+A release archive holds this README without the `docs/` folder, so from there read them on the site or in the repository at the release's tag.
 
 | Set it up | |
 |---|---|
@@ -256,8 +254,8 @@ security issues. Only the latest release gets fixes.
 [Versioning and support](docs/VERSIONING.md) has the full rules, and
 [Upgrading](docs/UPGRADING.md) lists what each release needs.
 
-The `/fix` command is experimental: it is opt-in and off by default. Planned
-work is grouped by release on the
+The `/fix` command is experimental: any release can change or remove it.
+Planned work is grouped by release on the
 [milestones page](https://github.com/devops-thiago/ThrillhouseBot/milestones).
 
 ## Responsible use and security
@@ -265,8 +263,8 @@ work is grouped by release on the
 AI review is advisory. The model raises false positives and misses real bugs, so
 confirm a finding before acting on it.
 
-The opt-in `/fix` command follows the same rule. It is off by default and runs
-only when someone with write access asks for it on one finding. It writes only to
+The opt-in `/fix` command follows the same rule. It runs only when someone with
+write access asks for it on one finding. It writes only to
 bot-owned `thrillhousebot/fix-*` branches and delivers its change as a pull
 request attributed to the bot, which a person reviews and merges. The bot never
 pushes to your branches or merges anything itself.
