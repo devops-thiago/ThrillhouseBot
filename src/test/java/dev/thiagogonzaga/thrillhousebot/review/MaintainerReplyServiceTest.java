@@ -597,7 +597,7 @@ class MaintainerReplyServiceTest {
   void theThreadClearedAckIsNotItselfADirective() {
     var identity = BotIdentity.from(null);
     assertFalse(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             MaintainerReplyService.threadClearedAck(identity), identity));
   }
 
@@ -788,8 +788,8 @@ class MaintainerReplyServiceTest {
     for (var claim : List.of("resolved", "closed", "declined", "marked")) {
       assertFalse(prose.contains(claim), prose);
     }
-    assertFalse(FollowUpAnalyzer.isDeclineDirective(ack, identity), ack);
-    assertFalse(FollowUpAnalyzer.isClearDirective(ack, identity), ack);
+    assertFalse(ConversationDirectives.isDeclineDirective(ack, identity), ack);
+    assertFalse(ConversationDirectives.isClearDirective(ack, identity), ack);
   }
 
   private MaintainerReplyService.ReplyTask mentionTask() {

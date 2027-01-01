@@ -41,7 +41,7 @@ class ReviewExecutorDrainTest {
   @Mock private ThrillhouseConfig.ReviewConfig reviewConfig;
 
   @Test
-  void shouldLetAReviewThatFinishesInTimeRunToCompletion() throws InterruptedException {
+  void shouldLetAReviewThatFinishesInTimeRunToCompletion() {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     var finished = new AtomicBoolean();
     executor.execute(() -> finished.set(true));
@@ -58,13 +58,14 @@ class ReviewExecutorDrainTest {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     var started = new CountDownLatch(1);
     var recorded = new CountDownLatch(1);
+    var draining = Thread.currentThread();
     executor.execute(
         () -> {
           started.countDown();
           try {
             new CountDownLatch(1).await(30, TimeUnit.SECONDS);
           } catch (InterruptedException _) {
-            sleepBriefly();
+            awaitWaitingOnTheRecording(draining);
             recorded.countDown();
           }
         });
@@ -139,7 +140,7 @@ class ReviewExecutorDrainTest {
   }
 
   @Test
-  void shouldDrainTheExecutorWithTheConfiguredTimeOnShutdown() throws InterruptedException {
+  void shouldDrainTheExecutorWithTheConfiguredTimeOnShutdown() {
     when(config.review()).thenReturn(reviewConfig);
     when(reviewConfig.shutdownDrainTimeout()).thenReturn(GENEROUS);
     ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -152,11 +153,14 @@ class ReviewExecutorDrainTest {
     assertTrue(finished.get());
   }
 
-  private static void sleepBriefly() {
-    try {
-      Thread.sleep(50);
-    } catch (InterruptedException _) {
-      Thread.currentThread().interrupt();
+  /**
+   * Holds the interrupted review until the drain is parked in its recording window, so the review
+   * is still recording when the drain starts to wait for it.
+   */
+  private static void awaitWaitingOnTheRecording(Thread draining) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (draining.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
     }
   }
 }

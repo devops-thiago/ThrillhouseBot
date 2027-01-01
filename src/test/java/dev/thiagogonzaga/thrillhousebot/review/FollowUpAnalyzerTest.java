@@ -4004,7 +4004,7 @@ class FollowUpAnalyzerTest {
         The caller null-checks; this is a private helper.
         """;
 
-    var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
+    var declines = ConversationDirectives.conversationDeclines(body, BOT_ID);
 
     assertEquals(2, declines.size(), declines.toString());
     assertEquals(
@@ -4036,7 +4036,7 @@ class FollowUpAnalyzerTest {
 
         It is fine.""";
 
-    var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
+    var declines = ConversationDirectives.conversationDeclines(body, BOT_ID);
 
     assertEquals(1, declines.size());
     assertEquals(
@@ -4054,9 +4054,9 @@ class FollowUpAnalyzerTest {
   @MethodSource("wrapsAfterTheWord")
   void conversationDeclinesShouldReadANamingWrappedAfterTheWord(
       String name, String body, String naming, String reason) {
-    var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
+    var declines = ConversationDirectives.conversationDeclines(body, BOT_ID);
 
-    assertEquals(List.of(new FollowUpAnalyzer.ConversationDecline(naming, reason)), declines, name);
+    assertEquals(List.of(new ConversationDirectives.Decline(naming, reason)), declines, name);
   }
 
   /**
@@ -4074,16 +4074,16 @@ class FollowUpAnalyzerTest {
             + "@thrillhousebot declined `src/B.java:5` — Missing null check\nsecond reason\n"
             + "@thrillhousebot declined `src/C.java:7` — Race\nthird reason";
 
-    var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
+    var declines = ConversationDirectives.conversationDeclines(body, BOT_ID);
 
     assertEquals(
         List.of(
-            new FollowUpAnalyzer.ConversationDecline(
+            new ConversationDirectives.Decline(
                 "@thrillhousebot declined\n`src/A.java:10` — SQL injection",
                 "first reason\n" + filler.strip()),
-            new FollowUpAnalyzer.ConversationDecline(
+            new ConversationDirectives.Decline(
                 "@thrillhousebot declined `src/B.java:5` — Missing null check", "second reason"),
-            new FollowUpAnalyzer.ConversationDecline(
+            new ConversationDirectives.Decline(
                 "@thrillhousebot declined `src/C.java:7` — Race", "third reason")),
         declines);
   }
@@ -4134,7 +4134,7 @@ class FollowUpAnalyzerTest {
         "@thrillhousebot declined `src/A.java:10` — t1 and @thrillhousebot declined"
             + " `src/B.java:5` — t2";
 
-    var shared = FollowUpAnalyzer.conversationDeclines(oneLine, BOT_ID);
+    var shared = ConversationDirectives.conversationDeclines(oneLine, BOT_ID);
 
     assertEquals(2, shared.size(), "two directives on one line are two directives");
     assertEquals(
@@ -4146,12 +4146,12 @@ class FollowUpAnalyzerTest {
     assertEquals("", shared.get(1).reason(), "nor below the second");
     assertEquals(
         List.of(),
-        FollowUpAnalyzer.conversationDeclines(
+        ConversationDirectives.conversationDeclines(
             "```\n@thrillhousebot declined `src/A.java:10` — t\n```\nprose", BOT_ID),
         "a fenced directive is documentation");
     assertEquals(
-        List.of(new FollowUpAnalyzer.ConversationDecline(DECLINES_RACE, "")),
-        FollowUpAnalyzer.conversationDeclines(DECLINES_RACE, BOT_ID),
+        List.of(new ConversationDirectives.Decline(DECLINES_RACE, "")),
+        ConversationDirectives.conversationDeclines(DECLINES_RACE, BOT_ID),
         "a directive with nothing below it is a decline with no reason");
   }
 
@@ -4492,43 +4492,47 @@ class FollowUpAnalyzerTest {
   @Test
   void isDeclineDirectiveShouldRecognizeOnlyAnUnquotedDeclinedInstruction() {
     assertTrue(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective(
             "@thrillhousebot declined src/A.java:10 — title\nbecause", BOT_ID));
     assertTrue(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective(
             "@thrillhousebot declined `src/A.java:10` — title", BOT_ID),
         "a backticked locator is how the summary prints it and must still be a directive");
     assertTrue(
-        FollowUpAnalyzer.isDeclineDirective("thanks!\n\n@ThrillhouseBot\u00a0DECLINED", BOT_ID));
-    assertFalse(FollowUpAnalyzer.isDeclineDirective(null, BOT_ID));
+        ConversationDirectives.isDeclineDirective(
+            "thanks!\n\n@ThrillhouseBot\u00a0DECLINED", BOT_ID));
+    assertFalse(ConversationDirectives.isDeclineDirective(null, BOT_ID));
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective("@thrillhousebot why is this flagged?", BOT_ID));
+        ConversationDirectives.isDeclineDirective("@thrillhousebot why is this flagged?", BOT_ID));
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective(
             "@thrillhousebot resolved src/A.java:10 — title", BOT_ID),
         "the clearing directive is the other decision");
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective("@thrillhousebot decline src/A.java:10", BOT_ID),
+        ConversationDirectives.isDeclineDirective("@thrillhousebot decline src/A.java:10", BOT_ID),
         "the directive is the participle, like resolved");
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective(
             "@thrillhousebot declined? src/A.java:10 — title", BOT_ID),
         "asking whether a finding was declined is not declining it");
-    assertFalse(FollowUpAnalyzer.isDeclineDirective("> @thrillhousebot declined", BOT_ID));
-    assertFalse(FollowUpAnalyzer.isDeclineDirective("```\n@thrillhousebot declined\n```", BOT_ID));
+    assertFalse(ConversationDirectives.isDeclineDirective("> @thrillhousebot declined", BOT_ID));
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective("```\n@thrillhousebot declined\n```", BOT_ID));
+    assertFalse(
+        ConversationDirectives.isDeclineDirective(
             "write `@thrillhousebot declined src/A.java:10 — title`", BOT_ID),
         "a marked-up directive is documentation, not an instruction");
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective(
+        ConversationDirectives.isDeclineDirective(
             "root@thrillhousebot declined src/A.java:10 — title", BOT_ID),
         "an email local part is not a mention");
     var custom = BotIdentity.of("my-review-bot[bot]");
     assertTrue(
-        FollowUpAnalyzer.isDeclineDirective("@my-review-bot declined src/A.java:10 — t", custom));
+        ConversationDirectives.isDeclineDirective(
+            "@my-review-bot declined src/A.java:10 — t", custom));
     assertFalse(
-        FollowUpAnalyzer.isDeclineDirective("@thrillhousebot declined src/A.java:10 — t", custom),
+        ConversationDirectives.isDeclineDirective(
+            "@thrillhousebot declined src/A.java:10 — t", custom),
         "a custom-login install answers to its own login only");
     assertTrue(
         FollowUpAnalyzer.conversationDeclinedNote(custom).contains("@my-review-bot declined"),
@@ -4630,10 +4634,10 @@ class FollowUpAnalyzerTest {
   void aTitleNamesItsFindingAsWrittenOrAsTheSummarySourceEscapesIt(String named) {
     var title = "Unchecked `get` on List<String> | null";
     var comment = "@thrillhousebot resolved src/A.java:10 — " + named;
-    var directives = FollowUpAnalyzer.ConversationDirectives.of(comment, BOT_ID);
+    var directives = ConversationDirectives.of(comment, BOT_ID);
 
     assertTrue(directives.clears("src/A.java", 10, title));
-    assertTrue(directives.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/A.java", 10), title));
+    assertTrue(directives.namesPathAndLine(Locator.of("src/A.java", 10), title));
   }
 
   @ParameterizedTest
@@ -4649,14 +4653,14 @@ class FollowUpAnalyzerTest {
     var comment = "@thrillhousebot resolved src/A.java:10 — " + named;
 
     assertTrue(
-        FollowUpAnalyzer.ConversationDirectives.of(comment, BOT_ID)
+        ConversationDirectives.of(comment, BOT_ID)
             .clears("src/A.java", 10, "Missing @Override on run"));
   }
 
   @Test
   void anEscapedTitleThatLeadsWithADigitStillReadsAsThePrintedRow() {
     assertTrue(
-        FollowUpAnalyzer.ConversationDirectives.of(
+        ConversationDirectives.of(
                 "@thrillhousebot resolved src/A.java:1 — 2 calls to &#96;get&#96;", BOT_ID)
             .clears("src/A.java", 1, "2 calls to `get`"));
   }
@@ -4664,7 +4668,7 @@ class FollowUpAnalyzerTest {
   @Test
   void theEscapedFormOfAnotherTitleNamesNothing() {
     assertFalse(
-        FollowUpAnalyzer.ConversationDirectives.of(
+        ConversationDirectives.of(
                 "@thrillhousebot resolved src/A.java:10 — Unchecked &#96;put&#96;", BOT_ID)
             .clears("src/A.java", 10, "Unchecked `get`"));
   }
@@ -5161,24 +5165,26 @@ class FollowUpAnalyzerTest {
   @Test
   void isClearDirectiveShouldRecognizeOnlyAnUnquotedResolvedInstruction() {
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "@thrillhousebot resolved src/A.java:10 — title", BOT_ID));
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "thanks!\n\n@ThrillhouseBot   RESOLVED all of it", BOT_ID));
-    assertFalse(FollowUpAnalyzer.isClearDirective(null, BOT_ID));
-    assertFalse(FollowUpAnalyzer.isClearDirective("@thrillhousebot why is this flagged?", BOT_ID));
+    assertFalse(ConversationDirectives.isClearDirective(null, BOT_ID));
     assertFalse(
-        FollowUpAnalyzer.isClearDirective("@thrillhousebot resolve", BOT_ID),
+        ConversationDirectives.isClearDirective("@thrillhousebot why is this flagged?", BOT_ID));
+    assertFalse(
+        ConversationDirectives.isClearDirective("@thrillhousebot resolve", BOT_ID),
         "the thread-resolving command must not be read as a finding clear");
-    assertFalse(FollowUpAnalyzer.isClearDirective("> @thrillhousebot resolved", BOT_ID));
-    assertFalse(FollowUpAnalyzer.isClearDirective("```\n@thrillhousebot resolved\n```", BOT_ID));
+    assertFalse(ConversationDirectives.isClearDirective("> @thrillhousebot resolved", BOT_ID));
     assertFalse(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective("```\n@thrillhousebot resolved\n```", BOT_ID));
+    assertFalse(
+        ConversationDirectives.isClearDirective(
             "write `@thrillhousebot resolved src/A.java:10 — title`", BOT_ID),
         "a marked-up directive is documentation, not an instruction");
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "@thrillhousebot resolved `src/A.java:10` — title", BOT_ID),
         "a backticked locator is how the summary prints it and must still be a directive");
   }
@@ -5193,22 +5199,24 @@ class FollowUpAnalyzerTest {
   @Test
   void isClearDirectiveShouldAnchorTheMentionAndReadUnicodeWhitespace() {
     assertFalse(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "root@thrillhousebot resolved src/A.java:10 — title", BOT_ID),
         "an email local part is not a mention");
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "(@thrillhousebot resolved src/A.java:10 — title)", BOT_ID),
         "punctuation before the @ is how a parenthesized mention is written");
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "@thrillhousebot\u00A0resolved src/A.java:10 — title", BOT_ID),
         "a pasted non-breaking space still separates the mention from the word");
     assertFalse(
-        FollowUpAnalyzer.isClearDirective("@thrillhousebot resolved\u00A0? src/A.java:10", BOT_ID),
+        ConversationDirectives.isClearDirective(
+            "@thrillhousebot resolved\u00A0? src/A.java:10", BOT_ID),
         "a non-breaking space must not smuggle a question past the interrogative guard");
     assertFalse(
-        FollowUpAnalyzer.isClearDirective("@thrillhousebot resolved\u200B? src/A.java:10", BOT_ID),
+        ConversationDirectives.isClearDirective(
+            "@thrillhousebot resolved\u200B? src/A.java:10", BOT_ID),
         "a zero-width character must not smuggle a question past the interrogative guard");
   }
 
@@ -5223,18 +5231,22 @@ class FollowUpAnalyzerTest {
     var custom = BotIdentity.of("my-review-bot[bot]");
 
     assertTrue(
-        FollowUpAnalyzer.isClearDirective("@my-review-bot resolved src/A.java:10 — title", custom));
+        ConversationDirectives.isClearDirective(
+            "@my-review-bot resolved src/A.java:10 — title", custom));
     assertTrue(
-        FollowUpAnalyzer.isClearDirective("@My-Review-Bot RESOLVED src/A.java:10 — title", custom),
+        ConversationDirectives.isClearDirective(
+            "@My-Review-Bot RESOLVED src/A.java:10 — title", custom),
         "case-insensitivity must hold for a configured login too");
     assertFalse(
-        FollowUpAnalyzer.isClearDirective("@my-review-bot resolved? src/A.java:10 — title", custom),
+        ConversationDirectives.isClearDirective(
+            "@my-review-bot resolved? src/A.java:10 — title", custom),
         "the interrogative guard travels with the configured name");
     assertFalse(
-        FollowUpAnalyzer.isClearDirective("@thrillhousebot resolved src/A.java:10 — title", custom),
+        ConversationDirectives.isClearDirective(
+            "@thrillhousebot resolved src/A.java:10 — title", custom),
         "the default slug is not this install's bot");
     assertTrue(
-        FollowUpAnalyzer.isClearDirective(
+        ConversationDirectives.isClearDirective(
             "@thrillhouse-bot resolved src/A.java:10 — title", BotIdentity.from(null)),
         "the shipped alternate slug is a first-class mention under the default identity");
   }
@@ -5325,16 +5337,16 @@ class FollowUpAnalyzerTest {
 
   @Test
   void namesALocatorShouldProveOnlyThatNothingWasNamed() {
-    assertTrue(FollowUpAnalyzer.namesALocator("@thrillhousebot resolved src/A.java:10 — title"));
+    assertTrue(Locator.namesALocator("@thrillhousebot resolved src/A.java:10 — title"));
     assertTrue(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved `src/A.java:10` — title"),
+        Locator.namesALocator("@thrillhousebot resolved `src/A.java:10` — title"),
         "the summary prints the locator in backticks, which is what maintainers copy");
-    assertFalse(FollowUpAnalyzer.namesALocator(null));
+    assertFalse(Locator.namesALocator(null));
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved the null check thing"),
+        Locator.namesALocator("@thrillhousebot resolved the null check thing"),
         "no path:line means no finding can be named, whatever the round holds");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("> @thrillhousebot resolved src/A.java:10 — title"),
+        Locator.namesALocator("> @thrillhousebot resolved src/A.java:10 — title"),
         "a quoted locator names nothing, matching where the clear actually looks");
   }
 
@@ -5344,19 +5356,19 @@ class FollowUpAnalyzerTest {
     // backtracking. These are the inputs where that rewrite could have drifted from the plain
     // "non-space, colon, digit" reading it replaces.
     assertTrue(
-        FollowUpAnalyzer.namesALocator("resolved C:/work/src/A.java:10"),
+        Locator.namesALocator("resolved C:/work/src/A.java:10"),
         "a colon earlier in the token does not hide the one before the line number");
     assertTrue(
-        FollowUpAnalyzer.namesALocator("resolved src/A.java::10"),
+        Locator.namesALocator("resolved src/A.java::10"),
         "a doubled colon still leaves a colon with a non-space before it and a digit after");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("resolved :10"),
+        Locator.namesALocator("resolved :10"),
         "a colon opening a token has no path in front of it, so it names nothing");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("resolved src/A.java: 10"),
+        Locator.namesALocator("resolved src/A.java: 10"),
         "a space between the colon and the number is not a locator");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("a:".repeat(2000)),
+        Locator.namesALocator("a:".repeat(2000)),
         "colon-heavy text with no line number still resolves to no locator");
   }
 
@@ -5367,53 +5379,51 @@ class FollowUpAnalyzerTest {
   @Test
   void namesALocatorShouldRejectTheFormsTheClearingPathRefuses() {
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved `src/A.java:1-3` — title"),
+        Locator.namesALocator("@thrillhousebot resolved `src/A.java:1-3` — title"),
         "a range names no single finding, and the clearing path will not clear it");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved `src/A.java:1 - 3` — title"),
+        Locator.namesALocator("@thrillhousebot resolved `src/A.java:1 - 3` — title"),
         "the spaced range is the same naming act as the adjacent one");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved `src/A.java:1x` — title"),
+        Locator.namesALocator("@thrillhousebot resolved `src/A.java:1x` — title"),
         "a continued line number is not a locator the clear will match");
     assertTrue(
-        FollowUpAnalyzer.namesALocator(
-            "@thrillhousebot resolved `src/A.java:1-3` and `src/B.java:7`"),
+        Locator.namesALocator("@thrillhousebot resolved `src/A.java:1-3` and `src/B.java:7`"),
         "one whole locator among rejected forms is still a naming");
     assertTrue(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved SQL injection at src/A.java:10"),
+        Locator.namesALocator("@thrillhousebot resolved SQL injection at src/A.java:10"),
         "a locator ending the comment names it");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved src/A.java:1２"),
+        Locator.namesALocator("@thrillhousebot resolved src/A.java:1２"),
         "a full-width digit continues the token on the clearing side, so it must here too");
     assertFalse(
-        FollowUpAnalyzer.namesALocator("@thrillhousebot resolved src/A.java:1\u200B-3"),
+        Locator.namesALocator("@thrillhousebot resolved src/A.java:1\u200B-3"),
         "a format character continues the token on the clearing side, so it must here too");
   }
 
   @Test
   void namesOnlyAmbiguousRangesShouldFlagExactlyTheShapeTheAckCannotJudge() {
     assertTrue(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges(
+        Locator.namesOnlyAmbiguousRanges(
             "@thrillhousebot resolved src/A.java:1 — 2 call sites of this SQL injection"),
         "a digit-leading title is spelled exactly like a spaced range, and only the clearing"
             + " path can tell them apart");
     assertTrue(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges(
-            "@thrillhousebot resolved `src/A.java:1 - 3` — title"),
+        Locator.namesOnlyAmbiguousRanges("@thrillhousebot resolved `src/A.java:1 - 3` — title"),
         "a real spaced range is the same shape; the ack cannot distinguish it either");
-    assertFalse(FollowUpAnalyzer.namesOnlyAmbiguousRanges(null));
+    assertFalse(Locator.namesOnlyAmbiguousRanges(null));
     assertFalse(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges("@thrillhousebot resolved src/A.java:10 — title"),
+        Locator.namesOnlyAmbiguousRanges("@thrillhousebot resolved src/A.java:10 — title"),
         "a whole locator is a naming, not an ambiguity");
     assertFalse(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges(
+        Locator.namesOnlyAmbiguousRanges(
             "@thrillhousebot resolved `src/A.java:1 - 3` and `src/B.java:7`"),
         "a whole locator beside a range makes the naming ack the right one");
     assertFalse(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges("@thrillhousebot resolved the null check thing"),
+        Locator.namesOnlyAmbiguousRanges("@thrillhousebot resolved the null check thing"),
         "no locator shape at all is the no-locator case, not an ambiguity");
     assertFalse(
-        FollowUpAnalyzer.namesOnlyAmbiguousRanges("@thrillhousebot resolved `src/A.java:1-3`"),
+        Locator.namesOnlyAmbiguousRanges("@thrillhousebot resolved `src/A.java:1-3`"),
         "an adjacent range is a continued token, which no title spelling produces");
   }
 
@@ -9035,7 +9045,7 @@ class FollowUpAnalyzerTest {
             + "@thrillhousebot declined `src/D2.java:33` — Declined two\n"
             + "Accepted risk for this release.";
 
-    var declines = FollowUpAnalyzer.conversationDeclines(mixedBody, BOT_ID);
+    var declines = ConversationDirectives.conversationDeclines(mixedBody, BOT_ID);
     assertEquals(2, declines.size(), declines.toString());
     assertEquals(DECLINES_RACE, declines.get(0).naming());
     assertEquals(
@@ -9284,47 +9294,54 @@ class FollowUpAnalyzerTest {
     var resolvedFirst =
         "@thrillhousebot resolved `src/R.java:10` — Resolved one and"
             + " @thrillhousebot declined `src/D.java:20` — Declined one\nBecause.";
-    var d1 = FollowUpAnalyzer.ConversationDirectives.of(resolvedFirst, BOT_ID);
+    var d1 = ConversationDirectives.of(resolvedFirst, BOT_ID);
     assertTrue(d1.clears("src/R.java", 10, "Resolved one"));
     assertFalse(d1.clears("src/D.java", 20, "Declined one"));
     assertTrue(d1.declines("src/D.java", 20, "Declined one"));
     assertFalse(d1.declines("src/R.java", 10, "Resolved one"));
-    assertEquals(List.of("Because."), d1.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of("Because."),
+        d1.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var declinedFirst =
         "@thrillhousebot declined `src/D.java:20` — Declined one and"
             + " @thrillhousebot resolved `src/R.java:10` — Resolved one\nDone.";
-    var d2 = FollowUpAnalyzer.ConversationDirectives.of(declinedFirst, BOT_ID);
+    var d2 = ConversationDirectives.of(declinedFirst, BOT_ID);
     assertTrue(d2.clears("src/R.java", 10, "Resolved one"));
     assertFalse(d2.clears("src/D.java", 20, "Declined one"));
     assertTrue(d2.declines("src/D.java", 20, "Declined one"));
     assertFalse(d2.declines("src/R.java", 10, "Resolved one"));
-    assertEquals(List.of(""), d2.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of(""), d2.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var custom = BotIdentity.of("my-review-bot[bot]");
     var customMixed =
-        "@my-review-bot resolved `src/R.java:10` — Resolved one\n"
-            + "@my-review-bot declined `src/D.java:20` — Declined one\nIntentional.";
-    var dCustom = FollowUpAnalyzer.ConversationDirectives.of(customMixed, custom);
+        """
+        @my-review-bot resolved `src/R.java:10` — Resolved one
+        @my-review-bot declined `src/D.java:20` — Declined one
+        Intentional.""";
+    var dCustom = ConversationDirectives.of(customMixed, custom);
     assertTrue(dCustom.clears("src/R.java", 10, "Resolved one"));
     assertTrue(dCustom.declines("src/D.java", 20, "Declined one"));
     assertFalse(dCustom.clears("src/D.java", 20, "Declined one"));
-    assertTrue(FollowUpAnalyzer.ConversationDirectives.of(customMixed, BOT_ID).clears().isEmpty());
+    assertTrue(ConversationDirectives.of(customMixed, BOT_ID).clears().isEmpty());
 
-    var empty = FollowUpAnalyzer.ConversationDirectives.of(null, BOT_ID);
+    var empty = ConversationDirectives.of(null, BOT_ID);
     assertTrue(empty.clears().isEmpty());
     assertTrue(empty.declines().isEmpty());
-    assertFalse(
-        empty.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/R.java", 10), "Resolved one"));
+    assertFalse(empty.namesPathAndLine(Locator.of("src/R.java", 10), "Resolved one"));
 
     var wrappedBeforeDeclined =
-        "@thrillhousebot resolved\n"
-            + "@thrillhousebot declined `src/D.java:20` — Declined one\n"
-            + "Because.";
-    var dWrapped = FollowUpAnalyzer.ConversationDirectives.of(wrappedBeforeDeclined, BOT_ID);
+        """
+        @thrillhousebot resolved
+        @thrillhousebot declined `src/D.java:20` — Declined one
+        Because.""";
+    var dWrapped = ConversationDirectives.of(wrappedBeforeDeclined, BOT_ID);
     assertFalse(dWrapped.clears("src/D.java", 20, "Declined one"));
     assertTrue(dWrapped.declines("src/D.java", 20, "Declined one"));
-    assertEquals(List.of("Because."), dWrapped.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of("Because."),
+        dWrapped.declines().stream().map(ConversationDirectives.Decline::reason).toList());
   }
 
   @Test
@@ -9337,7 +9354,7 @@ class FollowUpAnalyzerTest {
 
         @thrillhousebot resolved
         """;
-    var dSingle = FollowUpAnalyzer.ConversationDirectives.of(singleVerb, BOT_ID);
+    var dSingle = ConversationDirectives.of(singleVerb, BOT_ID);
     assertTrue(dSingle.clears("src/A.java", 10, "SQL injection"));
     assertTrue(dSingle.clears("src/B.java", 5, "Race"));
     assertTrue(dSingle.declines().isEmpty());
@@ -9375,7 +9392,7 @@ class FollowUpAnalyzerTest {
         @thrillhousebot declined `src/D1.java:20` — Declined one
         Intentional design. Not touching `src/D2.java:30` — Declined two either.
         """;
-    var dMixed = FollowUpAnalyzer.ConversationDirectives.of(mixedListAbove, BOT_ID);
+    var dMixed = ConversationDirectives.of(mixedListAbove, BOT_ID);
     assertTrue(dMixed.clears("src/R1.java", 10, "Resolved one"));
     assertTrue(dMixed.clears("src/R2.java", 11, "Resolved two"));
     assertFalse(dMixed.clears("src/D1.java", 20, "Declined one"));
@@ -9385,12 +9402,11 @@ class FollowUpAnalyzerTest {
     assertFalse(dMixed.declines("src/R1.java", 10, "Resolved one"));
     assertEquals(
         List.of("Intentional design. Not touching `src/D2.java:30` — Declined two either."),
-        dMixed.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+        dMixed.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var wrappedDeclinedBeforeResolved =
         "@thrillhousebot declined\n" + "@thrillhousebot resolved `src/R.java:10` — Resolved one";
-    var dWrappedDeclined =
-        FollowUpAnalyzer.ConversationDirectives.of(wrappedDeclinedBeforeResolved, BOT_ID);
+    var dWrappedDeclined = ConversationDirectives.of(wrappedDeclinedBeforeResolved, BOT_ID);
     assertTrue(dWrappedDeclined.clears("src/R.java", 10, "Resolved one"));
     assertFalse(dWrappedDeclined.declines("src/R.java", 10, "Resolved one"));
   }
@@ -9398,10 +9414,9 @@ class FollowUpAnalyzerTest {
   @Test
   void zeroWidthSpaceAfterAtMatchesInRecognizerAndParserAlike() {
     var clearBody = "@\u200Bthrillhousebot resolved `src/A.java:10` — SQL injection";
-    assertTrue(FollowUpAnalyzer.isClearDirective(clearBody, BOT_ID));
+    assertTrue(ConversationDirectives.isClearDirective(clearBody, BOT_ID));
     assertTrue(
-        FollowUpAnalyzer.ConversationDirectives.of(clearBody, BOT_ID)
-            .clears("src/A.java", 10, "SQL injection"));
+        ConversationDirectives.of(clearBody, BOT_ID).clears("src/A.java", 10, "SQL injection"));
     var sql =
         ReviewResponse.Finding.builder()
             .risk("high")
@@ -9416,33 +9431,33 @@ class FollowUpAnalyzerTest {
             sql, List.of(declines(911L, clearBody)), BOT_ID, KnownWriters.ALL));
 
     var declineBody = "@\u200Bthrillhousebot declined `src/D.java:20` — Declined one\nIntentional.";
-    assertTrue(FollowUpAnalyzer.isDeclineDirective(declineBody, BOT_ID));
-    var dDecline = FollowUpAnalyzer.ConversationDirectives.of(declineBody, BOT_ID);
+    assertTrue(ConversationDirectives.isDeclineDirective(declineBody, BOT_ID));
+    var dDecline = ConversationDirectives.of(declineBody, BOT_ID);
     assertTrue(dDecline.declines("src/D.java", 20, "Declined one"));
     assertEquals(
         List.of("Intentional."),
-        dDecline.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+        dDecline.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var mixedBody =
-        "@\u200Bthrillhousebot resolved `src/R.java:10` — Resolved one\n"
-            + "@\u200Bthrillhousebot declined `src/D.java:20` — Declined one\n"
-            + "Because.";
-    var dMixed = FollowUpAnalyzer.ConversationDirectives.of(mixedBody, BOT_ID);
+        """
+        @\u200Bthrillhousebot resolved `src/R.java:10` — Resolved one
+        @\u200Bthrillhousebot declined `src/D.java:20` — Declined one
+        Because.""";
+    var dMixed = ConversationDirectives.of(mixedBody, BOT_ID);
     assertTrue(dMixed.clears("src/R.java", 10, "Resolved one"));
     assertTrue(dMixed.declines("src/D.java", 20, "Declined one"));
     assertFalse(dMixed.clears("src/D.java", 20, "Declined one"));
     assertEquals(
         List.of("Because."),
-        dMixed.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+        dMixed.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     for (var quoted :
         List.of(
             "`@\u200Bthrillhousebot resolved src/A.java:10 — SQL injection`",
             "> @\u200Bthrillhousebot resolved src/A.java:10 — SQL injection")) {
-      assertFalse(FollowUpAnalyzer.isClearDirective(quoted, BOT_ID), quoted);
+      assertFalse(ConversationDirectives.isClearDirective(quoted, BOT_ID), quoted);
       assertFalse(
-          FollowUpAnalyzer.ConversationDirectives.of(quoted, BOT_ID)
-              .clears("src/A.java", 10, "SQL injection"),
+          ConversationDirectives.of(quoted, BOT_ID).clears("src/A.java", 10, "SQL injection"),
           quoted);
     }
   }

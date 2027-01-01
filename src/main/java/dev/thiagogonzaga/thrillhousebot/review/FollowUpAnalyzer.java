@@ -42,7 +42,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -658,7 +657,7 @@ public class FollowUpAnalyzer {
    *       for genuinely pre-marker comments.
    * </ol>
    */
-  private static Long rootCommentId(
+  static Long rootCommentId(
       ReviewResponse.Finding finding,
       int findingId,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
@@ -819,7 +818,7 @@ public class FollowUpAnalyzer {
    */
   private static boolean bodyCarriesOwnContent(String title, String description, String body) {
     if (title != null && !title.isBlank()) {
-      return printedForms(title)
+      return Locator.printedForms(title)
           .anyMatch(
               form -> body.contains(" — " + form + "**") || body.contains(" · **" + form + "**"));
     }
@@ -915,7 +914,7 @@ public class FollowUpAnalyzer {
 
   /** Whether {@code body} holds {@code title}, as the model wrote it or as the bot posts it. */
   private static boolean carriesTitle(String body, String title) {
-    return printedForms(title).anyMatch(body::contains);
+    return Locator.printedForms(title).anyMatch(body::contains);
   }
 
   private static Stream<GitHubReviewClient.PullRequestComment> botRootComments(
@@ -1488,110 +1487,6 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Compiled clear directives, one per {@link BotIdentity}. A deployment has exactly one identity,
-   * so this holds a single entry in production; caching it here keeps the pattern compiled once per
-   * config rather than once per comment while letting the static directive predicates stay shared
-   * with {@link MaintainerReplyService}.
-   */
-  private static final Map<BotIdentity, Pattern> CLEAR_DIRECTIVES = new ConcurrentHashMap<>();
-
-  /** Compiled decline directives, cached per {@link BotIdentity} exactly as the clear ones are. */
-  private static final Map<BotIdentity, Pattern> DECLINE_DIRECTIVES = new ConcurrentHashMap<>();
-
-  /** Compiled clear+decline directives, cached per {@link BotIdentity}. */
-  private static final Map<BotIdentity, Pattern> CONVERSATION_DIRECTIVES =
-      new ConcurrentHashMap<>();
-
-  /** The word that makes a mention the clearing directive ({@link #clearDirective}). */
-  static final String CLEAR_WORD = "resolved";
-
-  /** The word that makes a mention the decline directive ({@link #declineDirective}). */
-  static final String DECLINE_WORD = "declined";
-
-  /**
-   * The directive a maintainer writes in a PR conversation comment to clear findings the review
-   * threads cannot reach. Mirrors the {@code @thrillhousebot <word>} mention form every other
-   * command uses, but deliberately spells the word {@code resolved} rather than {@code resolve}, so
-   * it is not the existing {@code /resolve} command (which resolves GitHub review threads) under a
-   * second name — {@code TriggerDetector}'s {@code resolve} pattern ends in a word boundary and
-   * therefore does not fire on {@code resolved}.
-   *
-   * <p>The mention names come from the configured bot logins ({@link BotIdentity#mentionNames}),
-   * not a hardcoded slug, so an install whose GitHub App runs under a different login still
-   * recognizes its maintainers' directives (#679). Each name is {@link Pattern#quote}d — a login is
-   * data, never regex. The leading anchor requires the {@code @} to open the comment or follow a
-   * non-word character, the way a GitHub mention is written — an email address's local part
-   * ("root@thrillhousebot resolved …") never mentions the bot and must not clear anything.
-   *
-   * <p>The separator admits Unicode space separators ({@code \p{Zs}}) alongside {@code \s}: pasted
-   * text carries non-breaking spaces, and a directive is a directive whichever space the maintainer
-   * pasted. The interrogative guard additionally skips format characters ({@code \p{Cf}}): a
-   * zero-width character smuggled before the {@code ?} must not turn a question into a clearing
-   * order — the same over-clear direction the locator guards already refuse (#654). The asymmetry
-   * is deliberate: a format character <em>inside the separator</em> still fails the match, which
-   * merely holds the finding — the safe direction.
-   *
-   * <p>The trailing lookahead rejects the interrogative: a word boundary holds before {@code ?}, so
-   * "@thrillhousebot resolved? `src/A.java:10` — SQL injection" — a maintainer <em>asking</em>
-   * whether a finding was fixed, while quoting it well enough to name it — otherwise parses as an
-   * instruction and closes the very finding the question is about. Asking is not deciding, and this
-   * is the over-clear direction, so a token immediately followed by a question mark (whitespace
-   * aside) is not a directive. The lookahead cannot skip past the naming, so a genuine directive
-   * that happens to end in a question ("…— fixed in abc123, ok?") still counts.
-   */
-  private static Pattern clearDirective(BotIdentity botIdentity) {
-    return CLEAR_DIRECTIVES.computeIfAbsent(
-        botIdentity, identity -> directive(identity, CLEAR_WORD));
-  }
-
-  /**
-   * The directive a maintainer writes in a PR conversation comment to <em>decline</em> a finding
-   * the review threads cannot reach, with the reason on the lines that follow (#709). It is the
-   * clearing directive's sibling — the same mention, the same anchoring, the same interrogative
-   * guard — under a different word, so the two read as the two decisions they are: {@code resolved}
-   * closes a finding with no re-check, {@code declined} records it justified and hands its reason
-   * to the same re-check a reply on a thread gets ({@link #recheckDeclines}). {@code declined}
-   * rather than {@code decline} for the reason {@code resolved} is not {@code resolve}: it is a
-   * statement about the finding, not a command to run, and no slash command spells it.
-   */
-  private static Pattern declineDirective(BotIdentity botIdentity) {
-    return DECLINE_DIRECTIVES.computeIfAbsent(
-        botIdentity, identity -> directive(identity, DECLINE_WORD));
-  }
-
-  private static Pattern conversationDirective(BotIdentity botIdentity) {
-    return CONVERSATION_DIRECTIVES.computeIfAbsent(
-        botIdentity, identity -> directive(identity, "(" + CLEAR_WORD + "|" + DECLINE_WORD + ")"));
-  }
-
-  /** The directive pattern for one bot identity and one directive word; see the two callers. */
-  private static Pattern directive(BotIdentity identity, String word) {
-    return Pattern.compile(
-        mention(identity) + "[\\s\\p{Zs}]+" + word + "\\b(?![\\s\\p{Zs}\\p{Cf}]*\\?)",
-        Pattern.CASE_INSENSITIVE);
-  }
-
-  /** A mention of the bot under one of its names, as a pattern. */
-  private static String mention(BotIdentity identity) {
-    return "(?:^|[^\\w@])@(?:"
-        + identity.mentionNames().stream().map(Pattern::quote).collect(Collectors.joining("|"))
-        + ")";
-  }
-
-  /** Fenced code blocks, dropped before a conversation comment is read as a directive. */
-  private static final Pattern FENCED_CODE = Pattern.compile("(?s)```.*?```|~~~.*?~~~");
-
-  /** Markdown blockquote lines — what GitHub's "Quote reply" produces. */
-  private static final Pattern BLOCKQUOTE_LINE = Pattern.compile("(?m)^[ \\t]*>.*$");
-
-  /**
-   * Inline code spans, dropped only when looking for the directive token itself. The delimiter is
-   * {@code `+} rather than a single backtick so the double-backtick form documentation uses to show
-   * a span that itself contains a backtick is recognized too.
-   */
-  private static final Pattern INLINE_CODE = Pattern.compile("`+[^`\\n]*`+");
-
-  /**
    * Note recorded on a finding a maintainer cleared from the PR conversation. Renders the bot's
    * configured mention name so the note describes a comment the install's maintainers can actually
    * have written.
@@ -1628,591 +1523,6 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether {@code body} <em>uses</em> the clearing directive, as opposed to quoting it. Shared
-   * with {@link MaintainerReplyService} so the conversational-reply path recognizes exactly the
-   * text this analyzer acts on.
-   *
-   * <p>The token is looked for in {@link #directiveText}: outside blockquotes, code fences <em>and
-   * inline code</em>. Explaining the feature to a colleague — "comment {@code `@thrillhousebot
-   * resolved src/A.java:10 — the title`}" — is documentation, not a decision, and a rule that fired
-   * on it would let the project's own docs close findings. Marking up the directive is the
-   * universal way to show rather than issue a command, so it is the line drawn here.
-   */
-  static boolean isClearDirective(String body, BotIdentity botIdentity) {
-    return body != null && clearDirective(botIdentity).matcher(directiveText(body)).find();
-  }
-
-  /**
-   * Whether {@code body} <em>uses</em> the decline directive rather than quoting it — the same
-   * reading as {@link #isClearDirective}, for the same reasons, over {@link #declineDirective}.
-   */
-  static boolean isDeclineDirective(String body, BotIdentity botIdentity) {
-    return body != null && declineDirective(botIdentity).matcher(directiveText(body)).find();
-  }
-
-  /**
-   * One use of the decline directive in a comment: the line(s) the directive itself spans, which is
-   * where it names the finding, and the reason written below it.
-   *
-   * <p>The naming is confined to the directive's own line(s) and the reason to the lines that
-   * follow, up to the next directive, for two reasons a whole-comment reading cannot serve. The
-   * directive line names the finding by its title, and the title is the bot's own text about the
-   * defect — "check-then-insert race", say — not the maintainer's premise, so it must never reach
-   * {@link RebuttalContradiction} as the reason, or a finding argues against itself. And one
-   * comment may decline several findings, each with its own reason: a reason read as "the whole
-   * comment minus the directive lines" would hand finding A's re-check the claim made for finding
-   * B, and a contradiction in B's reason would re-open A. Quoted blocks and inline code are not
-   * dropped from the reason: the re-check strips them itself, in the same way it strips them from a
-   * reply on a thread, so the two paths read one text.
-   *
-   * @param naming the directive's own line(s) as {@link #namingText}, matched against the finding
-   * @param reason the lines below the directive up to the next one, stripped; empty when none
-   */
-  record ConversationDecline(String naming, String reason) {}
-
-  private record DirectiveSpan(boolean clear, int firstLine, int lastLine, int at) {}
-
-  /**
-   * All {@code resolved} and {@code declined} directives in one PR conversation comment. Each
-   * {@code declined} directive owns only its own naming lines and the reason lines up to the next
-   * directive. A comment with only {@code resolved} directives reads the whole body; in a mixed
-   * comment, {@code resolved} reads everything except the {@code declined} directives' own naming
-   * and reason lines ({@link #withoutDeclines}), so findings listed above a {@code resolved}
-   * mention still clear while declined findings and reasons stay out. When the same finding is
-   * named by both verbs in one comment, {@code declined} wins so a decline cannot be skipped by
-   * {@code resolved} without its re-check.
-   */
-  record ConversationDirectives(List<String> clears, List<ConversationDecline> declines) {
-
-    ConversationDirectives {
-      clears = List.copyOf(clears);
-      declines = List.copyOf(declines);
-    }
-
-    static ConversationDirectives of(String body, BotIdentity botIdentity) {
-      if (body == null) {
-        return new ConversationDirectives(List.of(), List.of());
-      }
-      var text = withoutMentionGuard(body);
-      var lines = List.of(text.split("\n", -1));
-      var lineStarts = lineStarts(text);
-      var spans = directiveSpans(text, lines, lineStarts, botIdentity);
-      boolean hasClear = false;
-      var declines = new ArrayList<ConversationDecline>();
-      for (var i = 0; i < spans.size(); i++) {
-        var span = spans.get(i);
-        if (span.clear()) {
-          hasClear = true;
-        } else {
-          declines.add(
-              new ConversationDecline(
-                  namingText(ownNaming(text, lineStarts, spans, i)),
-                  linesBelow(lines, spans, i).strip()));
-        }
-      }
-      List<String> clears =
-          !hasClear
-              ? List.of()
-              : List.of(
-                  namingText(declines.isEmpty() ? text : withoutDeclines(text, lineStarts, spans)));
-      return new ConversationDirectives(clears, declines);
-    }
-
-    boolean clears(String file, int line, String anchor) {
-      return clears(Locator.of(file, line), anchor);
-    }
-
-    boolean clears(Locator locator, String anchor) {
-      return !declines(locator, anchor)
-          && clears.stream().anyMatch(naming -> namesFinding(naming, locator, anchor));
-    }
-
-    boolean declines(String file, int line, String anchor) {
-      return declines(Locator.of(file, line), anchor);
-    }
-
-    boolean declines(Locator locator, String anchor) {
-      return declines.stream().anyMatch(decline -> namesFinding(decline.naming(), locator, anchor));
-    }
-
-    boolean namesPathAndLine(Locator locator, String anchor) {
-      return clears.stream()
-              .anyMatch(naming -> FollowUpAnalyzer.namesPathAndLine(naming, locator, anchor))
-          || declines.stream()
-              .anyMatch(
-                  decline -> FollowUpAnalyzer.namesPathAndLine(decline.naming(), locator, anchor));
-    }
-  }
-
-  /** Where each directive of {@code text} stands, in order. */
-  private static List<DirectiveSpan> directiveSpans(
-      String text, List<String> lines, int[] lineStarts, BotIdentity botIdentity) {
-    var masked = quotedTextBlanked(text);
-    var spans = new ArrayList<DirectiveSpan>();
-    var matches = conversationDirective(botIdentity).matcher(masked);
-    while (matches.find()) {
-      // The match opens on the character before the '@' (or at the start of the text), which for
-      // a directive that begins a line is the previous line's feed; the directive's first line is
-      // the mention's own.
-      var at = masked.indexOf('@', matches.start());
-      var clear = CLEAR_WORD.equalsIgnoreCase(matches.group(1));
-      spans.add(
-          new DirectiveSpan(
-              clear,
-              lineAt(lineStarts, at),
-              namingLine(text, lines, lineStarts, matches.end()),
-              at));
-    }
-    return spans;
-  }
-
-  /**
-   * The line that stands for the reason in the directives the bot shows ({@link
-   * DirectiveFeedback}). Pasted as it is, it gives none, so the decline counts as a bare one.
-   */
-  static final String REASON_PLACEHOLDER = "<why this is not a problem>";
-
-  /** The lines between directive {@code i} and the next one, a {@link #REASON_PLACEHOLDER} out. */
-  private static String linesBelow(List<String> lines, List<DirectiveSpan> spans, int i) {
-    var afterLast = spans.get(i).lastLine() + 1;
-    // Two directives on one line share it: the second opens where the first's line ends.
-    var next =
-        i + 1 < spans.size() ? Math.max(afterLast, spans.get(i + 1).firstLine()) : lines.size();
-    return lines.subList(afterLast, next).stream()
-        .filter(line -> !REASON_PLACEHOLDER.equals(line.strip()))
-        .collect(Collectors.joining("\n"));
-  }
-
-  /**
-   * One directive of a conversation comment as its acknowledgement answers it ({@link
-   * DirectiveFeedback}): which one, and where it may name a finding. It decides nothing; what a
-   * comment clears or declines is read from {@link ConversationDirectives} alone.
-   *
-   * @param word {@code resolved} or {@code declined}
-   * @param read whether it is a directive; {@code false} for a line that opens with the word and
-   *     goes on with a {@code path:line}, as a directive would, but not right after the mention
-   * @param naming its own line(s) as {@link #namingText}
-   * @param others the lines below it up to the next directive: for {@code declined} its reason, for
-   *     {@code resolved} more lines it names findings on, which for the comment's first one are
-   *     also those above every directive
-   */
-  record DirectiveUse(String word, boolean read, String naming, String others) {}
-
-  /**
-   * Every directive in {@code body}, or, in a comment with none, the lines meant as one that no
-   * review reads as one ({@link #listUnderMention}).
-   */
-  static List<DirectiveUse> directiveUses(String body, BotIdentity botIdentity) {
-    var text = withoutMentionGuard(body);
-    var lines = List.of(text.split("\n", -1));
-    var lineStarts = lineStarts(text);
-    var spans = directiveSpans(text, lines, lineStarts, botIdentity);
-    if (spans.isEmpty()) {
-      return listUnderMention(text, botIdentity);
-    }
-    var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
-    var uses = new ArrayList<DirectiveUse>();
-    for (var i = 0; i < spans.size(); i++) {
-      var naming = namingText(ownNaming(text, lineStarts, spans, i));
-      var below = linesBelow(lines, spans, i);
-      if (spans.get(i).clear()) {
-        uses.add(new DirectiveUse(CLEAR_WORD, true, naming, namingText(above + "\n" + below)));
-        above = "";
-      } else {
-        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, namingText(below)));
-      }
-    }
-    return uses;
-  }
-
-  /**
-   * The lines meant as directives under a mention that stands alone. Any other text of the author's
-   * makes the comment a question for the model, and so does a line that ends in one; an indented
-   * line below an item is part of the item.
-   */
-  private static List<DirectiveUse> listUnderMention(String text, BotIdentity botIdentity) {
-    var mention =
-        Pattern.compile(mention(botIdentity) + "\\b", Pattern.CASE_INSENSITIVE)
-            .matcher(quotedTextBlanked(text));
-    var written = blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE));
-    if (!mention.find() || hasWords(written.substring(0, mention.start()))) {
-      return List.of();
-    }
-    var uses = new ArrayList<DirectiveUse>();
-    for (var line : written.substring(mention.end()).lines().toList()) {
-      var item = unreadUse(line);
-      uses.addAll(item);
-      if (line.stripTrailing().endsWith("?")
-          || (item.isEmpty()
-              && hasWords(line)
-              && (uses.isEmpty() || !Character.isWhitespace(line.charAt(0))))) {
-        return List.of();
-      }
-    }
-    return uses;
-  }
-
-  private static boolean hasWords(String text) {
-    return text.codePoints().anyMatch(Character::isLetterOrDigit);
-  }
-
-  /**
-   * A line that opens with a directive's word, whatever bullet, number, task box or punctuation
-   * comes before it. One in backticks is documentation, as a marked up directive is.
-   */
-  private static final Pattern UNREAD_DIRECTIVE =
-      Pattern.compile(
-          "[^\\p{L}`]{0,16}(?:\\[x])?[^\\p{L}`]{0,4}"
-              + "(resolved|declined)\\b[*_:,]{0,4}[\\s\\p{Zs}](.*)",
-          Pattern.CASE_INSENSITIVE);
-
-  /** {@code line} when it is meant as a directive: its word, then at once a {@link Place}. */
-  private static List<DirectiveUse> unreadUse(String line) {
-    var item = UNREAD_DIRECTIVE.matcher(line.stripTrailing());
-    if (!item.matches()) {
-      return List.of();
-    }
-    var named = namingText(item.group(2));
-    var place = firstPlaceIn(named);
-    return place.isEmpty() || hasWords(named.substring(0, place.get().start()))
-        ? List.of()
-        : List.of(
-            new DirectiveUse(
-                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
-  }
-
-  /**
-   * A {@code path:line} as a comment writes it, whatever stands behind it.
-   *
-   * @param start where the text it is written in starts, a code span's opening backtick included
-   */
-  record Place(int start, String locator) {}
-
-  /** A code span's content, or text with no blank and nothing that sets it off from a path. */
-  private static final Pattern PLACE_TEXT = Pattern.compile("`([^`\\n]+)`|[^\\s\\p{Zs}`*\"'<>]+");
-
-  /**
-   * The first {@code path:line} in {@code namingText}, for telling a maintainer what was read where
-   * no finding is. A web address, a host with its port and a time of day are none ({@link
-   * #mayBeFile}). Never a naming: a finding is named by a {@link Locator} looked for in the text.
-   */
-  static Optional<Place> firstPlaceIn(String namingText) {
-    var texts = PLACE_TEXT.matcher(namingText);
-    while (texts.find()) {
-      var text = texts.group(1) == null ? texts.group() : texts.group(1);
-      var line = LINE_NUMBER.matcher(text);
-      var path = line.find() ? text.substring(0, line.start()) : "";
-      if (mayBeFile(path)) {
-        boolean runsOn = line.end() < text.length() && continuesLocator(text, line.end());
-        var from = OPENED.matcher(path).find() ? 1 : 0;
-        return Optional.of(
-            new Place(texts.start(), text.substring(from, runsOn ? text.length() : line.end())));
-      }
-    }
-    return Optional.empty();
-  }
-
-  /**
-   * Whether {@code path}, written before a line number, reads as a file and not as a host: it has a
-   * directory, an extension or, as {@code Dockerfile} has, a capital.
-   */
-  private static boolean mayBeFile(String path) {
-    return !path.contains("://")
-        && !path.endsWith(":")
-        && path.codePoints().anyMatch(Character::isLetter)
-        && path.codePoints().anyMatch(c -> c == '/' || c == '.' || Character.isUpperCase(c));
-  }
-
-  private static final Pattern LINE_NUMBER = Pattern.compile(":\\d+");
-
-  /** A path in brackets that do not close in it, as a sentence or a link sets it off. */
-  private static final Pattern OPENED = Pattern.compile("^[(\\[][^)\\]]*$");
-
-  /**
-   * Every use of the decline directive in {@code body}, in order. The directive is located over the
-   * body with its quoted text blanked in place ({@link #quotedTextBlanked}) rather than dropped, so
-   * a match's offsets are offsets into the body itself and the lines it spans can be told from the
-   * lines around it. A match may span two lines — the separator between the mention and the word
-   * admits a line feed — and a directive may wrap once more after the word ({@link #namingLine});
-   * every line it touches is the directive's, none of them the reason's, so the finding's title
-   * cannot survive into the reason on a line break.
-   */
-  static List<ConversationDecline> conversationDeclines(String body, BotIdentity botIdentity) {
-    return ConversationDirectives.of(body, botIdentity).declines();
-  }
-
-  /**
-   * The last line of a directive whose word ends at {@code wordEnd}: the word's own line, or, when
-   * nothing follows the word on it, the next line with text. A maintainer who wraps after the word
-   * puts the {@code path:line} and title on that line, and it is the directive's — the naming is
-   * read from it and the reason begins below it — the same way the line before the word is the
-   * directive's when the wrap comes before it. Without this the wrapped naming fell into the
-   * reason, the directive named nothing and did nothing, and the acknowledgement, which sees the
-   * locator wherever it sits in the comment, had promised a decline the review then never applied.
-   */
-  private static int namingLine(String body, List<String> lines, int[] lineStarts, int wordEnd) {
-    var lineEnd = body.indexOf('\n', wordEnd);
-    var last = lineAt(lineStarts, wordEnd - 1);
-    if (!body.substring(wordEnd, lineEnd < 0 ? body.length() : lineEnd).isBlank()) {
-      return last;
-    }
-    var next = last + 1;
-    while (next < lines.size() && lines.get(next).isBlank()) {
-      next++;
-    }
-    return next < lines.size() ? next : last;
-  }
-
-  /** The 0-based line {@code index} falls on in {@code text}: the line feeds before it. */
-  private static int lineAt(int[] lineStarts, int index) {
-    var found = Arrays.binarySearch(lineStarts, index);
-    return found >= 0 ? found : -found - 2;
-  }
-
-  /**
-   * {@code text} with every {@code declined} directive's own naming and reason lines blanked in
-   * place (line feeds kept), so {@code resolved} directives in a mixed comment read everything else
-   * — including findings listed above the {@code resolved} mention — without ever reading a {@code
-   * declined} directive's finding or reason.
-   */
-  private static String withoutDeclines(String text, int[] lineStarts, List<DirectiveSpan> spans) {
-    var kept = new StringBuilder(text);
-    for (var i = 0; i < spans.size(); i++) {
-      var span = spans.get(i);
-      if (span.clear()) {
-        continue;
-      }
-      var start =
-          i > 0 && spans.get(i - 1).lastLine() == span.firstLine()
-              ? span.at()
-              : lineStarts[span.firstLine()];
-      int end;
-      if (i + 1 < spans.size()) {
-        var next = spans.get(i + 1);
-        // namingLine stops at or before next.firstLine(); <= and Math.max keep the slice valid
-        // locally without inspecting namingLine.
-        var boundary =
-            next.firstLine() <= span.lastLine() ? next.at() : lineStarts[next.firstLine()] - 1;
-        end = Math.max(start, boundary);
-      } else {
-        end = text.length();
-      }
-      for (var pos = start; pos < end; pos++) {
-        if (kept.charAt(pos) != '\n') {
-          kept.setCharAt(pos, ' ');
-        }
-      }
-    }
-    return kept.toString();
-  }
-
-  /**
-   * The naming text of directive {@code i}: the lines its span covers, clipped to its own part of a
-   * line it shares with a neighbouring directive. Without the clip, two directives on one line were
-   * each named by the whole line, so each carried the other's locator and title, every finding on
-   * the line collected two reasons, and two reasons read as the maintainer's second answer — the
-   * re-check was skipped for a finding declined once (#823 review).
-   */
-  private static String ownNaming(String body, int[] lineStarts, List<DirectiveSpan> spans, int i) {
-    var span = spans.get(i);
-    var first = span.firstLine();
-    var last = span.lastLine();
-    var start = lineStarts[first];
-    var end = last + 1 < lineStarts.length ? lineStarts[last + 1] - 1 : body.length();
-    var clipped = false;
-    if (i > 0 && spans.get(i - 1).lastLine() == first) {
-      start = span.at();
-      clipped = true;
-    }
-    if (i + 1 < spans.size() && spans.get(i + 1).firstLine() == last) {
-      end = spans.get(i + 1).at();
-      clipped = true;
-    }
-    var naming = body.substring(start, end);
-    return clipped ? naming.strip() : naming;
-  }
-
-  /**
-   * The offset each line of {@code text} starts at, in order. Built once per comment so {@link
-   * #lineAt} is a binary search: counting line feeds from the start of the body for every directive
-   * made a comment dense with directives quadratic in its length, and a maintainer's comment is not
-   * bounded by the diff (#823 review).
-   */
-  private static int[] lineStarts(String text) {
-    var starts = new ArrayList<Integer>();
-    starts.add(0);
-    for (var i = 0; i < text.length(); i++) {
-      if (text.charAt(i) == '\n') {
-        starts.add(i + 1);
-      }
-    }
-    return starts.stream().mapToInt(Integer::intValue).toArray();
-  }
-
-  /**
-   * {@code body} with fenced code, blockquote lines and inline code spans overwritten by spaces,
-   * one per character, line feeds kept — preserving offsets into the mention-guard-stripped text
-   * shared with {@link #directiveText} and {@link ConversationDirectives#of}. The three passes run
-   * in order, each over the text the previous one blanked.
-   */
-  private static String quotedTextBlanked(String body) {
-    return blanked(body, List.of(FENCED_CODE, BLOCKQUOTE_LINE, INLINE_CODE));
-  }
-
-  private static String blanked(String body, List<Pattern> quotedText) {
-    var masked = new StringBuilder(body);
-    for (var quoted : quotedText) {
-      var found = quoted.matcher(masked.toString());
-      while (found.find()) {
-        for (var i = found.start(); i < found.end(); i++) {
-          if (masked.charAt(i) != '\n') {
-            masked.setCharAt(i, ' ');
-          }
-        }
-      }
-    }
-    return masked.toString();
-  }
-
-  /**
-   * The shape every locator has — a path, a colon, a line number. Only ever used to prove a
-   * <em>negative</em>; see {@link #namesALocator}.
-   *
-   * <p>Written as a lookbehind rather than the obvious {@code \S+:\d+}, which is the same predicate
-   * but quadratic on this input. {@code :} is itself a {@code \S}, so in the obvious form every
-   * colon gives the engine another way to split the same prefix and the body — arbitrary text from
-   * a PR comment — drives the backtracking. The two forms accept exactly the same strings: {@code
-   * \S+:\d+} matches iff some colon has a non-space character before it and a digit after it, which
-   * is what this states directly, with no quantifier to backtrack over.
-   */
-  static final Pattern LOCATOR_SHAPE = Pattern.compile("(?<=\\S):\\d");
-
-  /**
-   * How much horizontal space may sit either side of a range's separator before the text stops
-   * reading as one range. A separator is spaced off its operands by a character or two at most; a
-   * longer run is two separate thoughts, and the bound keeps the scan over untrusted comment prose
-   * linear.
-   */
-  private static final int MAX_RANGE_SPACING = 16;
-
-  /**
-   * Whether {@code body} names anything locator-shaped at all. This is a <em>necessary</em>
-   * condition of {@link #clearedInConversation}, never a sufficient one: clearing a finding
-   * requires its exact {@code path:line}, so a comment carrying no {@code path:line} token
-   * whatsoever provably clears nothing, while one that carries such a token may still match no
-   * finding.
-   *
-   * <p>That asymmetry is the whole point. {@link MaintainerReplyService} answers a directive before
-   * any review has run, with no prior round loaded and no findings to match against — it cannot
-   * decide whether a clear will happen, and guessing would be worse than silence. It can, however,
-   * state the one thing derivable from the comment alone: that a directive naming no locator will
-   * clear nothing, so a maintainer who wrote the directive but forgot (or mistyped away) the
-   * locator is told immediately rather than after the next review quietly changes nothing.
-   *
-   * <p>"Locator-shaped" has to mean the same thing here as it does at clearing time. Shape alone —
-   * any {@code :<digit>} anywhere — counts {@code src/A.java:1-3} as a naming, and {@link
-   * #namesLocator} then refuses to clear it, so the maintainer is promised a closure that never
-   * comes. That is the promise-without-delivery this service exists to avoid, arrived at from the
-   * other side, so the guards {@link #continuesLocator} and {@link #startsSpacedRange} apply here
-   * too: a body names a locator when at least one locator-shaped token in it is whole.
-   */
-  static boolean namesALocator(String body) {
-    return strongestNaming(body) == LocatorNaming.WHOLE;
-  }
-
-  /**
-   * Whether the strongest locator-shaped naming in {@code body} is an ambiguous spaced range — the
-   * one rejection an ack cannot stand behind. The documented {@code path:line — <title>} form with
-   * a digit-leading title is spelled exactly like a spaced range, and telling them apart takes the
-   * finding set, which the reply path does not have (#548): the clearing path resolves the
-   * ambiguity by matching the text after the separator against the finding's own title ({@link
-   * #separatorLeadsOwnContent}), so the ack for this shape must name the ambiguity rather than
-   * claim no finding was named (#653).
-   */
-  static boolean namesOnlyAmbiguousRanges(String body) {
-    return strongestNaming(body) == LocatorNaming.AMBIGUOUS_RANGE;
-  }
-
-  /** What {@link #namesALocator} and {@link #namesOnlyAmbiguousRanges} tell apart. */
-  private enum LocatorNaming {
-    WHOLE,
-    AMBIGUOUS_RANGE,
-    NONE
-  }
-
-  private static LocatorNaming strongestNaming(String body) {
-    if (body == null) {
-      return LocatorNaming.NONE;
-    }
-    var text = namingText(body);
-    var shapes = LOCATOR_SHAPE.matcher(text);
-    var strongest = LocatorNaming.NONE;
-    while (shapes.find()) {
-      // The match starts at the ':'; the line number is the digit run after it. ASCII only, to
-      // match the shape pattern's own \d and the clearing side: Character.isDigit accepts the
-      // full-width digits, which continuesLocator reads as continuing the token rather than as the
-      // line number, and a locator the two sides parse differently is one they disagree about.
-      var after = shapes.start() + 1;
-      while (after < text.length() && text.charAt(after) >= '0' && text.charAt(after) <= '9') {
-        after++;
-      }
-      if (after >= text.length() || !continuesLocator(text, after)) {
-        if (after < text.length() && startsSpacedRange(text, after)) {
-          strongest = LocatorNaming.AMBIGUOUS_RANGE;
-        } else {
-          return LocatorNaming.WHOLE;
-        }
-      }
-    }
-    return strongest;
-  }
-
-  /**
-   * The comment body with quoted <em>blocks</em> removed: fenced code and blockquote lines.
-   * Dropping blockquotes is what keeps GitHub's "Quote reply" from clearing findings — quoting the
-   * summary's "Things to double-check" list reproduces every row verbatim, and matching inside it
-   * would clear findings the maintainer never named.
-   *
-   * <p>Inline code is deliberately <em>kept</em> here: the summary prints each finding's locator as
-   * {@code `path:line`}, so a maintainer who copies the row must still be naming the finding. This
-   * is the text the locator and content are matched against, never the directive token.
-   */
-  private static String namingText(String body) {
-    // A name the bot posted as a code element (MarkdownSafe.codeSpan, a name holding a "|") reads
-    // as the span it stands for when copied from the comment's source.
-    return MarkdownProse.withCodeSpans(unquoted(body));
-  }
-
-  /**
-   * Removes the zero-width space the bot posts after {@code @} ({@link MarkdownSafe}) so a mention
-   * or title copied from the rendered page reads like the raw text.
-   */
-  private static String withoutMentionGuard(String body) {
-    return body.replace("@\u200B", "@");
-  }
-
-  /**
-   * {@code body} without fenced code and blockquote lines, with the mention guard a title copied
-   * from the rendered page carries taken off. A code element stays as written: decoded, its
-   * references could spell a directive the maintainer only quoted.
-   */
-  private static String unquoted(String body) {
-    return withoutMentionGuard(
-        BLOCKQUOTE_LINE.matcher(FENCED_CODE.matcher(body).replaceAll(" ")).replaceAll(" "));
-  }
-
-  /**
-   * The text the directive token must appear in: {@link #withoutMentionGuard} with fenced code,
-   * blockquote lines and inline code spans blanked in place ({@link #quotedTextBlanked}), and no
-   * code element read back, so a directive quoted inside one stays a quote. Shared between {@link
-   * #isClearDirective}, {@link #isDeclineDirective} and {@link ConversationDirectives#of} so
-   * recognizing and parsing read the exact same text.
-   */
-  private static String directiveText(String body) {
-    return quotedTextBlanked(withoutMentionGuard(body));
-  }
-
-  /**
    * Whether a maintainer cleared this finding from the PR conversation — the escape hatch for a
    * finding that has no review thread to reply on, because {@link Finding#postsInline} routed it to
    * the summary's "Things to double-check" instead of the diff (#548). Without it a low-confidence
@@ -2228,10 +1538,11 @@ public class FollowUpAnalyzer {
    *   <li>its author holds write access ({@link VerifiedWriters#isWriter}) — the same prefilter the
    *       review-thread hatch applies, so a drive-by commenter on a public repo cannot clear a
    *       hold;
-   *   <li>it <em>uses</em> the {@link #clearDirective} rather than quoting it ({@link
-   *       #isClearDirective}: outside blockquotes, fences and inline code) — an ordinary comment
-   *       that merely discusses a finding is engagement, not a decision, and a comment that shows
-   *       the directive marked up is documentation, not an instruction;
+   *   <li>it <em>uses</em> the {@link ConversationDirectives#clearDirective} rather than quoting it
+   *       ({@link ConversationDirectives#isClearDirective}: outside blockquotes, fences and inline
+   *       code) — an ordinary comment that merely discusses a finding is engagement, not a
+   *       decision, and a comment that shows the directive marked up is documentation, not an
+   *       instruction;
    *   <li>it names <em>this</em> finding by BOTH its printed locator ({@code path:line}) and its
    *       own content (its title, or its description when it has no title) — the same
    *       content-anchoring the marked-thread hatch uses. A finding with neither title nor
@@ -2298,17 +1609,17 @@ public class FollowUpAnalyzer {
    * identity alone; parsing inside the per-finding loop repeated it once per finding held or
    * reported.
    */
-  private static List<ConversationDecline> maintainerDeclines(
+  private static List<ConversationDirectives.Decline> maintainerDeclines(
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     if (conversationComments == null || conversationComments.isEmpty()) {
       return List.of();
     }
-    var declines = new ArrayList<ConversationDecline>();
+    var declines = new ArrayList<ConversationDirectives.Decline>();
     for (var comment : conversationComments) {
       if (isMaintainerConversationComment(comment, botIdentity, writers)) {
-        declines.addAll(conversationDeclines(comment.body(), botIdentity));
+        declines.addAll(ConversationDirectives.conversationDeclines(comment.body(), botIdentity));
       }
     }
     return declines;
@@ -2325,13 +1636,15 @@ public class FollowUpAnalyzer {
    * counts a thread's maintainer replies.
    */
   private static List<String> conversationDeclineReasons(
-      ReviewResponse.Finding finding, List<ConversationDecline> directives) {
-    return namingDeclines(finding, directives).stream().map(ConversationDecline::reason).toList();
+      ReviewResponse.Finding finding, List<ConversationDirectives.Decline> directives) {
+    return namingDeclines(finding, directives).stream()
+        .map(ConversationDirectives.Decline::reason)
+        .toList();
   }
 
   /** The directives in {@code directives} that name {@code finding}, in comment order. */
-  private static List<ConversationDecline> namingDeclines(
-      ReviewResponse.Finding finding, List<ConversationDecline> directives) {
+  private static List<ConversationDirectives.Decline> namingDeclines(
+      ReviewResponse.Finding finding, List<ConversationDirectives.Decline> directives) {
     if (directives.isEmpty() || finding.file() == null) {
       return List.of();
     }
@@ -2341,7 +1654,7 @@ public class FollowUpAnalyzer {
     }
     var locator = Locator.of(finding.file(), finding.line());
     return directives.stream()
-        .filter(decline -> namesFinding(decline.naming(), locator, anchor))
+        .filter(decline -> locator.isNamedWithContentIn(decline.naming(), anchor))
         .toList();
   }
 
@@ -2356,81 +1669,11 @@ public class FollowUpAnalyzer {
   private static boolean dispositionedInConversation(
       ReviewResponse.Finding finding,
       List<GitHubCommentClient.IssueComment> conversationComments,
-      List<ConversationDecline> directives,
+      List<ConversationDirectives.Decline> directives,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     return clearedInConversation(finding, conversationComments, botIdentity, writers)
         || !conversationDeclineReasons(finding, directives).isEmpty();
-  }
-
-  /**
-   * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}), in two
-   * forms: as written, and as the bot posts it as a name ({@link MarkdownSafe#codeSpan}), without
-   * the characters a posted name leaves out (an invisible character, a backtick, a run of blanks
-   * made one). A comment copied from what the bot posted names the finding by the second; the two
-   * are one form for every path that holds none of those characters. The comment that names it came
-   * in with its runs of combining marks cut. {@link #namesLocator} and {@link #namesWholeLocator},
-   * the two lookups of a locator in a comment's text, take one of these and nothing else, and the
-   * only way to make one is {@link #of}, from the path and the line: no caller can hand them a
-   * locator it joined itself. A locator that is only compared with another held value (a key in a
-   * set) is not one of these and stays a plain string.
-   *
-   * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
-   * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
-   * the cost. Two findings with different paths or lines whose locators post as one name are named
-   * by no conversation directive ({@link #sharedAcrossRounds}): a title is matched as a part of the
-   * comment, so one title can be read inside the other's. Two findings with the same path and line
-   * are one locator, and a directive names them.
-   */
-  static final class Locator {
-
-    private final String asRead;
-    private final String posted;
-
-    private Locator(String asRead, String posted) {
-      this.asRead = asRead;
-      this.posted = posted;
-    }
-
-    static Locator of(String path, int line) {
-      var written = path + ":" + line;
-      // The line keeps the name visible, so codeSpan writes a span or a code element, and the
-      // element reads back as a span of the same name.
-      var span = MarkdownProse.withCodeSpans(MarkdownSafe.codeSpan(written));
-      return new Locator(ReadBack.of(written), ReadBack.of(span.substring(1, span.length() - 1)));
-    }
-
-    /** The locator as written, with its runs of combining marks cut as a comment read back has. */
-    String asRead() {
-      return asRead;
-    }
-
-    /** The locator as the bot posts it for a reader to copy. */
-    String posted() {
-      return posted;
-    }
-
-    /** Each form a comment may name the finding by: as written, then as posted. */
-    Stream<String> forms() {
-      return Stream.of(asRead, posted).distinct();
-    }
-  }
-
-  /**
-   * The posted locators ({@link Locator#posted}) that two of {@code findings} with different paths
-   * or lines share. A directive copied from what the bot posted for one of them reads the same for
-   * the other, so neither is taken as named by a conversation directive: holding both is the safe
-   * reading.
-   */
-  static Set<String> sharedPostedLocators(Stream<Locator> findings) {
-    var written = new HashMap<String, Set<String>>();
-    findings.forEach(
-        locator ->
-            written.computeIfAbsent(locator.posted(), k -> new HashSet<>()).add(locator.asRead()));
-    return written.entrySet().stream()
-        .filter(entry -> entry.getValue().size() > 1)
-        .map(Map.Entry::getKey)
-        .collect(Collectors.toSet());
   }
 
   /**
@@ -2449,7 +1692,7 @@ public class FollowUpAnalyzer {
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
   private static Set<String> sharedPostedLocators(Collection<ReviewResponse.Finding> findings) {
-    return sharedPostedLocators(
+    return Locator.sharedPostedLocators(
         findings.stream()
             .filter(finding -> finding.file() != null)
             .map(finding -> Locator.of(finding.file(), finding.line())));
@@ -2511,262 +1754,27 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether {@code namingText} names the finding by both its whole locator and its own content —
-   * the two-part naming both conversation directives require.
-   */
-  private static boolean namesFinding(String namingText, Locator locator, String anchor) {
-    return printedForms(anchor)
-        .anyMatch(form -> namesLocator(namingText, locator, form) && namingText.contains(form));
-  }
-
-  private static boolean namesPathAndLine(String namingText, Locator locator, String anchor) {
-    return printedForms(anchor).anyMatch(form -> namesLocator(namingText, locator, form));
-  }
-
-  /**
-   * The anchor as written, and as the summary's raw markdown carries it ({@link
-   * MarkdownSafe#inline}): a comment built by copying the source, as an agent reading the comment
-   * through the API does, holds the escaped form (#1463).
-   */
-  private static Stream<String> printedForms(String anchor) {
-    return Stream.of(anchor, MarkdownSafe.inline(anchor)).distinct();
-  }
-
-  /**
-   * Whether {@code body} names {@code path:line} as a whole locator. A bare {@code contains} would
-   * let a comment about {@code src/A.java:10} clear the distinct finding at {@code src/A.java:1},
-   * whose locator is a prefix of it — an over-clear, and the direction that must never happen — so
-   * a match the following character continues is skipped and the scan continues.
-   *
-   * <p>Rejecting only a following <em>digit</em> was too narrow: it left every other continuation
-   * of the line-number token reading as a whole match. {@code src/A.java:10-12} (a maintainer
-   * naming a range) and {@code src/A.java:10x} both cleared the finding at line 10, and a locator
-   * whose printed form the summary never emits is not a naming this hatch may act on. The summary
-   * prints {@code path:line} followed by a space, a backtick or an em dash, and the documented
-   * directive form ({@code @thrillhousebot resolved path/to/File.java:42 — <title>}) is spelled the
-   * same way, so no legitimate naming ends in one of these characters — under-clearing here only
-   * leaves the finding held for one more round, which is the safe direction.
-   *
-   * <p>One spaced-range reading is overruled: the documented {@code path:line — <title>} form with
-   * a title that opens with a digit ({@code src/A.java:1 — 2 call sites of this SQL injection}) is
-   * spelled exactly like a spaced range, and it is the very form the summary prints (#653). Only
-   * the clearing path can tell the two apart, because only it holds the finding: when the em dash
-   * the summary prints is followed by this finding's full {@code anchor}, the comment is the
-   * printed row itself — a range's end line is a number, not the finding's title — so the match
-   * counts ({@link #separatorLeadsOwnContent}).
-   */
-  private static boolean namesLocator(String body, Locator named, String anchor) {
-    return named.forms().anyMatch(locator -> findsForm(body, locator, anchor));
-  }
-
-  /** {@link #namesLocator} for one of a {@link Locator}'s forms, which is all it is handed. */
-  private static boolean findsForm(String body, String locator, String anchor) {
-    for (var at = body.indexOf(locator); at >= 0; at = body.indexOf(locator, at + 1)) {
-      var after = at + locator.length();
-      if (after >= body.length()) {
-        return true;
-      }
-      if (!continuesLocator(body, after)
-          && (!startsSpacedRange(body, after) || separatorLeadsOwnContent(body, after, anchor))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** The separator the summary prints between a finding's locator and its title: the em dash. */
-  private static final char PRINTED_SEPARATOR = '—';
-
-  /**
-   * Whether the text after a locator reads as the summary's own printed row: the em dash separator
-   * followed by this finding's full content anchor, exactly as printed. Only {@link
-   * #PRINTED_SEPARATOR} qualifies — a spaced hyphen or en dash is how a range is typed, and a range
-   * whose end line happens to equal the title's leading digits ({@code :1 - 2 call sites …} for a
-   * finding titled {@code 2 call sites …}) must stay a range; the summary never prints those
-   * separators, so refusing them costs no printed-form naming. {@code ..} is git range syntax and
-   * never the printed separator either, so a dotted range stays a range whatever follows it.
-   *
-   * <p>Only called on a spaced-range reading, which puts a separator character past the spacing —
-   * {@code skipSpacing} is deterministic, so {@code at} lands on it and never past the end.
-   */
-  private static boolean separatorLeadsOwnContent(String body, int after, String anchor) {
-    var at = skipSpacing(body, after);
-    if (body.charAt(at) != PRINTED_SEPARATOR) {
-      return false;
-    }
-    at = skipSpacing(body, at + 1);
-    return body.startsWith(anchor, at);
-  }
-
-  /**
-   * A line range whose separator is not adjacent to the line number: {@code :1 - 3}, {@code :1 –
-   * 3}, {@code :1..3}. {@link #continuesLocator} catches only the adjacent spellings, and a range
-   * is written both ways about equally often.
-   *
-   * <p>The trailing digit is what tells a range apart from the documented {@code path:line —
-   * <title>} separator, which is spelled identically up to that point, so it is required rather
-   * than optional: {@code :1 — SQL injection} still clears the finding. A title that opens with a
-   * digit ({@code :1 — 2 call sites}) therefore reads as a range here; the clearing path recovers
-   * that case by matching the text after the separator against the finding's own title ({@link
-   * #separatorLeadsOwnContent}), and where no finding set is available the rejection stays — an
-   * under-clear holds the finding one more round, whereas an over-clear drops it silently.
-   *
-   * <p>Written as a scan rather than a pattern so the separator test is literally {@link #isDash},
-   * the one {@link #continuesLocator} applies to the adjacent spelling. An enumerated character
-   * class drifts from the category test the moment either is edited, and the two guards disagreeing
-   * about the same character means a dash rejected adjacent is accepted spaced — the over-clear
-   * this exists to stop, arrived at through the fix for it.
-   */
-  private static boolean startsSpacedRange(String body, int after) {
-    var at = skipSpacing(body, after);
-    if (at < body.length() && isDash(body.charAt(at))) {
-      at++;
-    } else if (at + 1 < body.length() && body.charAt(at) == '.' && body.charAt(at + 1) == '.') {
-      // The whole run, not two: 1...3 is git's own triple-dot range, and stopping at two would
-      // leave the third dot where the end line is expected and read the range as a whole locator.
-      while (at < body.length() && body.charAt(at) == '.') {
-        at++;
-      }
-    } else {
-      return false;
-    }
-    at = skipSpacing(body, at);
-    return at < body.length() && Character.isDigit(body.charAt(at));
-  }
-
-  /**
-   * Index of the first character at or after {@code from} that is not range spacing.
-   *
-   * <p>Spacing is every horizontal space, not just the ASCII one: a no-break space or a narrow
-   * no-break space reaches comment text through copy-paste and locale-aware autocorrect, and a
-   * separator this does not step over stops reading as a range and clears a finding the comment
-   * only named the start of. Line terminators are deliberately excluded even though {@link
-   * Character#isWhitespace} counts them — a {@code - 3} on the next line is a markdown list item,
-   * and reading it as a range would under-clear on ordinary prose rather than on a range.
-   */
-  private static int skipSpacing(String body, int from) {
-    var at = from;
-    var limit = Math.min(body.length(), from + MAX_RANGE_SPACING);
-    while (at < limit) {
-      var c = body.codePointAt(at);
-      if (!isHorizontalSpace(c)) {
-        break;
-      }
-      at += Character.charCount(c);
-    }
-    return at;
-  }
-
-  /**
-   * Whether code point {@code c} spaces text apart on one line. {@code isSpaceChar} misses only the
-   * tab.
-   *
-   * <p>Format characters ({@code Cf}) count as spacing here, the same category {@link
-   * #continuesLocator} counts as a continuation: an invisible character inside a range's spacing
-   * ({@code :1 -<U+200B>3}) otherwise fails the trailing-digit test, the range stops being
-   * recognized, and {@code :1} reads as a whole locator — the over-clear direction. Stepping over
-   * it keeps the range reading, which at worst under-clears.
-   */
-  private static boolean isHorizontalSpace(int c) {
-    return Character.isSpaceChar(c) || c == '\t' || Character.getType(c) == Character.FORMAT;
-  }
-
-  /**
-   * Whether {@code c} extends the locator's line-number token rather than ending it: any letter or
-   * digit, the {@code _} an identifier continues with, or any dash a line range continues with.
-   *
-   * <p>Every dash counts, not just the ASCII hyphen: smart-punctuation autocorrect rewrites a typed
-   * {@code 1-3} to an en dash, and a range copied out of prose can carry an em dash or a minus
-   * sign. Missing one of those clears a finding the comment only named the start of, which is the
-   * over-clear direction this guard exists to stop; treating a dash that turns out not to be a
-   * range as a continuation only under-clears, and the maintainer can say so again.
-   *
-   * <p>Format characters ({@code Cf}: a zero-width space or joiner, a soft hyphen, a BOM) count as
-   * continuations too. They are neither letters nor dashes nor {@code Zs} space, so without this a
-   * U+200B between the line number and the range dash left {@code :1} reading as a whole locator,
-   * over-clearing the finding at line 1 even though the comment names a range. A soft hyphen is
-   * what some editors insert at a hyphenation point, and the zero-width characters arrive by
-   * copy-paste from rendered pages; reading them as continuations errs safe — the locator stops
-   * being whole and the finding is held.
-   *
-   * <p>Classified by code point, not UTF-16 char: a supplementary-plane {@code Cf} such as U+E0001
-   * arrives as a surrogate pair, and {@code Character.getType(char)} on either half reports a
-   * surrogate rather than {@code FORMAT}, which would let an astral format character end the token
-   * and over-clear the same way.
-   */
-  private static boolean continuesLocator(String body, int at) {
-    var c = body.codePointAt(at);
-    return Character.isLetterOrDigit(c)
-        || c == '_'
-        || isDash(c)
-        || Character.getType(c) == Character.FORMAT;
-  }
-
-  /**
-   * Whether {@code c} is a dash a line range may be written with — the whole {@code Pd} category
-   * plus the minus sign, which Unicode files under {@code Sm} but readers and autocorrect treat as
-   * a hyphen.
-   *
-   * <p>The category test rather than an enumeration: {@code Pd} holds a fullwidth hyphen-minus and
-   * a wave dash as well as the four dashes anyone lists from memory, and a range typed on a CJK
-   * keyboard is not a rarer input than one carrying an en dash from smart punctuation. Both places
-   * that ask this question call here, so neither can drift into accepting a dash the other rejects.
-   */
-  private static boolean isDash(int c) {
-    return Character.getType(c) == Character.DASH_PUNCTUATION || c == '−';
-  }
-
-  /**
    * Whether a clear directive written as a reply on a finding's own review thread applies to that
    * thread's finding (#1066). The thread names the finding, so a bare {@code @thrillhousebot
    * resolved} closes it. A reply that names any {@code path:line} closes it only when one of them
-   * is this finding's own locator, whole ({@link #namesWholeLocator}): a directive naming another
-   * line of the same file, or another file, is about another finding, and the safe reading of it is
-   * to close nothing here. {@link MaintainerReplyService} decides with this same rule when it
-   * resolves the thread, and the review applies it to the status.
+   * is this finding's own locator, whole ({@link Locator#namesWholeLocator}): a directive naming
+   * another line of the same file, or another file, is about another finding, and the safe reading
+   * of it is to close nothing here. {@link MaintainerReplyService} decides with this same rule when
+   * it resolves the thread, and the review applies it to the status.
    *
    * @param path the file the thread's root comment is on
    * @param lines the lines the finding may be cited at (null entries are ignored)
    */
   static boolean threadDirectiveNamesItsFinding(
       String body, String path, Collection<Integer> lines) {
-    var naming = namingText(body);
-    if (!LOCATOR_SHAPE.matcher(naming).find()) {
+    var naming = ConversationDirectives.namingText(body);
+    if (!Locator.LOCATOR_SHAPE.matcher(naming).find()) {
       return true;
     }
     return path != null
         && lines.stream()
             .filter(Objects::nonNull)
-            .anyMatch(line -> namesWholeLocator(naming, Locator.of(path, line)));
-  }
-
-  /**
-   * Whether {@code naming} carries {@code locator} as a whole token: not continued after it (as
-   * {@link #namesLocator} reads the end, with no spaced range) and not a longer path before it, so
-   * {@code other/src/A.java:5} does not name {@code src/A.java:5}.
-   */
-  private static boolean namesWholeLocator(String naming, Locator named) {
-    return named.forms().anyMatch(locator -> findsWholeForm(naming, locator));
-  }
-
-  /** {@link #namesWholeLocator} for one of a {@link Locator}'s forms, which is all it is handed. */
-  private static boolean findsWholeForm(String naming, String locator) {
-    for (var at = naming.indexOf(locator); at >= 0; at = naming.indexOf(locator, at + 1)) {
-      var after = at + locator.length();
-      var whole =
-          (at == 0 || !isPathChar(naming.charAt(at - 1)))
-              && (after >= naming.length()
-                  || (!continuesLocator(naming, after) && !startsSpacedRange(naming, after)));
-      if (whole) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** A character a repository path can hold, so one before a locator makes it a longer path. */
-  private static boolean isPathChar(char c) {
-    return Character.isLetterOrDigit(c) || c == '/' || c == '.' || c == '_' || c == '-';
+            .anyMatch(line -> Locator.of(path, line).isWholeIn(naming));
   }
 
   /**
@@ -2783,8 +1791,8 @@ public class FollowUpAnalyzer {
   /**
    * Whether a maintainer cleared this finding with a clear directive replied on its own thread
    * (#1066): a non-bot reply from an author with confirmed write access that uses the directive
-   * ({@link #isClearDirective}) on the thread located by the finding's marker and own key or
-   * content ({@link #markerRootComment}), naming no other finding ({@link
+   * ({@link ConversationDirectives#isClearDirective}) on the thread located by the finding's marker
+   * and own key or content ({@link #markerRootComment}), naming no other finding ({@link
    * #threadDirectiveNamesItsFinding}). A thread found by title alone is not enough: clearing is the
    * dangerous direction.
    */
@@ -2802,7 +1810,7 @@ public class FollowUpAnalyzer {
     if (humanReplies(root, inlineComments, botIdentity, writers).stream()
         .noneMatch(
             body ->
-                isClearDirective(body, botIdentity)
+                ConversationDirectives.isClearDirective(body, botIdentity)
                     && threadDirectiveNamesItsFinding(body, finding.file(), lines))) {
       return false;
     }
@@ -2847,7 +1855,7 @@ public class FollowUpAnalyzer {
   }
 
   /** A non-bot conversation comment with a body whose author holds confirmed write access. */
-  private static boolean isMaintainerConversationComment(
+  static boolean isMaintainerConversationComment(
       GitHubCommentClient.IssueComment comment, BotIdentity botIdentity, VerifiedWriters writers) {
     return comment != null
         && comment.body() != null
@@ -2862,7 +1870,7 @@ public class FollowUpAnalyzer {
    * bot renders a null title as the literal {@code "null"}, which names nothing). {@code null} when
    * the finding carries neither, so it can never be cleared by content it does not have.
    */
-  private static String ownContentAnchor(ReviewResponse.Finding finding) {
+  static String ownContentAnchor(ReviewResponse.Finding finding) {
     String title = finding.title();
     if (title != null && !title.isBlank()) {
       return title;
@@ -3444,13 +2452,13 @@ public class FollowUpAnalyzer {
    * above. A finding published with no thread — collapsed under "Things to double-check", or listed
    * as unanchored — has no such reply to give, and the model never sees the PR conversation, so a
    * decline written there as an {@code @thrillhousebot declined path:line — title} comment ({@link
-   * #declineDirective}) arrives here as a model-reported {@code unresolved} and is applied by
-   * {@link #declineNamedInConversation} after the thread pass: the finding is recorded {@code
-   * justified}, unless the comment's reason fails the very same re-check, under the very same
-   * one-push-back rule counted in directives instead of replies (#709). The passes are not
-   * independent, and the order is the rule: the thread pass runs first and the conversation pass
-   * reads its result. A finding declined on both surfaces can be rewritten twice in one round — a
-   * thread decline the code contradicts is reopened, and a conversation decline naming the same
+   * ConversationDirectives#declineDirective}) arrives here as a model-reported {@code unresolved}
+   * and is applied by {@link #declineNamedInConversation} after the thread pass: the finding is
+   * recorded {@code justified}, unless the comment's reason fails the very same re-check, under the
+   * very same one-push-back rule counted in directives instead of replies (#709). The passes are
+   * not independent, and the order is the rule: the thread pass runs first and the conversation
+   * pass reads its result. A finding declined on both surfaces can be rewritten twice in one round
+   * — a thread decline the code contradicts is reopened, and a conversation decline naming the same
    * finding is then the maintainer's second answer, which records it justified unless its own
    * reason is contradicted too.
    *
@@ -3636,33 +2644,6 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * A maintainer decline that may become a durable learning (#38): the finding it declined, the
-   * maintainer's reason, and the comment that gave it.
-   *
-   * @param sourceCommentId the thread reply, or the PR-conversation comment, that declined it
-   * @param onThread whether {@code sourceCommentId} is a review-thread reply (else a conversation
-   *     comment), which decides the link a learning cites
-   * @param author the GitHub login of the maintainer who declined first, recorded as the teacher
-   * @param contributors every login whose words are in {@code reason}, {@code author} first; each
-   *     must hold write access before the reason is stored
-   */
-  public record SurvivingDecline(
-      ReviewResponse.Finding finding,
-      String reason,
-      long sourceCommentId,
-      boolean onThread,
-      String author,
-      List<String> contributors) {
-
-    public SurvivingDecline {
-      contributors = List.copyOf(contributors);
-    }
-  }
-
-  /** One maintainer comment that declined a finding, and the reason it gave. */
-  private record DeclineSource(long commentId, boolean onThread, String author, String reason) {}
-
-  /**
    * The declines of this round that are safe to remember across pull requests (#38) — the safeguard
    * #169 exists to provide. A decline recorded {@code justified} only means it stood this round; a
    * learning outlives the round, the pull request and the code it was argued against, so the bar
@@ -3709,27 +2690,8 @@ public class FollowUpAnalyzer {
     if (code == null || code.isBlank()) {
       return List.of();
     }
-    var comments =
-        inlineComments == null ? List.<GitHubReviewClient.PullRequestComment>of() : inlineComments;
-    // Review threads are flat — every reply carries its root's id — so one pass groups them all.
-    var repliesByRoot =
-        comments.stream()
-            .filter(c -> c.inReplyToId() != null)
-            .collect(Collectors.groupingBy(GitHubReviewClient.PullRequestComment::inReplyToId));
-    var surviving = new ArrayList<SurvivingDecline>();
-    for (int id : new TreeSet<>(justifiedIds)) {
-      if (id >= 1 && id <= previous.size()) {
-        var finding = previous.get(id - 1);
-        var sources =
-            declineSources(
-                finding, id, comments, repliesByRoot, conversationComments, botIdentity, writers);
-        if (!sources.isEmpty()
-            && sources.stream().allMatch(source -> isRememberable(source.reason()))) {
-          surviving.add(survivingDecline(finding, sources));
-        }
-      }
-    }
-    return surviving;
+    return SurvivingDecline.ofPreviousRound(
+        previous, justifiedIds, inlineComments, conversationComments, botIdentity, writers);
   }
 
   /**
@@ -3765,100 +2727,7 @@ public class FollowUpAnalyzer {
     if (code == null || code.isBlank()) {
       return List.of();
     }
-    var repliesByRoot =
-        inlineComments.stream()
-            .filter(c -> c.inReplyToId() != null)
-            .collect(Collectors.groupingBy(GitHubReviewClient.PullRequestComment::inReplyToId));
-    var surviving = new ArrayList<SurvivingDecline>();
-    for (var status : declined) {
-      var sources =
-          threadDeclineSources(
-              status.earlierRound().threadRootId(), repliesByRoot, botIdentity, writers);
-      if (!sources.isEmpty()
-          && sources.stream().allMatch(source -> isRememberable(source.reason()))) {
-        surviving.add(survivingDecline(status.earlierRound().finding(), sources));
-      }
-    }
-    return surviving;
-  }
-
-  private static SurvivingDecline survivingDecline(
-      ReviewResponse.Finding finding, List<DeclineSource> sources) {
-    var first = sources.get(0);
-    return new SurvivingDecline(
-        finding,
-        sources.stream().map(DeclineSource::reason).collect(Collectors.joining("\n\n")),
-        first.commentId(),
-        first.onThread(),
-        first.author(),
-        sources.stream().map(DeclineSource::author).distinct().toList());
-  }
-
-  private static boolean isRememberable(String reason) {
-    // Never null: a thread reply is kept only with a body, and a directive's reason is joined text.
-    return !reason.isBlank() && !RebuttalContradiction.assertsRefutablePremise(reason);
-  }
-
-  /**
-   * The maintainer comments that declined {@code finding}: its thread's confirmed-writer human
-   * replies when it has any, else the conversation directives naming it. Empty when neither surface
-   * holds a decline — a {@code justified} the model reported with no maintainer text behind it.
-   */
-  private static List<DeclineSource> declineSources(
-      ReviewResponse.Finding finding,
-      int id,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      Map<Long, List<GitHubReviewClient.PullRequestComment>> repliesByRoot,
-      List<GitHubCommentClient.IssueComment> conversationComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
-    Long rootId = rootCommentId(finding, id, inlineComments, botIdentity);
-    if (rootId != null) {
-      var replies = threadDeclineSources(rootId, repliesByRoot, botIdentity, writers);
-      if (!replies.isEmpty()) {
-        return replies;
-      }
-    }
-    return conversationDeclineSources(finding, conversationComments, botIdentity, writers);
-  }
-
-  /** The confirmed writers' replies with a body on the thread rooted at {@code rootId}. */
-  private static List<DeclineSource> threadDeclineSources(
-      Long rootId,
-      Map<Long, List<GitHubReviewClient.PullRequestComment>> repliesByRoot,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
-    return repliesByRoot.getOrDefault(rootId, List.of()).stream()
-        .filter(c -> c.user() != null && !botIdentity.matches(c.user().login()))
-        .filter(c -> writers.isWriter(c.user().login(), c.authorAssociation()))
-        .filter(c -> c.body() != null && !c.body().isBlank())
-        .map(c -> new DeclineSource(c.id(), true, c.user().login(), c.body()))
-        .toList();
-  }
-
-  private static List<DeclineSource> conversationDeclineSources(
-      ReviewResponse.Finding finding,
-      List<GitHubCommentClient.IssueComment> conversationComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
-    String anchor = ownContentAnchor(finding);
-    if (conversationComments == null || finding.file() == null || anchor == null) {
-      return List.of();
-    }
-    var locator = Locator.of(finding.file(), finding.line());
-    var sources = new ArrayList<DeclineSource>();
-    for (var comment : conversationComments) {
-      if (!isMaintainerConversationComment(comment, botIdentity, writers)) {
-        continue;
-      }
-      for (var decline : conversationDeclines(comment.body(), botIdentity)) {
-        if (namesFinding(decline.naming(), locator, anchor)) {
-          sources.add(
-              new DeclineSource(comment.id(), false, comment.user().login(), decline.reason()));
-        }
-      }
-    }
-    return sources;
+    return SurvivingDecline.ofEarlierRounds(declined, inlineComments, botIdentity, writers);
   }
 
   /** The review-thread half of {@link #recheckDeclines}: the model's {@code justified} statuses. */
@@ -5318,8 +4187,8 @@ public class FollowUpAnalyzer {
     /**
      * Whether a maintainer declined {@code open} with a decline directive replied on its own
      * thread, located as {@link #clearedOnOwnThread} locates it. A directive whose own lines
-     * ({@link #conversationDeclines}) name another finding is about that one; what the reason below
-     * them cites names nothing.
+     * ({@link ConversationDirectives#conversationDeclines}) name another finding is about that one;
+     * what the reason below them cites names nothing.
      */
     private boolean declinedOnOwnThread(OpenFinding open) {
       var finding = open.finding();
@@ -5329,7 +4198,8 @@ public class FollowUpAnalyzer {
       }
       var lines = ownThreadLines(finding, root, in.inlineComments());
       return humanReplies(root, in.inlineComments(), in.botIdentity(), in.writers()).stream()
-          .flatMap(body -> conversationDeclines(body, in.botIdentity()).stream())
+          .flatMap(
+              body -> ConversationDirectives.conversationDeclines(body, in.botIdentity()).stream())
           .anyMatch(
               decline -> threadDirectiveNamesItsFinding(decline.naming(), finding.file(), lines));
     }
@@ -6118,7 +4988,7 @@ public class FollowUpAnalyzer {
         conversationDeclineStatus(
             target.id(),
             target.finding(),
-            facts.declines().stream().map(ConversationDecline::reason).toList(),
+            facts.declines().stream().map(ConversationDirectives.Decline::reason).toList(),
             reviewed,
             in.botIdentity());
     return STATUS_UNRESOLVED.equals(status.status())
@@ -6162,7 +5032,7 @@ public class FollowUpAnalyzer {
       Long answeredRoot,
       String clearedNote,
       boolean mayBeCleared,
-      List<ConversationDecline> declines,
+      List<ConversationDirectives.Decline> declines,
       boolean modelResolved,
       boolean conversationNames) {}
 
@@ -6172,7 +5042,7 @@ public class FollowUpAnalyzer {
    */
   private static EntryFacts entryFacts(
       OpenFinding member,
-      List<ConversationDecline> directives,
+      List<ConversationDirectives.Decline> directives,
       boolean conversationNames,
       BackstopInputs in) {
     var finding = member.finding();

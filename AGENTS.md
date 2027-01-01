@@ -167,7 +167,7 @@ same diff.
 | Summary conformity lexical safety | `PurposeConformity` treats only whole-request free relatives (`what`, `whatever`, `whichever`, `everything`, Portuguese `o que`/`tudo o que`/`qualquer coisa que`) and the closed list of generic heads (`GENERIC_HEADS`, `PORTUGUESE_GENERIC_HEADS`, read word by word by `GenericHeads`, the softener before them by `LAST_WORD`, #1845) as conformity claims, not person-selecting `who`/`whoever`/`quem`; a softener from a closed list (`nearly`, `almost`, `practically`, `virtually`, `mostly`, `largely`, `partly`, `partially`, `in part`, `for the most part`, `quase`, `praticamente`, `virtualmente`, `majoritariamente`, `parcialmente`, `em parte`, `em grande parte`, `na maior parte`, `em sua maior parte`; `*` or `_` emphasis may surround it) right before the lead word, its paired word included (`almost exactly as`, `quase exatamente como`), or before one `always`/`sempre` there, admits a partial match and keeps the sentence, while one that qualifies anything else (`quase toda a validação e a taxa, como a issue pede`) does not, nor does one after any free relative or generic-head phrase, softened or negated included (`almost everything the issue requires, mostly as described in the PR body`), so that sentence is dropped (`SOFTENED_LEAD`, `claimsWhole`, #1864); an `as`-lead negation, `n't` included, accepts one or two degree words between the negation and `as`: `quite`, `always`, `just`, `even`, `much`, `only`, `yet`, `altogether`, `at all` or any adverb ending in `ly` (a closed list). `so`, `very`, `too` and `that` count only in front of `much`. Any other negated predicate (`not arbitrary as described`) is left to the denier check of `EnglishStubs`. Facts that end on a negation and such a degree word do not stand, so the sentence is dropped instead of posted as `..., not just.` (#1842). A contrast marker from the closed lists in `ContrastMarkers` (`contradict`/`contradicts`/`contradicted`/`contradicting`; `differ`, `deviate`, `diverge` + `from` in the same four forms; `different`/`differently` + `from`/`than`, `the inverse of`, `the opposite of` with an optional `exact`/`direct`/`complete`, `opposite to`, `in contrast to`; with `review.language: pt-BR` also `contradizer` and `contrariar`, `diferir`, `divergir`, `diferente`/`diferentes`/`diferentemente`, `o inverso` and `o oposto`/`o exato oposto` + `de` or its contractions, `oposto`/`oposta`/`opostos`/`opostas` + `a`/`ao`/`aos`, `em contraste com`; the Portuguese verbs, deniers included, count in their third-person forms (except the simple pluperfect, as in `diferira`), infinitive and gerund, built from the stem by `arVerb` and `irVerb`, with a list of its own, `CONTRADIZER`, for the irregular `contradizer`) keeps the sentence only when nothing before it in its clause denies it (`not`, `no`, `none`, `without`, `hardly`, `nobody`, `against`, `avoid`, `prevent`, `stop`, `cease`, `keep`, `sem`, `evita` and the like, or `from` right before a marker ending in `-ing`, as in `from deviating from`) and the claim is its direct object: a free relative, `how`, a generic head, or the source itself or a lone lead word after a marker ending in a preposition. In every other case the other rules decide as if it were not listed, so `different from the old one as the issue asks` is cut to its facts, a concrete noun after a break (`…, which differs from the limit the issue requires`) is cut, and `does not differ from what …` stays because of its `not`, a known limit (#1843). `hasConcreteNounPhrase` is one regex that reads the words as a character class, not a repeated group, so long text cannot overflow the regex stack | `PurposeConformity` (`FREE_RELATIVE`, `GENERIC_HEADS`, `PORTUGUESE_LEAD`, `AS_LEAD_NEGATION`, `TRAILING_NEGATION`, `hasConcreteNounPhrase`), `GenericHeads`, `ContrastMarkers`, `PurposeConformityTest` |
 | Summary purpose replacement lead paths | `VerdictBuilder` passes every path in `ReviewContext.files()` through `PrSummaryGenerator.SummaryInputs.purposePaths`, including files omitted from walkthrough rows |
 | Withdrawing the bot's approval when commits are pushed | `review/ApprovalOnPush` (queued by `WebhookEvents`, run by `ReviewDispatcher`, dismissed through `ReviewPublisher.withdrawApprovalsAfterPush`, which hands the walk to `review/ApprovalWithdrawals`; a run that did not conclude waits in `review/WithdrawalRetries` and `review/WithdrawalRetryTimer` brings it back) |
-| Opt-in review learnings: capture after the post, from the round's final statuses | `review/ReviewLearnings.captureSurvivingDeclines` → `review/FollowUpAnalyzer.survivingDeclines` → `review/ReviewLearningService.save` |
+| Opt-in review learnings: capture after the post, from the round's final statuses | `review/ReviewLearnings.captureSurvivingDeclines` → `review/FollowUpAnalyzer.survivingDeclines` (which declines are looked for) → `review/SurvivingDecline` (the maintainer comments behind each) → `review/ReviewLearningService.save` |
 | `/learnings`, `/remember`, `/forget` | `webhook/LearningCommands` (routed by `CommentCommandService`; list headings and footers use `BrandChrome`) |
 | Maintainer replies and mentions. A clear directive replied on a finding's thread is applied, never answered by the model: the thread is resolved and a fixed acknowledgement posted (`clearFromThread`, #1066). A `declined` directive replied on a thread is not answered by the model either (`acknowledgeThreadDecline`, #1710): the reply does not settle the finding's status by itself, so the fixed answer (`threadDeclineAck`) claims none and promises only what every review does: the next one weighs the reply as the maintainer's answer, and the summary counts a finding it keeps open (past the Key Findings cap it is not named). It does not promise a word on a decline that stands, since an older round's justified finding is neither counted nor named in the review. The directive itself counts on a thread only when a review decides whether a repeat is posted (`FollowUpAnalyzer.declinedOnOwnThread`, #1890). A thread whose root carries no finding marker gets `THREAD_DECLINE_NOT_A_FINDING_ACK`, a thread whose finding has a newer one gets `THREAD_DECLINE_RAISED_AGAIN_ACK` (the finding's status follows the newest thread's replies; an older thread's reply still keeps a repeat of a closed finding out, `dropRepliedDuplicates`), and a reply with both directives is a clear. GitHub refuses `resolveReviewThread` without the App's `Contents: Read & write`, in the `errors` of an HTTP 200: `ReviewThreadService.resolve` raises them as `GitHubGraphQLException`, and a missing permission is named to the maintainer here and on `/resolve` (#1471). `threadsByRootComment` raises the same exception for `errors` with no thread list, so a failed read is never taken for a pull request without threads: `/resolve` then says the threads could not be read, and it counts the threads it tried and GitHub left open instead of answering that there was nothing to resolve. That permission serves one other feature: the opt-in `/fix`, which pushes `thrillhousebot/fix-*` branches through `GitHubGitDataClient`; with `/fix` off the bot writes no repository content. The reply and the review accept the same lines for it (`FollowUpAnalyzer.threadLines`): the thread's line and original line, and, on a thread posted on removed lines, the finding's head-side line its marker carries (`line=`, `SuggestionFormatter.withMarkedLine`, #1360). On the PR conversation the answer is `DirectiveFeedback` over the finding rows (#1463, #1652, #1714, #1724); its rules are in "The acknowledgement on the conversation answers every directive" | `review/MaintainerReplyService`, `review/DirectiveFeedback`, `review/MaintainerReplyDispatcher` |
 | On-request commands (`/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`) | `review/AbstractPrSuggestionGenerator` and its subclasses (headings and footers use `BrandChrome`) |
@@ -960,9 +960,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   GitHub for the collaborator permission of each distinct comment author whose
   `author_association` could hold write access, once per review in `ReviewContextLoader.load`
   (where the installation is known), and the answer travels as `ReviewContext.verifiedWriters`.
-  Every reply, clear and decline check in `FollowUpAnalyzer` reads `VerifiedWriters.isWriter`
-  (`hasHumanReply`, `humanReplies`, `threadDeclineSources`, `clearedOnOwnThread`,
-  `isMaintainerConversationComment`); the association alone grants nothing, since a `MEMBER` or
+  Every reply, clear and decline check in `FollowUpAnalyzer` (`hasHumanReply`, `humanReplies`,
+  `clearedOnOwnThread`, `isMaintainerConversationComment`) and
+  `SurvivingDecline.threadDeclineSources` read `VerifiedWriters.isWriter`; the association alone grants nothing, since a `MEMBER` or
   `COLLABORATOR` can hold read or triage access only. A failed or impossible lookup leaves the
   author out, so the finding stays open. A model `justified` with no verified reply on the
   finding's thread goes back to `unresolved` (`withoutUnconfirmedDeclines`, run first in
@@ -980,7 +980,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   anything.
 - **The acknowledgement on the conversation answers every directive and decides nothing**
   (`DirectiveFeedback`, #1652, #1714, #1724). What matched is asked of
-  `FollowUpAnalyzer.ConversationDirectives`, the review's own rule, for the comment and then for
+  `ConversationDirectives`, the review's own rule, for the comment and then for
   each line on its own: which stored findings stand at the place it names? One decision (`answer`)
   and one renderer say it, whatever the comment. "The next review will" is written only for what the
   review matches; the fixed text that promises it for "every finding this comment names" is posted
@@ -1011,8 +1011,8 @@ also posts a finding through the publisher and finds its thread from the stored 
     a `codeSpan`, and the title is as stored when `proseLine` leaves it unchanged, else `inline`. A
     title or path cut to its column is never shown as one, because the review looks for the whole
     title. The line for the reason, pasted as shown, is no reason
-    (`FollowUpAnalyzer.REASON_PLACEHOLDER`): the decline counts as a bare one and is not remembered
-    as a learning.
+    (`ConversationDirectives.REASON_PLACEHOLDER`): the decline counts as a bare one and is not
+    remembered as a learning.
   - Rows that cannot be read are not "nothing on record": the reply is the one that needs no rows,
     with a word on it. `theReplyToAGeneratedCommentSaysOfEachDirectiveWhatIsTrue` checks whole
     replies against a small model of the rows; a new kind of answer needs its case there. Someone
@@ -1627,8 +1627,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
   comment header in both its forms (`" — " + title + "**"` and the branded `" · **" + title +
   "**"`, each read by `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
-  `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`
-  writes, the scan's titles and `PROVENANCE` line, which are its findings' identity
+  `path:line — title` row (`Locator.PRINTED_SEPARATOR`, `Locator.namesLocator`), the markers
+  `SuggestionFormatter` writes, the scan's titles and `PROVENANCE` line, which are its findings'
+  identity
   (`SecurityRule.fromTitle`, `SecurityScan.raisedByScan`), and the `Linked issue #N:` opening of a
   gap, which the prompts ask the model for, `LinkedIssueCriteria` writes and
   `DescriptionGapCarryover.linkedIssueGap` parses (the carry-over, `stillLinked`, `stillListed`,
@@ -2397,13 +2398,13 @@ block and does not see its fence, so never bound a block for one budget and then
   (`MergeRiskSection`) each area name the same way (#1665), as does
   `DirectiveFeedback.ack` for each finding it lists. What the block posts is what a
   maintainer's `resolved` or `declined` comment is read against: `namingText`
-  reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
+  reads a code element back as the span it stands for, and `Locator` holds a
   finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
   a command copied from the comment's source or from the rendered page names its finding. The
   directive token is looked for in the text before that read-back (`directiveText`, sharing
   `quotedTextBlanked(withoutMentionGuard(body))` with `ConversationDirectives.of`), so a
   directive quoted inside a code element stays a quote and `@` followed by U+200B matches alike in
-  recognizer and parser. `FollowUpAnalyzer.ConversationDirectives` partitions one conversation
+  recognizer and parser. `ConversationDirectives` partitions one conversation
   comment across both `resolved` and `declined` directives together: each `declined` directive
   owns only its own naming and reason lines, a comment with only `resolved` directives reads the
   whole body, and in a mixed comment `resolved` reads everything except the `declined` directives'
@@ -2433,7 +2434,7 @@ block and does not see its fence, so never bound a block for one budget and then
   `prose`, which keeps a name written that way. The bot's own text,
   the `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
-  `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
+  `ConversationDirectives.namingText` and its title scans) accepts the posted form.
 - **Installation tokens are minted for one repository.** `GitHubAuthClient.getAuthHeader(id,
   repository)` is what work on a repository uses; the one-argument form reaches the whole
   installation and is for the callers `InstallationTokenScopeInvariantTest` lists. A mint that is
@@ -2490,7 +2491,7 @@ block and does not see its fence, so never bound a block for one budget and then
   `CombiningMarks.MAX_RUN` cut short. There are two ways to bring the sides together, and
   each comparison takes one. What is looked for in a text read back goes through
   `ReadBack.of` as its last step, after any rendering: every `path:line` looked for in a
-  comment is a `FollowUpAnalyzer.Locator`, made only from a path and a line (the conversation's clear and decline
+  comment is a `Locator`, made only from a path and a line (the conversation's clear and decline
   directives, a directive on a finding's own thread, `DirectiveFeedback`), and the key of a
   listed bullet by `ReviewPublisher.listingKey` (`OutdatedOutputHider`). Or the reader takes
   the text as GitHub holds it: `GitHubCommentClient.IssueComment.rawBody` (never read from

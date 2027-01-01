@@ -203,11 +203,11 @@ public class MaintainerReplyService {
       return;
     }
 
-    if (FollowUpAnalyzer.isClearDirective(task.question(), botIdentity)) {
+    if (ConversationDirectives.isClearDirective(task.question(), botIdentity)) {
       clearFromThread(auth, task, rootIsBot ? root : null, comments);
       return;
     }
-    if (FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity)) {
+    if (ConversationDirectives.isDeclineDirective(task.question(), botIdentity)) {
       acknowledgeThreadDecline(auth, task, root, comments);
       return;
     }
@@ -426,8 +426,8 @@ public class MaintainerReplyService {
   /**
    * Acknowledgement for a clear directive replied on a finding's thread that this reply resolved.
    * The directive is rendered inside a code span, the form {@link
-   * FollowUpAnalyzer#isClearDirective} treats as documentation, so the bot's own reply never reads
-   * as a fresh directive.
+   * ConversationDirectives#isClearDirective} treats as documentation, so the bot's own reply never
+   * reads as a fresh directive.
    */
   static String threadClearedAck(BotIdentity botIdentity) {
     return "✅ Closed by a maintainer's `@"
@@ -520,8 +520,8 @@ public class MaintainerReplyService {
   /**
    * Acknowledgement for a directive that names no {@code path:line} at all. Unlike the general
    * case, this outcome <em>is</em> knowable from the comment alone — naming a finding requires its
-   * locator ({@link FollowUpAnalyzer#namesALocator}) — so the reply says plainly that nothing will
-   * be cleared rather than leaving a maintainer who mistyped or omitted the locator to discover it
+   * locator ({@link Locator#namesALocator}) — so the reply says plainly that nothing will be
+   * cleared rather than leaving a maintainer who mistyped or omitted the locator to discover it
    * from a review that changes nothing.
    */
   static String clearDirectiveNoLocatorAck(BotIdentity botIdentity) {
@@ -653,12 +653,12 @@ public class MaintainerReplyService {
     }
 
     /** The kind of a comment that holds {@code uses}, at least one. */
-    static DirectiveKind of(List<FollowUpAnalyzer.DirectiveUse> uses) {
-      var words = uses.stream().map(FollowUpAnalyzer.DirectiveUse::word).distinct().toList();
+    static DirectiveKind of(List<ConversationDirectives.DirectiveUse> uses) {
+      var words = uses.stream().map(ConversationDirectives.DirectiveUse::word).distinct().toList();
       if (words.size() > 1) {
         return MIXED;
       }
-      return FollowUpAnalyzer.CLEAR_WORD.equals(words.getFirst()) ? CLEAR : DECLINE;
+      return ConversationDirectives.CLEAR_WORD.equals(words.getFirst()) ? CLEAR : DECLINE;
     }
 
     String label() {
@@ -667,7 +667,7 @@ public class MaintainerReplyService {
   }
 
   private void handleMention(String auth, ReplyTask task) {
-    var uses = FollowUpAnalyzer.directiveUses(task.question(), botIdentity);
+    var uses = ConversationDirectives.directiveUses(task.question(), botIdentity);
     if (!uses.isEmpty()) {
       acknowledgeDirective(auth, task, uses);
       return;
@@ -722,8 +722,8 @@ public class MaintainerReplyService {
    * reply, which would not see the findings (#1652).
    */
   private void acknowledgeDirective(
-      String auth, ReplyTask task, List<FollowUpAnalyzer.DirectiveUse> uses) {
-    var read = uses.stream().filter(FollowUpAnalyzer.DirectiveUse::read).toList();
+      String auth, ReplyTask task, List<ConversationDirectives.DirectiveUse> uses) {
+    var read = uses.stream().filter(ConversationDirectives.DirectiveUse::read).toList();
     var kind = DirectiveKind.of(read.isEmpty() ? uses : read);
     boolean mayAct = holdsWriteAccess(task);
     String ack;
@@ -756,10 +756,10 @@ public class MaintainerReplyService {
 
   /** What can be said of a directive from the comment alone. */
   private String ackWithoutRecord(String question, DirectiveKind kind) {
-    if (FollowUpAnalyzer.namesALocator(question)) {
+    if (Locator.namesALocator(question)) {
       return generalAck(kind);
     }
-    return FollowUpAnalyzer.namesOnlyAmbiguousRanges(question)
+    return Locator.namesOnlyAmbiguousRanges(question)
         ? ambiguousRangeAck(kind)
         : noLocatorAck(kind);
   }
@@ -822,7 +822,7 @@ public class MaintainerReplyService {
    * it cannot see them (#1652). Empty for anyone without write access.
    */
   private String findingsNamedIn(ReplyTask task) {
-    if (!FollowUpAnalyzer.LOCATOR_SHAPE.matcher(task.question()).find()) {
+    if (!Locator.LOCATOR_SHAPE.matcher(task.question()).find()) {
       return "";
     }
     var named =

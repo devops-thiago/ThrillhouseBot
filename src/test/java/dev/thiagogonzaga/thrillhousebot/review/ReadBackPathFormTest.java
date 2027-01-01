@@ -32,6 +32,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -81,16 +82,15 @@ class ReadBackPathFormTest {
   @Test
   void aConversationCommentNamingThePathLineAndTitleNamesTheFinding() {
     var resolved =
-        FollowUpAnalyzer.ConversationDirectives.of(
-            read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE), BOT);
+        ConversationDirectives.of(read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE), BOT);
 
     assertTrue(resolved.clears(PATH, 5, TITLE));
-    assertTrue(resolved.namesPathAndLine(FollowUpAnalyzer.Locator.of(PATH, 5), TITLE));
+    assertTrue(resolved.namesPathAndLine(Locator.of(PATH, 5), TITLE));
     assertFalse(resolved.clears(PATH, 50, TITLE));
-    assertFalse(resolved.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/Other.java", 5), TITLE));
+    assertFalse(resolved.namesPathAndLine(Locator.of("src/Other.java", 5), TITLE));
 
     var declined =
-        FollowUpAnalyzer.ConversationDirectives.of(
+        ConversationDirectives.of(
             read("@thrillhousebot declined " + PATH + ":5 — " + TITLE + "\nBy design."), BOT);
     assertTrue(declined.declines(PATH, 5, TITLE));
     assertFalse(declined.declines(PATH, 50, TITLE));
@@ -154,36 +154,39 @@ class ReadBackPathFormTest {
 
   /**
    * The two lookups of a {@code path:line} in a comment's text, and the test of a finding's naming
-   * built on them, take a {@code FollowUpAnalyzer.Locator} and no string that could be one. A
-   * locator can be made in one way, from a path and a line, in the form a text read back has. So no
-   * caller, in this source or another, can look for a path it joined itself.
+   * built on them, take a {@code Locator} and no string that could be one. A locator can be made in
+   * one way, from a path and a line, in the form a text read back has. So no caller, in this source
+   * or another, can look for a path it joined itself.
    */
   @Test
   void aLocatorLookedForInACommentCanOnlyBeBuiltFromAPathAndALine() {
     var lookups =
-        Arrays.stream(FollowUpAnalyzer.class.getDeclaredMethods())
+        Arrays.stream(Locator.class.getDeclaredMethods())
             .filter(method -> LOOKUPS.contains(method.getName()))
             .toList();
     assertEquals(
         LOOKUPS, lookups.stream().map(Method::getName).collect(Collectors.toSet()), "all three");
     for (var lookup : lookups) {
       assertTrue(Modifier.isPrivate(lookup.getModifiers()), lookup.toString());
-      assertEquals(
-          FollowUpAnalyzer.Locator.class, lookup.getParameterTypes()[1], lookup.toString());
+      assertEquals(Locator.class, lookup.getParameterTypes()[1], lookup.toString());
     }
 
-    var constructors = FollowUpAnalyzer.Locator.class.getDeclaredConstructors();
+    var constructors = Locator.class.getDeclaredConstructors();
     assertEquals(1, constructors.length);
     assertTrue(Modifier.isPrivate(constructors[0].getModifiers()));
+    // A list or an optional of one counts too; the name of a type nested in the class does not.
+    var givesALocator = Pattern.compile(Pattern.quote(Locator.class.getName()) + "(?![\\w$])");
     var factories =
-        Arrays.stream(FollowUpAnalyzer.Locator.class.getDeclaredMethods())
+        Arrays.stream(Locator.class.getDeclaredMethods())
             .filter(method -> Modifier.isStatic(method.getModifiers()) && !method.isSynthetic())
+            .filter(
+                method -> givesALocator.matcher(method.getGenericReturnType().getTypeName()).find())
             .toList();
     assertEquals(1, factories.size(), factories.toString());
     assertEquals(
         List.of(String.class, int.class), List.of(factories.getFirst().getParameterTypes()));
-    assertEquals(ReadBack.of(PATH + ":5"), FollowUpAnalyzer.Locator.of(PATH, 5).asRead());
-    assertEquals("src/A.java:5", FollowUpAnalyzer.Locator.of("src/A.java", 5).asRead());
+    assertEquals(ReadBack.of(PATH + ":5"), Locator.of(PATH, 5).asRead());
+    assertEquals("src/A.java:5", Locator.of("src/A.java", 5).asRead());
   }
 
   private static final Set<String> LOOKUPS =

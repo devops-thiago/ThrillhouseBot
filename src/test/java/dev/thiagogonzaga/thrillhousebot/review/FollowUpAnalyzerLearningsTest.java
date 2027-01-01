@@ -511,13 +511,14 @@ class FollowUpAnalyzerLearningsTest {
     var pasted = naming + "\r\n  <why this is not a problem>\r\n";
 
     assertEquals(
-        FollowUpAnalyzer.conversationDeclines(naming, BOT_ID),
-        FollowUpAnalyzer.conversationDeclines(pasted.replace("\r", ""), BOT_ID),
+        ConversationDirectives.conversationDeclines(naming, BOT_ID),
+        ConversationDirectives.conversationDeclines(pasted.replace("\r", ""), BOT_ID),
         "it counts as the bare directive does");
-    assertEquals("", FollowUpAnalyzer.conversationDeclines(pasted, BOT_ID).getFirst().reason());
+    assertEquals(
+        "", ConversationDirectives.conversationDeclines(pasted, BOT_ID).getFirst().reason());
     assertEquals(
         "Replies are flat.",
-        FollowUpAnalyzer.conversationDeclines(pasted + "Replies are flat.", BOT_ID)
+        ConversationDirectives.conversationDeclines(pasted + "Replies are flat.", BOT_ID)
             .getFirst()
             .reason());
     assertTrue(

@@ -300,8 +300,7 @@ class ReviewDispatcherTest {
   }
 
   @Test
-  void anApprovalWithdrawalFailedByAnInterruptInFlightRunsOnceMoreWithoutTheFlag()
-      throws InterruptedException {
+  void anApprovalWithdrawalFailedByAnInterruptInFlightRunsOnceMoreWithoutTheFlag() {
     var calls = new AtomicInteger();
     var seenByRetry = new AtomicReference<Boolean>();
     doAnswer(
