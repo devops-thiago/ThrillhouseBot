@@ -154,8 +154,7 @@ AI_MODEL=llama3.2
 AI_API_KEY=unused   # required at boot; Ollama ignores it
 ```
 
-From Docker Compose, a server on the host is
-`http://host.docker.internal:11434/v1`.
+From Docker Compose, a server on the host is `http://host.docker.internal:11434/v1`.
 [Restricted-network deployment](docs/RESTRICTED_NETWORK.md#local-model) has the
 rest: the Linux host mapping, sizing the token budget for the model, and the
 outbound connections the bot makes.
@@ -200,9 +199,7 @@ permission. [Commands](docs/COMMANDS.md) lists every command and who may run it.
 
 ## Documentation
 
-Most of these pages are also on the
-[documentation site](https://devops-thiago.github.io/ThrillhouseBot/), kept per
-release.
+Most of these pages are also on the [documentation site](https://devops-thiago.github.io/ThrillhouseBot/), kept per release.
 
 | Set it up | |
 |---|---|
@@ -259,9 +256,8 @@ security issues. Only the latest release gets fixes.
 [Versioning and support](docs/VERSIONING.md) has the full rules, and
 [Upgrading](docs/UPGRADING.md) lists what each release needs.
 
-The `/fix` command is experimental: it is opt-in and off by default.
-
-Planned work is grouped by release on the
+The `/fix` command is experimental: it is opt-in and off by default. Planned
+work is grouped by release on the
 [milestones page](https://github.com/devops-thiago/ThrillhouseBot/milestones).
 
 ## Responsible use and security
