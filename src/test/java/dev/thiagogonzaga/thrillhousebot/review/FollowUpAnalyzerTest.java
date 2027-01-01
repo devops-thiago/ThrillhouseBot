@@ -9303,8 +9303,10 @@ class FollowUpAnalyzerTest {
 
     var custom = BotIdentity.of("my-review-bot[bot]");
     var customMixed =
-        "@my-review-bot resolved `src/R.java:10` — Resolved one\n"
-            + "@my-review-bot declined `src/D.java:20` — Declined one\nIntentional.";
+        """
+        @my-review-bot resolved `src/R.java:10` — Resolved one
+        @my-review-bot declined `src/D.java:20` — Declined one
+        Intentional.""";
     var dCustom = FollowUpAnalyzer.ConversationDirectives.of(customMixed, custom);
     assertTrue(dCustom.clears("src/R.java", 10, "Resolved one"));
     assertTrue(dCustom.declines("src/D.java", 20, "Declined one"));
@@ -9318,9 +9320,10 @@ class FollowUpAnalyzerTest {
         empty.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/R.java", 10), "Resolved one"));
 
     var wrappedBeforeDeclined =
-        "@thrillhousebot resolved\n"
-            + "@thrillhousebot declined `src/D.java:20` — Declined one\n"
-            + "Because.";
+        """
+        @thrillhousebot resolved
+        @thrillhousebot declined `src/D.java:20` — Declined one
+        Because.""";
     var dWrapped = FollowUpAnalyzer.ConversationDirectives.of(wrappedBeforeDeclined, BOT_ID);
     assertFalse(dWrapped.clears("src/D.java", 20, "Declined one"));
     assertTrue(dWrapped.declines("src/D.java", 20, "Declined one"));
@@ -9424,9 +9427,10 @@ class FollowUpAnalyzerTest {
         dDecline.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
 
     var mixedBody =
-        "@\u200Bthrillhousebot resolved `src/R.java:10` — Resolved one\n"
-            + "@\u200Bthrillhousebot declined `src/D.java:20` — Declined one\n"
-            + "Because.";
+        """
+        @\u200Bthrillhousebot resolved `src/R.java:10` — Resolved one
+        @\u200Bthrillhousebot declined `src/D.java:20` — Declined one
+        Because.""";
     var dMixed = FollowUpAnalyzer.ConversationDirectives.of(mixedBody, BOT_ID);
     assertTrue(dMixed.clears("src/R.java", 10, "Resolved one"));
     assertTrue(dMixed.declines("src/D.java", 20, "Declined one"));
