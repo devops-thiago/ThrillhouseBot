@@ -57,8 +57,8 @@ final class DirectiveFeedback {
   /** Characters shown of what a comment names and nothing on record matches. */
   static final int MAX_QUOTED = 200;
 
-  private static final String RESOLVED = FollowUpAnalyzer.CLEAR_WORD;
-  private static final String DECLINED = FollowUpAnalyzer.DECLINE_WORD;
+  private static final String RESOLVED = ConversationDirectives.CLEAR_WORD;
+  private static final String DECLINED = ConversationDirectives.DECLINE_WORD;
 
   private static final String COPY_HINT =
       " Copy the `path:line` and title from the summary comment or from the finding's own thread.";
@@ -163,7 +163,7 @@ final class DirectiveFeedback {
    * @param shared whether another one is posted under its {@code path:line}, so that a comment
    *     names neither
    */
-  private record Known(FindingLedger.Row row, FollowUpAnalyzer.Locator locator, boolean shared) {
+  private record Known(FindingLedger.Row row, Locator locator, boolean shared) {
 
     FindingLedger.Subject subject() {
       return row.subject();
@@ -184,8 +184,8 @@ final class DirectiveFeedback {
           && reading(line).clears(locator, subject().title());
     }
 
-    private static FollowUpAnalyzer.ConversationDirectives reading(String line) {
-      return new FollowUpAnalyzer.ConversationDirectives(List.of(line), List.of());
+    private static ConversationDirectives reading(String line) {
+      return new ConversationDirectives(List.of(line), List.of());
     }
 
     /**
@@ -253,8 +253,8 @@ final class DirectiveFeedback {
 
   private final BotIdentity botIdentity;
   private final List<Known> onRecord;
-  private final FollowUpAnalyzer.ConversationDirectives directives;
-  private final List<FollowUpAnalyzer.DirectiveUse> uses;
+  private final ConversationDirectives directives;
+  private final List<ConversationDirectives.DirectiveUse> uses;
 
   /** Whether any of the {@link #uses} is a directive. */
   private final boolean anyRead;
@@ -272,14 +272,13 @@ final class DirectiveFeedback {
   private DirectiveFeedback(
       String body, BotIdentity botIdentity, Collection<FindingLedger.Row> rows) {
     this.botIdentity = botIdentity;
-    this.directives = FollowUpAnalyzer.ConversationDirectives.of(body, botIdentity);
-    this.uses = FollowUpAnalyzer.directiveUses(body, botIdentity);
-    this.anyRead = uses.stream().anyMatch(FollowUpAnalyzer.DirectiveUse::read);
+    this.directives = ConversationDirectives.of(body, botIdentity);
+    this.uses = ConversationDirectives.directiveUses(body, botIdentity);
+    this.anyRead = uses.stream().anyMatch(ConversationDirectives.DirectiveUse::read);
     var withFile = rows.stream().filter(row -> row.subject().file() != null).toList();
     // As the review reads it over every stored round, whatever the status.
     var shared =
-        FollowUpAnalyzer.sharedPostedLocators(
-            withFile.stream().map(row -> locatorOf(row.subject())));
+        Locator.sharedPostedLocators(withFile.stream().map(row -> locatorOf(row.subject())));
     this.onRecord =
         withFile.stream()
             .map(
@@ -290,8 +289,8 @@ final class DirectiveFeedback {
             .toList();
   }
 
-  private static FollowUpAnalyzer.Locator locatorOf(FindingLedger.Subject subject) {
-    return FollowUpAnalyzer.Locator.of(subject.file(), subject.line());
+  private static Locator locatorOf(FindingLedger.Subject subject) {
+    return Locator.of(subject.file(), subject.line());
   }
 
   /**
@@ -353,11 +352,11 @@ final class DirectiveFeedback {
    * and every other place and line by no more than {@link #answerAside}. For a {@code resolved} one
    * whose line gives no place, the first line of its text that gives one stands for it.
    */
-  private void answer(FollowUpAnalyzer.DirectiveUse use) {
+  private void answer(ConversationDirectives.DirectiveUse use) {
     var others = use.others().lines().map(String::stripTrailing).distinct().toList();
     var text = RESOLVED.equals(use.word()) ? lineOf(use.naming(), others) : use.naming();
     var places = placesOn(text);
-    var named = FollowUpAnalyzer.firstPlaceIn(text);
+    var named = ConversationDirectives.firstPlaceIn(text);
     var offer = new Offer(use.read() ? Part.OTHER_TITLE : Part.LISTED, use.word());
     if (!places.isEmpty()) {
       var first = places.firstEntry().getValue();
@@ -382,7 +381,7 @@ final class DirectiveFeedback {
    * no place, the first of {@code others} that opens with one, or else has a finding at one.
    */
   private String lineOf(String own, List<String> others) {
-    if (FollowUpAnalyzer.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
+    if (ConversationDirectives.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
       return own;
     }
     return others.stream()
@@ -393,7 +392,7 @@ final class DirectiveFeedback {
   }
 
   private static boolean opensWithAPlace(String line) {
-    return FollowUpAnalyzer.firstPlaceIn(line)
+    return ConversationDirectives.firstPlaceIn(line)
         .filter(place -> LEAD.matcher(line.substring(0, place.start())).matches())
         .isPresent();
   }
@@ -518,7 +517,7 @@ final class DirectiveFeedback {
   }
 
   /** Answers a directive with no {@code path:line}, which may still name a file. */
-  private void answerWithoutLine(FollowUpAnalyzer.DirectiveUse use) {
+  private void answerWithoutLine(ConversationDirectives.DirectiveUse use) {
     var said = WORD.splitAsStream(use.naming()).skip(1).collect(Collectors.joining(" "));
     var file = said.split("[\\s`]", 2)[0];
     if (onRecord.stream().anyMatch(known -> known.isInFileOf(file))) {
@@ -687,7 +686,7 @@ final class DirectiveFeedback {
                 word,
                 known.name(),
                 titleToPaste(known.subject().title()));
-    var reason = DECLINED.equals(word) ? "\n" + FollowUpAnalyzer.REASON_PLACEHOLDER : "";
+    var reason = DECLINED.equals(word) ? "\n" + ConversationDirectives.REASON_PLACEHOLDER : "";
     return "\n\n" + MarkdownSafe.fencedBlock(line + reason).strip();
   }
 

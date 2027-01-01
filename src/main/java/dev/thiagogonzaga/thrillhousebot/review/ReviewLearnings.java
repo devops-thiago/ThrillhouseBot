@@ -436,7 +436,7 @@ public class ReviewLearnings {
   }
 
   private static ReviewLearningService.LearningInput declineInput(
-      DeclineCapture capture, FollowUpAnalyzer.SurvivingDecline decline) {
+      DeclineCapture capture, SurvivingDecline decline) {
     var finding = decline.finding();
     return new ReviewLearningService.LearningInput(
         capture.scope(),
@@ -468,7 +468,7 @@ public class ReviewLearnings {
                         repository.getName())));
   }
 
-  private static String sourceUrl(DeclineCapture capture, FollowUpAnalyzer.SurvivingDecline d) {
+  private static String sourceUrl(DeclineCapture capture, SurvivingDecline d) {
     return pullRequestUrl(capture.owner(), capture.repo(), capture.prNumber())
         + (d.onThread() ? "#discussion_r" : "#issuecomment-")
         + d.sourceCommentId();

@@ -1000,18 +1000,18 @@ class DirectiveFeedbackTest {
 
       var pasted = directivesIn(reply);
       assertEquals(1, pasted.size(), reply);
-      var directives = FollowUpAnalyzer.ConversationDirectives.of(pasted.getFirst(), BOT);
+      var directives = ConversationDirectives.of(pasted.getFirst(), BOT);
       assertEquals("resolved".equals(word), directives.clears(path, 7, title), reply);
       assertEquals("declined".equals(word), directives.declines(path, 7, title), reply);
-      assertEquals(1, FollowUpAnalyzer.directiveUses(pasted.getFirst(), BOT).size(), reply);
+      assertEquals(1, ConversationDirectives.directiveUses(pasted.getFirst(), BOT).size(), reply);
       assertFalse(
           Pattern.compile("@(?:octocat|org|types)").matcher(pasted.getFirst()).find(), reply);
       // Neither the reply nor a quote of it, with a question under it, is a directive.
       var quoted = reply.lines().map("> "::concat).collect(Collectors.joining("\n"));
       for (var body : List.of(reply, quoted + "\n\n@thrillhousebot what does this mean?")) {
-        assertFalse(FollowUpAnalyzer.isClearDirective(body, BOT), body);
-        assertFalse(FollowUpAnalyzer.isDeclineDirective(body, BOT), body);
-        assertEquals(List.of(), FollowUpAnalyzer.directiveUses(body, BOT), body);
+        assertFalse(ConversationDirectives.isClearDirective(body, BOT), body);
+        assertFalse(ConversationDirectives.isDeclineDirective(body, BOT), body);
+        assertEquals(List.of(), ConversationDirectives.directiveUses(body, BOT), body);
       }
     }
   }
@@ -1427,7 +1427,7 @@ class DirectiveFeedbackTest {
         "- declined src/A.java:3 — Race"
       })
   void aQuestionOrDocumentationHoldsNoDirective(String body) {
-    assertEquals(List.of(), FollowUpAnalyzer.directiveUses(body, BOT));
+    assertEquals(List.of(), ConversationDirectives.directiveUses(body, BOT));
   }
 
   @ParameterizedTest
@@ -1446,7 +1446,7 @@ class DirectiveFeedbackTest {
         "http://localhost:8080 (group)/j.tsx:4;(group)/j.tsx:4"
       })
   void aPlaceIsReadUpToABlankABacktickOrTheEndOfASpan(String text, String place) {
-    assertEquals(place, FollowUpAnalyzer.firstPlaceIn(text).orElseThrow().locator());
+    assertEquals(place, ConversationDirectives.firstPlaceIn(text).orElseThrow().locator());
   }
 
   // The review matches one by its description, which no row keeps, so nothing is claimed of it.
@@ -1787,7 +1787,7 @@ class DirectiveFeedbackTest {
         "@thrillhousebot\n- resolved 10:30"
       })
   void aQuestionAboutAListIsLeftToTheModel(String body) {
-    assertEquals(List.of(), FollowUpAnalyzer.directiveUses(body, BOT));
+    assertEquals(List.of(), ConversationDirectives.directiveUses(body, BOT));
   }
 
   @ParameterizedTest
@@ -1800,7 +1800,7 @@ class DirectiveFeedbackTest {
         "> quoted question?\n\n@thrillhousebot\n- declined src/A.java:10 — Race"
       })
   void aListUnderTheMentionAloneIsMeantAsDirectives(String body) {
-    var uses = FollowUpAnalyzer.directiveUses(body, BOT);
+    var uses = ConversationDirectives.directiveUses(body, BOT);
     assertEquals(1, uses.size());
     assertEquals("declined", uses.getFirst().word());
     assertFalse(uses.getFirst().read());
@@ -2183,7 +2183,7 @@ class DirectiveFeedbackTest {
                           .anyMatch(name -> line.equals(name) || line.startsWith(name + " — ")),
                       context));
     }
-    var directives = FollowUpAnalyzer.ConversationDirectives.of(body, BOT);
+    var directives = ConversationDirectives.of(body, BOT);
     for (var note : notes) {
       var there = rows.stream().filter(row -> locatorOf(row).equals(note.place())).toList();
       var opens = note.form().matches("(?:- |\\(|- \\[x] |- `)?%s[^-?]*(?: — Race)?");
@@ -2213,8 +2213,7 @@ class DirectiveFeedbackTest {
     return Integer.parseInt(place.substring(place.lastIndexOf(':') + 1, place.length() - 3));
   }
 
-  private static boolean isMatched(
-      FollowUpAnalyzer.ConversationDirectives directives, FindingLedger.Row row) {
+  private static boolean isMatched(ConversationDirectives directives, FindingLedger.Row row) {
     var subject = row.subject();
     return FindingLedger.OPEN.equals(row.status().value())
         && !subject.title().isBlank()
@@ -2279,8 +2278,7 @@ class DirectiveFeedbackTest {
 
   private static boolean namesByTheReview(
       String word, String naming, FindingLedger.Subject subject) {
-    var alone =
-        FollowUpAnalyzer.ConversationDirectives.of("@thrillhousebot " + word + " " + naming, BOT);
+    var alone = ConversationDirectives.of("@thrillhousebot " + word + " " + naming, BOT);
     return alone.clears(subject.file(), subject.line(), subject.title())
         || alone.declines(subject.file(), subject.line(), subject.title());
   }
@@ -2307,7 +2305,7 @@ class DirectiveFeedbackTest {
     var ack = reply.orElseThrow();
     var context = body + "\n" + rows + "\n\n" + ack;
     assertFalse(ack.contains("every previous finding"), context);
-    var directives = FollowUpAnalyzer.ConversationDirectives.of(body, BOT);
+    var directives = ConversationDirectives.of(body, BOT);
     for (var row : rows) {
       var subject = row.subject();
       var item =
@@ -2328,7 +2326,8 @@ class DirectiveFeedbackTest {
       assertFalse(holds(under(ack, "No finding is on record at:"), place), context);
       assertFalse(holds(under(ack, "but none at:"), place), context);
       for (var block : directivesIn(under(ack, "Open in the same file:"))) {
-        var file = FollowUpAnalyzer.firstPlaceIn(MarkdownProse.withCodeSpans(block)).orElseThrow();
+        var file =
+            ConversationDirectives.firstPlaceIn(MarkdownProse.withCodeSpans(block)).orElseThrow();
         assertTrue(
             said.stream()
                 .anyMatch(

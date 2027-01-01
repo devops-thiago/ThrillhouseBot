@@ -2357,8 +2357,8 @@ public class ReviewPublisher {
    * The reply left on a thread the clearing directive closed. Deterministic prose, not a generated
    * answer: it states exactly what happened, so it cannot overstate or contradict the decision the
    * review already took. The directive is rendered inside a code span, which is precisely the form
-   * {@link FollowUpAnalyzer#isClearDirective} treats as documentation rather than a command — a bot
-   * comment that reads as a fresh directive is not something a later round should act on.
+   * {@link ConversationDirectives#isClearDirective} treats as documentation rather than a command —
+   * a bot comment that reads as a fresh directive is not something a later round should act on.
    */
   static String clearedThreadReply(BotIdentity botIdentity) {
     return "✅ Closed by a maintainer's `@"
