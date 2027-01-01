@@ -9299,7 +9299,9 @@ class FollowUpAnalyzerTest {
     assertFalse(d1.clears("src/D.java", 20, "Declined one"));
     assertTrue(d1.declines("src/D.java", 20, "Declined one"));
     assertFalse(d1.declines("src/R.java", 10, "Resolved one"));
-    assertEquals(List.of("Because."), d1.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of("Because."),
+        d1.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var declinedFirst =
         "@thrillhousebot declined `src/D.java:20` — Declined one and"
@@ -9309,7 +9311,8 @@ class FollowUpAnalyzerTest {
     assertFalse(d2.clears("src/D.java", 20, "Declined one"));
     assertTrue(d2.declines("src/D.java", 20, "Declined one"));
     assertFalse(d2.declines("src/R.java", 10, "Resolved one"));
-    assertEquals(List.of(""), d2.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of(""), d2.declines().stream().map(ConversationDirectives.Decline::reason).toList());
 
     var custom = BotIdentity.of("my-review-bot[bot]");
     var customMixed =
@@ -9336,7 +9339,9 @@ class FollowUpAnalyzerTest {
     var dWrapped = ConversationDirectives.of(wrappedBeforeDeclined, BOT_ID);
     assertFalse(dWrapped.clears("src/D.java", 20, "Declined one"));
     assertTrue(dWrapped.declines("src/D.java", 20, "Declined one"));
-    assertEquals(List.of("Because."), dWrapped.declines().stream().map(c -> c.reason()).toList());
+    assertEquals(
+        List.of("Because."),
+        dWrapped.declines().stream().map(ConversationDirectives.Decline::reason).toList());
   }
 
   @Test
