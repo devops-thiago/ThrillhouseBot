@@ -152,4 +152,30 @@ describe('ActivityPage', () => {
     expect(detail10.getByText('Superseded')).toBeInTheDocument();
     expect(detail10.getByText('New head pushed')).toBeInTheDocument();
   });
+
+  it('shows disconnected status, retrying state and skipped outcomes', async () => {
+    vi.mocked(useWebSocket).mockImplementation((onEvent) => {
+      deliver = onEvent ?? (() => {});
+      return { events: [], connected: false };
+    });
+
+    render(<ActivityPage />);
+    expect(screen.getByRole('heading', { name: /Live Activity 🔴/ })).toBeInTheDocument();
+
+    send(
+      event('review.started', 11, {}, 1),
+      event('review.retry', 11, { attempt: 2, maxAttempts: 3, reason: 'HTTP 429' }, 2),
+      event('review.started', 12, {}, 3),
+      event('review.skipped', 12, { reason: 'Label excluded' }, 4),
+    );
+
+    const detail11 = within(screen.getByRole('region', { name: 'devops-thiago/ThrillhouseBot#11' }));
+    expect(detail11.getByText('Retrying, attempt 2/3')).toBeInTheDocument();
+    expect(detail11.getByText('HTTP 429')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /ThrillhouseBot#12/ }));
+    const detail12 = within(screen.getByRole('region', { name: 'devops-thiago/ThrillhouseBot#12' }));
+    expect(detail12.getByText('Skipped')).toBeInTheDocument();
+    expect(detail12.getByText('Label excluded')).toBeInTheDocument();
+  });
 });

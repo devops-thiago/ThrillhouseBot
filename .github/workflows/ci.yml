@@ -164,6 +164,9 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: devops-thiago/thrillhousebot
+          files: target/site/jacoco/jacoco.xml
+          flags: java
+          disable_search: true
           fail_ci_if_error: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -205,8 +208,16 @@ jobs:
       - run: node --test scripts/upgrade/checks.test.mjs
       - run: npm ci --ignore-scripts
         working-directory: frontend
-      - run: npm run test
+      - run: npm run test -- --coverage
         working-directory: frontend
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: devops-thiago/thrillhousebot
+          files: frontend/coverage/lcov.info
+          flags: frontend
+          disable_search: true
+          fail_ci_if_error: false
       - run: npm run build
         working-directory: frontend
       - run: npm audit --production --audit-level=high

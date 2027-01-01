@@ -27,9 +27,12 @@ same diff.
      `config/spotbugs-exclude.xml` needs a justification comment.
   3. Patch coverage: `codecov.yml` sets the patch target to `auto`, so the bar is the project's
      current coverage (near 100%), not the JaCoCo floor. Treat every uncovered changed line as a
-     failure. Files listed under `ignore:` in `codecov.yml` do not count.
-- Dashboard changes: `cd frontend && npm ci && npm test && npm run build` (what the `frontend` CI
-  job runs, plus `npm audit`).
+     failure. Files listed under `ignore:` in `codecov.yml` do not count. Project coverage is
+     tracked separately under the `java` (`src/main/java/`) and `frontend` (`frontend/`) flags.
+- Dashboard changes: `cd frontend && npm ci --ignore-scripts && npm run test -- --coverage && npm run build`
+  (what the `frontend` CI job runs, enforcing the 90% statements / 80% branches Vitest thresholds
+  and uploading `frontend/coverage/lcov.info` to Codecov under the `frontend` flag, plus
+  `npm audit`).
 - Docs-site changes (`website/`, or text inside the `docs:*:start/end` markers of `README.md`,
   `CONTRIBUTING.md` or `docs/ARCHITECTURE.md`, which the site includes):
   `cd website && npm ci && npm run build`. Links inside the included regions are absolute GitHub

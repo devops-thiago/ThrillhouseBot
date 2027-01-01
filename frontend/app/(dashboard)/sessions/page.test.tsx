@@ -437,6 +437,100 @@ describe('SessionsPage', () => {
     expect(screen.getByRole('button', { name: '← Previous' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next →' })).toBeDisabled();
   });
+
+  it('closes the detail drawer via Close button and overlay click, and pages back to previous', async () => {
+    const sessions = vi.fn().mockResolvedValue(listPage({ total: 45 }));
+    vi.mocked(api).mockReturnValue({
+      sessions,
+      session: vi.fn().mockResolvedValue(mockSessionDetail),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<SessionsPage />);
+    await screen.findByText('Page 1 of 3');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next →' }));
+    await screen.findByText('Page 2 of 3');
+    await userEvent.click(screen.getByRole('button', { name: '← Previous' }));
+    await screen.findByText('Page 1 of 3');
+
+    await userEvent.click(screen.getByRole('button', { name: 'View' }));
+    await screen.findByRole('heading', { name: 'Session #1' });
+
+    // Clicking inside the panel keeps it open.
+    await userEvent.click(screen.getByRole('heading', { name: 'Session #1' }));
+    expect(screen.getByRole('heading', { name: 'Session #1' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('heading', { name: 'Session #1' })).not.toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get('id')).toBeNull();
+
+    // Clicking the backdrop overlay also closes the drawer.
+    await userEvent.click(screen.getByRole('button', { name: 'View' }));
+    const heading = await screen.findByRole('heading', { name: 'Session #1' });
+    const overlay = heading.parentElement!.parentElement!.parentElement!;
+    await userEvent.click(overlay);
+    expect(screen.queryByRole('heading', { name: 'Session #1' })).not.toBeInTheDocument();
+  });
+
+  it('renders unpriced sessions, running fallback, suggestions, missing output and invalid JSON', async () => {
+    const unpricedRow = {
+      ...mockSessions[0],
+      id: 9,
+      model: '',
+      status: 'running',
+      pricingMissing: true,
+    };
+    vi.mocked(api).mockReturnValue({
+      sessions: vi.fn().mockResolvedValue({ sessions: [unpricedRow], total: 1, page: 0, size: 20 }),
+      session: vi.fn().mockResolvedValue({
+        ...mockSessionDetail,
+        id: 9,
+        model: '',
+        pricingMissing: true,
+        aiResponseJson: JSON.stringify({
+          findings: [
+            {
+              risk: 'high',
+              file: 'src/app.ts',
+              line: 12,
+              title: 'Check null',
+              description: 'Guard before dereference.',
+              suggestion_old: 'x.foo()',
+              suggestion_new: 'x?.foo()',
+            },
+          ],
+        }),
+      }),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<SessionsPage />);
+    await screen.findByText('no pricing');
+    expect(screen.getByText('⏳')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'View' }));
+    await screen.findByText('unknown — no pricing configured for this model');
+    expect(screen.getByText('Check null')).toBeInTheDocument();
+    expect(screen.getByText(/- x\.foo\(\)/)).toBeInTheDocument();
+  });
+
+  it('handles missing and malformed aiResponseJson gracefully in the detail drawer', async () => {
+    await openDetail({ ...mockSessionDetail, aiResponseJson: null });
+    expect(screen.getByText(/No model output was stored for this session\./)).toBeInTheDocument();
+
+    cleanup();
+    await openDetail({ ...mockSessionDetail, aiResponseJson: '{not-valid-json' });
+    expect(screen.getByText('{not-valid-json')).toBeInTheDocument();
+  });
+
+  it('shows a fallback error message when the list API rejects with a non-Error value', async () => {
+    vi.mocked(api).mockReturnValue({
+      sessions: vi.fn().mockRejectedValue('boom'),
+      session: vi.fn().mockResolvedValue(mockSessionDetail),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<SessionsPage />);
+    await screen.findByText(/Could not load sessions: Failed to load sessions/);
+  });
 });
 
 describe('SessionsPage installation filter', () => {
