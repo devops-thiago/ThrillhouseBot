@@ -1839,15 +1839,17 @@ and its sessions are flagged "no pricing" in the dashboard instead of showing
 <!-- docs:repository-instructions:start -->
 ## Repository instructions
 
-Add a `.github/thrillhousebot.md` file to a repository to guide its reviews:
+Add a `.github/thrillhousebot.md` file to a repository to guide its reviews.
+The file holds that repository's own rules, in its own words. An example for a
+web shop:
 
 ```markdown
-## Review Priorities
+## Review priorities
 1. Payment calculations must be exact; flag any floating-point usage
 2. All DB queries must use the repository pattern, never raw SQL
 
-## Known Gotchas
-- The `price` field in Product is in cents, not dollars
+## Conventions of this code base
+- Timestamps are stored in UTC; flag code that reads the server's local time
 ```
 
 Fallback chain: `.github/thrillhousebot.md` → `.github/copilot-instructions.md` → `CLAUDE.md` → `AGENTS.md` → `AGENT.md`
