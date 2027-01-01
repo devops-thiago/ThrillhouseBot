@@ -75,7 +75,7 @@ public class ReviewCiReadings {
     try {
       return CompletableFuture.supplyAsync(
           GitHubWriteBudget.carrying(() -> resolve(auth, req)), reviewExecutor);
-    } catch (RejectedExecutionException shuttingDown) {
+    } catch (RejectedExecutionException _) {
       return CompletableFuture.supplyAsync(() -> resolve(auth, req), Runnable::run);
     }
   }
