@@ -436,6 +436,21 @@ class WithheldFileRulesTest {
   }
 
   @Test
+  void aPasswordInAUrlIsACredentialAndAUrlWithoutOneIsNot() {
+    var env =
+        CredentialFiles.added(
+            ".env",
+            "API_URL=https://api.internal:8443/v1\nCACHE_URL=redis://app:${CACHE_PASSWORD}@cache/0\n"
+                + "DATABASE_URL=postgres://app:sunshine@db/orders");
+
+    var findings = raised(false, env);
+
+    assertEquals(1, findings.size());
+    assertEquals(3, findings.getFirst().line());
+    assertFalse(findings.toString().contains("sunshine"));
+  }
+
+  @Test
   void theRulesFindingStaysOpenWhenALineASecretRuleReportsIsAdded() {
     var scan = scan(true);
     var password = "DB_PASSWORD=" + fake.genericSecret(14);
