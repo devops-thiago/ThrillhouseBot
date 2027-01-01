@@ -7,7 +7,10 @@ and how to go back. It covers every release so far, and each new release up to
 1.0.0 adds its part.
 
 [CHANGELOG.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/CHANGELOG.md)
-has the full notes of each release. What a release may change is in
+has the full notes of each release. Each release's notes start with what changes
+for an existing installation: new or renamed settings, changed defaults and
+database changes. New settings default to the previous behaviour unless the
+notes say otherwise. What a release may change is in
 [Versioning and support](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/VERSIONING.md).
 
 ## Supported starting versions

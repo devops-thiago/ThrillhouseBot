@@ -18,9 +18,9 @@ part you agree to uphold it.
 You need Java 25 or later, Node.js 22 or later for the dashboard, and Docker for
 native builds. Maven comes with the wrapper (`./mvnw`).
 
-[Getting started](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/GITHUB_APP_SETUP.md) covers cloning and
-credentials, and [Development](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/DEVELOPMENT.md) covers dev mode and
-webhook forwarding. To work on the
+The [README quick start](https://github.com/devops-thiago/ThrillhouseBot#quick-start)
+covers cloning and credentials, and
+[Development](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/DEVELOPMENT.md) covers dev mode and webhook forwarding. To work on the
 dashboard with hot reload:
 
 ```bash

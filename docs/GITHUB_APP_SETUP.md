@@ -1,58 +1,11 @@
-# Getting started
-
-## Quick start
-
-### Prerequisites
-
-- [Docker and Docker Compose](https://docs.docker.com/compose/install/)
-- An API key for any [OpenAI-compatible provider](PROVIDERS.md#provider-support)
-
-### 1. Create the GitHub App
-
-Follow [GitHub App setup](#github-app-setup) below. You get an App ID, a
-private key, a webhook secret and an OAuth client ID and secret.
-
-### 2. Clone and configure
-
-```bash
-git clone https://github.com/devops-thiago/ThrillhouseBot.git && cd ThrillhouseBot
-cp .env.example .env
-```
-
-Fill in `.env`:
-
-| Variable | Value |
-|---|---|
-| `GITHUB_APP_ID` | GitHub App settings → About |
-| `GITHUB_PRIVATE_KEY` | The `.pem` from generating a private key, on one line with newlines as `\n`, unquoted |
-| `GITHUB_WEBHOOK_SECRET` | The webhook secret you set |
-| `GITHUB_CLIENT_ID` | App settings → Identifying and authorizing users |
-| `GITHUB_CLIENT_SECRET` | App settings → Identifying and authorizing users |
-| `DASHBOARD_SESSION_KEY` | Generate one with `openssl rand -base64 32`. Required whenever `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set |
-| `AI_API_KEY` | Your AI provider's API key |
-
-### 3. Start the bot
-
-```bash
-docker compose up -d
-```
-
-This starts the bot and a PostgreSQL database. The bot listens on
-`http://localhost:8080`; put your reverse proxy in front of it. The Compose
-file sets `ALLOW_PLAIN_HTTP=true` for that layout; without a proxy, give the
-bot a certificate instead (see [TLS](CONFIGURATION_GUIDE.md#tls)). Set `DB_USER`
-and `DB_PASSWORD` in `.env` before you expose the database, or `DATABASE_URL`
-to use a managed PostgreSQL. The server has to be PostgreSQL 16 or later: the
-bot refuses to start against an older one.
-
-## GitHub App setup
+# GitHub App setup
 
 Create the GitHub App before starting the bot; its credentials go in `.env`.
 A self-hosted instance signs API calls with your own App private key and
 receives webhooks from GitHub on your host, so each deployment creates its own
 GitHub App.
 
-### Option A: manifest install (recommended)
+## Option A: manifest install (recommended)
 
 1. Open the hosted installer at
    [devops-thiago.github.io/ThrillhouseBot/install.html](https://devops-thiago.github.io/ThrillhouseBot/install.html),
@@ -139,7 +92,7 @@ GitHub App.
 > detects the URL and builds the manifest for you. It has the same optional
 > fields; left empty, its GitHub address is the one the bot is configured with.
 
-### Option B: manual registration
+## Option B: manual registration
 
 | Setting | Value |
 |---|---|
@@ -160,7 +113,7 @@ cannot resolve its own threads or run `/fix`; change it under **Settings → Dev
 settings → GitHub Apps → your app → Permissions & events → Repository
 permissions**, then accept the new permission on each installation.
 
-### Public webhook, private dashboard
+## Public webhook, private dashboard
 
 In a homelab or private-network setup you do not need to expose the dashboard on
 the public internet:

@@ -3204,8 +3204,13 @@ for an earlier close.
   reading inline Markdown. Each one so far was got around by something read before it (a table
   cell, an address in angle brackets, a link's destination). A new way around the rules is
   closed by refusing more lines, not by reading more of them.
-- Update `README.md`, `.env.example` and `docs/` in the same PR when operator-visible behavior or
-  configuration changes. A new config key also goes through `ThrillhouseConfig` and, if it has a
+- `README.md` is a short landing page: what the bot is, who it is for, the quick start, a few
+  examples and tables that link to `docs/`. Reference text goes in the `docs/` file for its
+  topic, not in the README. Releases already published link to
+  `github.com/devops-thiago/ThrillhouseBot#<section>`, so the README's documentation tables keep an
+  `<a id="...">` for each section that moved; leave those in place when you edit the tables.
+- Update `.env.example` and `docs/` in the same PR when operator-visible behavior or
+  configuration changes, and `README.md` when the change touches what it says. A new config key also goes through `ThrillhouseConfig` and, if it has a
   valid range, `StartupConfigValidator`.
 - `docs/GITHUB_ENTERPRISE.md` (also a docs-site page) is the GitHub-side setup for an organization.
   Update it when the supported GitHub hosts, the app's permissions or events, the installer's
