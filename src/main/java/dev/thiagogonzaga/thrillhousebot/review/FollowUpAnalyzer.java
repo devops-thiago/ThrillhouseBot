@@ -1670,7 +1670,7 @@ public class FollowUpAnalyzer {
    */
   record ConversationDecline(String naming, String reason) {}
 
-  private record DirectiveSpan(boolean clear, int firstLine, int lastLine, int at) {}
+  private record DirectiveSpan(boolean clear, int firstLine, int wordLine, int lastLine, int at) {}
 
   /**
    * All {@code resolved} and {@code declined} directives in one PR conversation comment. Each
@@ -1760,6 +1760,7 @@ public class FollowUpAnalyzer {
           new DirectiveSpan(
               clear,
               lineAt(lineStarts, at),
+              lineAt(lineStarts, matches.end() - 1),
               namingLine(text, lines, lineStarts, matches.end()),
               at));
     }
@@ -1792,11 +1793,14 @@ public class FollowUpAnalyzer {
    * @param read whether it is a directive; {@code false} for a line that opens with the word and
    *     goes on with a {@code path:line}, as a directive would, but not right after the mention
    * @param naming its own line(s) as {@link #namingText}
+   * @param wrapped a {@code ?}-ending line wrapped below a bare {@code resolved}, as {@link
+   *     #namingText}, checked ahead of {@code others} only when it names a finding on record; empty
+   *     otherwise
    * @param others the lines below it up to the next directive: for {@code declined} its reason, for
    *     {@code resolved} more lines it names findings on, which for the comment's first one are
    *     also those above every directive
    */
-  record DirectiveUse(String word, boolean read, String naming, String others) {}
+  record DirectiveUse(String word, boolean read, String naming, String wrapped, String others) {}
 
   /**
    * Every directive in {@code body}, or, in a comment with none, the lines meant as one that no
@@ -1810,19 +1814,58 @@ public class FollowUpAnalyzer {
     if (spans.isEmpty()) {
       return listUnderMention(text, botIdentity);
     }
-    var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
+    var written = blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE));
+    var writtenLines = List.of(written.split("\n", -1));
+    var above = String.join("\n", writtenLines.subList(0, spans.getFirst().firstLine()));
     var uses = new ArrayList<DirectiveUse>();
     for (var i = 0; i < spans.size(); i++) {
-      var naming = namingText(ownNaming(text, lineStarts, spans, i));
-      var below = linesBelow(lines, spans, i);
-      if (spans.get(i).clear()) {
-        uses.add(new DirectiveUse(CLEAR_WORD, true, naming, namingText(above + "\n" + below)));
+      var span = spans.get(i);
+      var raw = ownNaming(written, lineStarts, spans, i);
+      var below = linesBelow(writtenLines, spans, i);
+      if (span.clear()) {
+        // Only a question line wrapped after a bare resolved leaves naming, into wrapped, so
+        // DirectiveFeedback.lineOf uses it ahead of others only when it names a finding on record
+        // and skips unmatched questions while declarative wrapped lines stay in naming (#1924).
+        // Fenced blocks and blockquotes are blanked over the whole comment before slicing so a
+        // fence opening on the wrapped line cannot split across raw and below.
+        var split = nthLineFeed(raw, span.wordLine() - span.firstLine() + 1);
+        var naming = raw;
+        var wrapped = "";
+        if (split >= 0 && raw.substring(split + 1).stripTrailing().endsWith("?")) {
+          naming = raw.substring(0, split);
+          wrapped = MarkdownProse.withCodeSpans(raw.substring(split + 1)).strip();
+        }
+        uses.add(
+            new DirectiveUse(
+                CLEAR_WORD,
+                true,
+                MarkdownProse.withCodeSpans(naming),
+                wrapped,
+                MarkdownProse.withCodeSpans(above + "\n" + below)));
         above = "";
       } else {
-        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, namingText(below)));
+        uses.add(
+            new DirectiveUse(
+                DECLINE_WORD,
+                true,
+                MarkdownProse.withCodeSpans(raw),
+                "",
+                MarkdownProse.withCodeSpans(below)));
       }
     }
     return uses;
+  }
+
+  /** Index of the {@code count}-th line feed in {@code text}, or -1 when there are fewer. */
+  private static int nthLineFeed(String text, int count) {
+    int pos = -1;
+    for (var n = 0; n < count; n++) {
+      pos = text.indexOf('\n', pos + 1);
+      if (pos < 0) {
+        return -1;
+      }
+    }
+    return pos;
   }
 
   /**
@@ -1878,7 +1921,7 @@ public class FollowUpAnalyzer {
         ? List.of()
         : List.of(
             new DirectiveUse(
-                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
+                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), "", ""));
   }
 
   /**

@@ -262,6 +262,9 @@ final class DirectiveFeedback {
   /** The open findings the next review acts on. */
   private final Set<Known> matched = new LinkedHashSet<>();
 
+  /** Each directive's own line, as {@link #lineOf} resolves it for a {@code resolved} one. */
+  private final List<String> directiveLines = new ArrayList<>();
+
   private final Map<Known, Offer> offers = new LinkedHashMap<>();
   private final Map<Part, Set<String>> lists = new EnumMap<>(Part.class);
   private final StringBuilder reply = new StringBuilder();
@@ -304,7 +307,7 @@ final class DirectiveFeedback {
     }
     var feedback = new DirectiveFeedback(body, botIdentity, rows);
     feedback.match();
-    feedback.uses.forEach(feedback::answer);
+    feedback.answerAll();
     return Optional.of(feedback.render());
   }
 
@@ -348,14 +351,32 @@ final class DirectiveFeedback {
     }
   }
 
+  /** Resolves each directive's own line before answering, so {@link #isMatchedBy} sees them all. */
+  private void answerAll() {
+    var othersByUse =
+        uses.stream()
+            .map(use -> use.others().lines().map(String::stripTrailing).distinct().toList())
+            .toList();
+    for (var i = 0; i < uses.size(); i++) {
+      var use = uses.get(i);
+      directiveLines.add(
+          RESOLVED.equals(use.word())
+              ? lineOf(use.naming(), use.wrapped(), othersByUse.get(i))
+              : use.naming());
+    }
+    for (var i = 0; i < uses.size(); i++) {
+      answer(uses.get(i), directiveLines.get(i), othersByUse.get(i));
+    }
+  }
+
   /**
    * Answers a directive: its own line in full, by what is on record at the first place it names,
    * and every other place and line by no more than {@link #answerAside}. For a {@code resolved} one
-   * whose line gives no place, the first line of its text that gives one stands for it.
+   * whose line gives no place, a {@code ?}-ending line wrapped below it that names a finding on
+   * record, or else the first line of its text that gives a place and is not a question naming no
+   * finding on record, stands for it.
    */
-  private void answer(FollowUpAnalyzer.DirectiveUse use) {
-    var others = use.others().lines().map(String::stripTrailing).distinct().toList();
-    var text = RESOLVED.equals(use.word()) ? lineOf(use.naming(), others) : use.naming();
+  private void answer(FollowUpAnalyzer.DirectiveUse use, String text, List<String> others) {
     var places = placesOn(text);
     var named = FollowUpAnalyzer.firstPlaceIn(text);
     var offer = new Offer(use.read() ? Part.OTHER_TITLE : Part.LISTED, use.word());
@@ -378,18 +399,29 @@ final class DirectiveFeedback {
   }
 
   /**
-   * The line that names the finding of a {@code resolved} directive: its own, or, when that gives
-   * no place, the first of {@code others} that opens with one, or else has a finding at one.
+   * The line that names the finding of a {@code resolved} directive: its own, or a {@code ?}-ending
+   * line wrapped below a bare one when it names a finding on record, or else the first of {@code
+   * others} that opens with a place or has a finding at one, skipping lines ending in {@code ?}
+   * unless they name a finding on record.
    */
-  private String lineOf(String own, List<String> others) {
+  private String lineOf(String own, String wrapped, List<String> others) {
     if (FollowUpAnalyzer.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
       return own;
     }
-    return others.stream()
+    if (namesKnown(wrapped)) {
+      return wrapped;
+    }
+    var statements =
+        others.stream().filter(line -> !line.endsWith("?") || namesKnown(line)).toList();
+    return statements.stream()
         .filter(DirectiveFeedback::opensWithAPlace)
         .findFirst()
-        .or(() -> others.stream().filter(line -> !placesOn(line).isEmpty()).findFirst())
+        .or(() -> statements.stream().filter(line -> !placesOn(line).isEmpty()).findFirst())
         .orElse(own);
+  }
+
+  private boolean namesKnown(String line) {
+    return onRecord.stream().anyMatch(known -> known.isNamedOn(line));
   }
 
   private static boolean opensWithAPlace(String line) {
@@ -465,7 +497,7 @@ final class DirectiveFeedback {
         .filter(matched::contains)
         .anyMatch(
             known ->
-                uses.stream().noneMatch(use -> known.isNamedOn(use.naming()))
+                directiveLines.stream().noneMatch(known::isNamedOn)
                     || text.substring(known.endIn(text))
                         .codePoints()
                         .noneMatch(Character::isLetter));
