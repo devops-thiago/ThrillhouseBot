@@ -207,10 +207,10 @@ final class CredentialRedactions {
 
   /**
    * The password of a URL with a {@code /}, {@code ?} or {@code #} in it that is not encoded. What
-   * stands before the first of them is the group {@code port}, since a port ends there.
+   * stands before the first of them is group 1, since a port ends there.
    */
   private static final Pattern RAW_URL_PASSWORD =
-      Pattern.compile("(?<port>[^\\s\"'`/?#@]{1,1000}+)[/?#][^\\s\"'`@]{0,1000}+(?=@)");
+      Pattern.compile("([^\\s\"'`/?#@]{1,1000}+)[/?#][^\\s\"'`@]{0,1000}+(?=@)");
 
   private static final Pattern PORT = Pattern.compile("\\d{1,5}+");
 
@@ -477,7 +477,7 @@ final class CredentialRedactions {
       return encoded.group();
     }
     var raw = RAW_URL_PASSWORD.matcher(line).region(start, line.length());
-    return raw.lookingAt() && !isPort(raw.group("port")) && !raw.group().contains("://")
+    return raw.lookingAt() && !isPort(raw.group(1)) && !raw.group().contains("://")
         ? raw.group()
         : "";
   }
