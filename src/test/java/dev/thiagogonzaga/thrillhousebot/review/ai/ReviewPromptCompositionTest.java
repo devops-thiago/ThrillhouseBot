@@ -55,7 +55,6 @@ class ReviewPromptCompositionTest {
   private static final String CORE_PREFIX =
       PrReviewPrompts.CORE_IDENTITY
           + PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY
-          + PrReviewPrompts.CORE_SELF_CHECK
           + "What to review:\n"
           + PrReviewPrompts.DIMENSION_FUNCTIONAL_CORRECTNESS
           + PrReviewPrompts.DIMENSION_SECURITY

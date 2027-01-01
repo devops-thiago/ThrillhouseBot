@@ -510,6 +510,7 @@ class AiServicePromptRenderingTest {
               .data("projectStack", inputs.projectStack())
               .data("relatedTests", inputs.relatedTests())
               .data("previousFindings", inputs.previousFindings())
+              .data("previousFindingsRules", inputs.previousFindingsRules())
               .data("repoInstructions", inputs.repoInstructions())
               .render();
       assertEquals(expected, userText(request));

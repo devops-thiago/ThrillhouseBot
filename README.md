@@ -632,7 +632,7 @@ turn when the bot stopped is not run again.
 ### Dimension routing
 
 Every review call carries a system prompt made of a core plus ten review
-dimension blocks, about 11,000 tokens. With
+dimension blocks, about 5,700 tokens. With
 `REVIEW_DIMENSION_ROUTING_ENABLED=true`, each call carries only the blocks its
 files can use. The router reads each file's kind (documentation, configuration
 or infrastructure, script, source, test) and probes its patch for API or list
@@ -642,13 +642,13 @@ gets the union. The verifier's dimension rules follow the files its candidates
 are in. Each call's choice is logged at INFO with the file that brought each
 block in.
 
-In measurements, a documentation-only call drops about 27% of the prompt, a
-source-only call 19–22% and a configuration-only call 17%; a call mixing source,
+In measurements, a documentation-only call drops about 52% of the prompt, a
+source-only call 36–44% and a configuration-only call 32%; a call mixing source,
 tests, configuration and documentation carries every block. The budget planner
 sizes batches from the PR's routed prompt, so a PR with no configuration, test
 or API code fits more diff per call. Every routed prompt opens with the same
-~7,000-token core, so a provider's prompt cache still matches across batches and
-reviews. With routing off, the prompts are unchanged from earlier releases.
+core of about 1,100 tokens, so a provider's prompt cache can still match that
+part across batches and reviews.
 
 ### Model routing and fallback
 
@@ -728,9 +728,11 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
   window. To go beyond 128k on a large-context model, raise both. Startup logs a
   warning when the cap lowers your budget.
 - **The review prompt has to fit too.** What a call may use is
-  `max-input-tokens × token-safety-margin − output-buffer-tokens`, and the fixed
-  review prompt takes about 13,000 tokens of it before any diff. A 128k model
-  with 96,000 tokens reserved for output keeps 19,200, which is too little. See
+  `max-input-tokens × token-safety-margin − output-buffer-tokens`. The fixed
+  review prompt takes about 7,000 tokens of it, and the bot sets aside 35% more,
+  plus the rules for previous findings, before any diff. A 128k model with
+  105,000 tokens reserved for output keeps 10,200 at the default margin of 0.9:
+  the prompt fits, but nothing is left for the diff. See
   [Startup checks](https://github.com/devops-thiago/ThrillhouseBot#startup-checks)
   for the warning.
 - **`context-tokens` is the window.** On a shared window the provider charges
@@ -2191,16 +2193,17 @@ An input budget too small for the review prompt does not stop the start, but it
 logs a warning, because reviews on it can skip files or the whole review call.
 At startup the bot measures its fixed review prompt, with no pull request in it
 and without calling the model. It warns when that prompt, plus what it sets
-aside of the budget for previous findings (25%) and the description (10%),
-leaves nothing for the diff. The 10% is an allowance, not a limit: the review
-call carries the description whole, so a longer one takes more. The warning
-names the model, the tokens left for input, the size of the prompt and the
-settings the budget comes from with their values. More than one may need to
-change. Unless the model has a separate output budget, the bot does not start
-with an output buffer below `REVIEW_CONCISE_MAX_OUTPUT_TOKENS` or the model's
-`max-output-tokens`. `AI_ROUTING_LOW_RISK_MODEL` and `AI_FALLBACK_MODEL` are
-sent prompts sized for `AI_MODEL`, so each gets the warning too. With
-`REVIEW_MAX_INPUT_TOKENS=0` there is no budget and no check.
+aside for previous findings (25% of the budget and the rules sent with them)
+and the description (10%), leaves nothing for the diff. The 10% is an
+allowance, not a limit: the review call carries the description whole, so a
+longer one takes more. The warning names the model, the tokens left for input,
+the size of the prompt and the settings the budget comes from with their
+values. More than one may need to change. Unless the model has a separate
+output budget, the bot does not start with an output buffer below
+`REVIEW_CONCISE_MAX_OUTPUT_TOKENS` or the model's `max-output-tokens`.
+`AI_ROUTING_LOW_RISK_MODEL` and `AI_FALLBACK_MODEL` are sent prompts sized for
+`AI_MODEL`, so each gets the warning too. With `REVIEW_MAX_INPUT_TOKENS=0`
+there is no budget and no check.
 
 ### TLS
 
