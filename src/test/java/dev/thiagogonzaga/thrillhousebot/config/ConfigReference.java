@@ -66,8 +66,8 @@ import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
 
 /**
- * Builds the configuration reference ({@code docs/CONFIGURATION.md}) and the README's most-used
- * settings table from the two places configuration is declared: the {@link ThrillhouseConfig}
+ * Builds the configuration reference ({@code docs/CONFIGURATION.md}) and the configuration guide's
+ * most-used settings table from the two places configuration is declared: the {@link ThrillhouseConfig}
  * mapping, read through SmallRye's own mapping metadata for names, types and defaults, and {@code
  * application.properties}, which gives most keys a short environment alias and may override the
  * mapping default.
@@ -84,7 +84,7 @@ final class ConfigReference {
       Path.of("src/main/java/dev/thiagogonzaga/thrillhousebot/config/ThrillhouseConfig.java");
   static final Path PROPERTIES = Path.of("src/main/resources/application.properties");
   static final Path REFERENCE = Path.of("docs/CONFIGURATION.md");
-  static final Path README = Path.of("README.md");
+  static final Path GUIDE = Path.of("docs/CONFIGURATION_GUIDE.md");
 
   static final String ESSENTIALS_START = "<!-- config-reference:essentials:start -->";
   static final String ESSENTIALS_END = "<!-- config-reference:essentials:end -->";
@@ -92,7 +92,7 @@ final class ConfigReference {
   static final String REGENERATE =
       "./mvnw test -Dtest=ConfigReferenceTest -Dconfig-reference.write=true";
 
-  /** The variables the README's short table lists, in that order. */
+  /** The variables the guide's short table lists, in that order. */
   static final List<String> ESSENTIALS =
       List.of(
           "AI_API_KEY",
@@ -725,7 +725,7 @@ final class ConfigReference {
     return out.toString();
   }
 
-  /** The README's most-used settings table, the text between the essentials markers. */
+  /** The guide's most-used settings table, the text between the essentials markers. */
   static String renderEssentials(Reference reference) {
     var out = new StringBuilder("\n\n| Variable | Purpose | Default |\n|---|---|---|\n");
     for (var variable : ESSENTIALS) {
@@ -744,15 +744,15 @@ final class ConfigReference {
     return out.append('\n').toString();
   }
 
-  /** {@code readme} with the text between the essentials markers replaced. */
-  static String spliceEssentials(String readme, String essentials) {
-    var start = readme.indexOf(ESSENTIALS_START);
-    var end = readme.indexOf(ESSENTIALS_END);
+  /** {@code guide} with the text between the essentials markers replaced. */
+  static String spliceEssentials(String guide, String essentials) {
+    var start = guide.indexOf(ESSENTIALS_START);
+    var end = guide.indexOf(ESSENTIALS_END);
     if (start < 0 || end < start) {
-      throw new IllegalStateException("README.md has no " + ESSENTIALS_START + " block");
+      throw new IllegalStateException(GUIDE + " has no " + ESSENTIALS_START + " block");
     }
-    return readme.substring(0, start + ESSENTIALS_START.length())
+    return guide.substring(0, start + ESSENTIALS_START.length())
         + essentials
-        + readme.substring(end);
+        + guide.substring(end);
   }
 }

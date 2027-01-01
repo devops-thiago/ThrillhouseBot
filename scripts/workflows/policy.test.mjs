@@ -429,9 +429,12 @@ test('the native builder image is pinned to one digest in the pom and the multis
   assert.equal(dockerfile, pom);
 });
 
-test('the README verification commands name the release workflow and anchor the identity', () => {
-  const readme = read('README.md');
-  const section = readme.slice(readme.indexOf('## Verifying a release'), readme.indexOf('## Operations'));
+test('the documented verification commands name the release workflow and anchor the identity', () => {
+  const doc = read('docs/RELEASE_ARTIFACTS.md');
+  const start = doc.indexOf('## Verifying a release');
+  const end = doc.indexOf('## Container images');
+  assert.ok(start >= 0 && end > start, 'docs/RELEASE_ARTIFACTS.md has no "Verifying a release" section before "Container images"');
+  const section = doc.slice(start, end);
   const patterns = [...section.matchAll(/--certificate-identity-regexp='([^']+)'/g)].map((match) => match[1]);
   assert.ok(patterns.length > 0);
   for (const pattern of patterns) {

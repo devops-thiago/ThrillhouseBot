@@ -32,7 +32,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Keeps {@code docs/CONFIGURATION.md} and the README's most-used settings table equal to what
+ * Keeps {@code docs/CONFIGURATION.md} and the guide's most-used settings table equal to what
  * {@link ConfigReference} generates from the config mapping and {@code application.properties}. Run
  * with {@code -Dconfig-reference.write=true} to rewrite both files instead of failing.
  */
@@ -55,19 +55,20 @@ class ConfigReferenceTest {
   }
 
   @Test
-  void readmeMostUsedSettingsMatchTheReference() throws IOException {
-    var readme = Files.readString(ConfigReference.README, StandardCharsets.UTF_8);
+  void guideMostUsedSettingsMatchTheReference() throws IOException {
+    var guide = Files.readString(ConfigReference.GUIDE, StandardCharsets.UTF_8);
     var expected =
         ConfigReference.spliceEssentials(
-            readme, ConfigReference.renderEssentials(ConfigReference.load()));
+            guide, ConfigReference.renderEssentials(ConfigReference.load()));
     if (WRITE) {
-      Files.writeString(ConfigReference.README, expected, StandardCharsets.UTF_8);
-      readme = expected;
+      Files.writeString(ConfigReference.GUIDE, expected, StandardCharsets.UTF_8);
+      guide = expected;
     }
     assertEquals(
         expected,
-        readme,
-        "The README's most-used settings table is out of date. Regenerate it with "
+        guide,
+        ConfigReference.GUIDE
+            + "'s most-used settings table is out of date. Regenerate it with "
             + ConfigReference.REGENERATE);
   }
 
@@ -327,7 +328,7 @@ class ConfigReferenceTest {
 
   @Test
   void essentialsAreSplicedBetweenTheMarkers() {
-    var readme =
+    var guide =
         "a\n"
             + ConfigReference.ESSENTIALS_START
             + "\nold\n"
@@ -340,7 +341,7 @@ class ConfigReferenceTest {
             + "\nnew\n"
             + ConfigReference.ESSENTIALS_END
             + "\nb",
-        ConfigReference.spliceEssentials(readme, "\nnew\n"));
+        ConfigReference.spliceEssentials(guide, "\nnew\n"));
     assertThrows(IllegalStateException.class, () -> ConfigReference.spliceEssentials("a", "x"));
   }
 }

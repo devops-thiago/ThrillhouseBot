@@ -3,11 +3,11 @@ import { dirname, resolve } from "node:path";
 import { visit } from "unist-util-visit";
 
 /**
- * Includes Markdown from another file, so repo files like README.md stay the
+ * Includes Markdown from another file, so repo files like docs/COMMANDS.md stay the
  * single source of truth for content that also renders on the docs site.
  *
  * Usage in a page (must be an HTML comment on its own line):
- *   <!-- include: ../../../../README.md#commands -->
+ *   <!-- include: ../../../../docs/COMMANDS.md#commands -->
  *
  * With `#section`, only the content between these markers in the source file
  * is included:

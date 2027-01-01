@@ -5,8 +5,10 @@ description: The most-used settings and the features they control.
 
 ## Environment variables
 
-<!-- include: ../../../../README.md#configuration -->
+<!-- include: ../../../../docs/CONFIGURATION_GUIDE.md#configuration -->
 
-<!-- include: ../../../../README.md#repository-configuration -->
+<!-- include: ../../../../docs/CONFIGURATION_GUIDE.md#repository-instructions -->
 
-<!-- include: ../../../../README.md#pr-labels -->
+<!-- include: ../../../../docs/CONFIGURATION_GUIDE.md#repository-configuration -->
+
+<!-- include: ../../../../docs/CONFIGURATION_GUIDE.md#pr-labels -->
