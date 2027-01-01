@@ -27,7 +27,7 @@
              quarkus-github-api it pulls. -->
         <quarkus-github-app.version>3.0.0</quarkus-github-app.version>
         <!-- Keep in lockstep with the prometheus-metrics version opentelemetry-exporter-prometheus ships -->
-        <prometheus-metrics.version>1.8.0</prometheus-metrics.version>
+        <prometheus-metrics.version>1.10.0</prometheus-metrics.version>
         <skipITs>true</skipITs>
         <!-- JUnit tag filters for surefire; the eval profile flips them to run PromptEvalTest -->
         <surefire.groups></surefire.groups>

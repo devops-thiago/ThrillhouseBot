@@ -298,6 +298,18 @@ class CredentialRedactionsTest {
   }
 
   @Test
+  void aCredentialOfAFileTheScanSkipsIsHiddenWithoutAFinding() {
+    var name = "src/fixtures/.env";
+    var line = "GITHUB_TOKEN=" + fake.githubToken();
+    var response = ReviewResponse.builder().findings(List.of(quoting(name, line))).build();
+    var merged =
+        new SecurityScan(true, false, 3.5, List.of("**/fixtures/**"))
+            .merge(response, context(file(name, '+', line)), BOT);
+    assertEquals(1, merged.findings().size());
+    assertFalse(merged.toString().contains(line));
+  }
+
+  @Test
   void aFileNamedLikeAnExtensionIsNoProgram() {
     var value = fake.genericSecret(12);
     assertFalse(shown("java", "password=" + value).contains(value));
@@ -492,6 +504,80 @@ class CredentialRedactionsTest {
     assertEquals(line, shown(name, line));
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    ".env, DATABASE_URL=postgres://app:, @db.internal:5432/orders",
+    ".env, 'CACHE_URL=\"redis://:', '@cache:6379/0\"'",
+    "src/Db.java, 'String url = \"mongodb://app:', '@a.internal,b.internal/orders\";'",
+    "README.md, 'Run `psql postgres://app:', '@db/orders` first.'",
+    "deploy.sh, git clone https://ci:, @git.example.org/app.git",
+    "app.yml, 'urls: amqp://one:changeme@a,amqp://two:', '@b/jobs'",
+  })
+  void aPasswordInAUrlIsHiddenAndItsLineIsStillFound(String name, String start, String end) {
+    for (var password :
+        List.of(fake.genericSecret(12), "sunshine", "k7Q", "p@ss:w0rd", "k7/Qz#4p?x", "20261231")) {
+      var line = start + password + end;
+      var anchor = shown(name, line);
+      assertTrue(anchor.startsWith(start + "[redacted: "), anchor);
+      assertTrue(anchor.endsWith(" chars]" + end), anchor);
+      assertFalse(anchor.contains(password), anchor);
+      assertTrue(RedactedAnchor.lineMatcher(anchor).test(line), anchor);
+    }
+  }
+
+  @Test
+  void aPasswordOfAUrlIsHiddenInTheRestOfTheReviewUnlessItIsAWord() {
+    var password = fake.genericSecret(12);
+    var text = "Rotate " + password + ": the postgres server accepts it.";
+    var response =
+        ReviewResponse.builder()
+            .summary(ReviewResponse.Summary.builder().overallAssessment(text).build())
+            .build();
+    var diff =
+        file(
+            ".env",
+            '-',
+            "DATABASE_URL=postgres://app:" + password + "@db/orders",
+            "TEST_URL=postgres://app:postgres@db/orders");
+    assertEquals(
+        "Rotate [redacted: "
+            + password.substring(0, 3)
+            + "…, 12 chars]: the postgres server accepts it.",
+        SecurityScan.disabled()
+            .withScrubbedSummary(response, List.of(diff))
+            .summary()
+            .overallAssessment());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "postgres://app:${DB_PASSWORD}@db/orders",
+        "postgres://$DB_USER:$DB_PASSWORD@db/orders",
+        "postgres://app:<password>@db/orders",
+        "postgres://user:password@db/orders",
+        "postgres://user:pass@db/orders",
+        "postgres://app:changeme@db/orders",
+        "postgres://{user}:{password}@{host}/orders",
+        "postgres://%s:%s@%s/orders",
+        "postgres://%(user)s:%(password)s@db/orders",
+        "postgres://app:***@db/orders",
+        "postgres://app:...@db/orders",
+        "postgres://app:{{ .Values.password }}@db/orders",
+        "postgres://app@db/orders",
+        "http://localhost:8080/users/me@example.org",
+        "http://localhost:8080?next=http://a/b@c",
+        "http://localhost:$PORT/users/me@example.org",
+        "http://[::1]:8080/@scope/package",
+        "docker://alpine:3.20@sha256:0a4eaa0eecf5f8c050e5bba433f58c052be7587ee8af3e8b3910ef9ab5fbe9f5",
+        "https://example.org/a:b@c",
+      })
+  void aUrlWithoutAPasswordOfItsOwnIsLeftAsItIs(String url) {
+    for (var name : List.of(".env", "README.md", "src/App.java")) {
+      assertEquals("see " + url, shown(name, "see " + url));
+    }
+  }
+
   @Test
   void aRemovedLineIsHiddenTooAndAWaivedOneIsNot() {
     var value = fake.genericSecret(20);
@@ -556,7 +642,11 @@ class CredentialRedactionsTest {
         "a=password-",
         "\"'",
         "/a",
-        "_auth="
+        "_auth=",
+        "://",
+        "://a:",
+        "://a:b@",
+        "://a:b/"
       })
   void aHostileLineIsReadInLinearTime(String unit) {
     var line = unit.repeat(200_000 / unit.length());

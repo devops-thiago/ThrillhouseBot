@@ -2561,10 +2561,16 @@ public class SecurityScan {
       return scrubbed.toString();
     }
 
-    /** Whether no letter or digit touches the run: a short value may be a part of longer words. */
+    /** Whether the run neither starts nor ends inside a word: a short value may be part of one. */
     private static boolean standsAlone(String text, int from, int to) {
-      return (from == 0 || !Character.isLetterOrDigit(text.charAt(from - 1)))
-          && (to == text.length() || !Character.isLetterOrDigit(text.charAt(to)));
+      return !insideWord(text, from) && !insideWord(text, to);
+    }
+
+    private static boolean insideWord(String text, int at) {
+      return at > 0
+          && at < text.length()
+          && Character.isLetterOrDigit(text.charAt(at - 1))
+          && Character.isLetterOrDigit(text.charAt(at));
     }
 
     private Redaction valueAt(String text, int at) {
