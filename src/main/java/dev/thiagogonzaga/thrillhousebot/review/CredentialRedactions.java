@@ -29,8 +29,9 @@ import java.util.stream.Stream;
  * <p>It reads more than the secret scan does, because it raises no finding: a false match here
  * hides one value in the review's text. Beside what {@link SecretScanner#scan} matches, it reads a
  * value assigned to a credential-named key without quotes ({@code DB_PASSWORD=…}, {@code
- * :_authToken=…}), the {@code password} entry of a {@code .netrc} line, and an npm token. Removed
- * and context lines are read too, since a finding can quote those as well.
+ * :_authToken=…}), the {@code password} entry of a {@code .netrc} line, the password in the user
+ * part of a URL, and an npm token. Removed and context lines are read too, since a finding can
+ * quote those as well.
  *
  * <p>A line kept out of the scan by {@link SecurityScan#ALLOW_SECRET_MARKER} is left alone here as
  * well: someone has said that it holds no secret.
@@ -193,6 +194,25 @@ final class CredentialRedactions {
       Pattern.compile(
           "\\s{0,20}+login\\s{1,20}+\\S{1,300}+\\s{1,20}+password\\s{1,20}+\\S{1,1000}+\\s{0,20}+");
 
+  /** A URL up to the password in its user part, or up to the port of one that has none. */
+  private static final Pattern URL_USER = Pattern.compile("://(?!\\[)[^\\s\"'`/?#@:]{0,200}+:");
+
+  /**
+   * The password of a URL, up to the last {@code @} before the host. An image reference ends its
+   * tag with an {@code @} too, before the digest.
+   */
+  private static final Pattern URL_PASSWORD =
+      Pattern.compile("[^\\s\"'`/?#]{1,1000}(?=@)(?!@sha\\d{3}:)");
+
+  /**
+   * The password of a URL with a {@code /}, {@code ?} or {@code #} in it that is not encoded. What
+   * stands before the first of them is the group {@code port}, since a port ends there.
+   */
+  private static final Pattern RAW_URL_PASSWORD =
+      Pattern.compile("(?<port>[^\\s\"'`/?#@]{1,1000}+)[/?#][^\\s\"'`@]{0,1000}+(?=@)");
+
+  private static final Pattern PORT = Pattern.compile("\\d{1,5}+");
+
   private static final Set<String> DATA_EXTENSIONS = Set.of("yaml", "yml", "json");
 
   private static final Pattern NETRC_FILE =
@@ -294,6 +314,7 @@ final class CredentialRedactions {
       List<SecurityScan.Redaction> redactions) {
     literals(line, entropyThreshold, redactions);
     netrcPasswords(line, style, redactions);
+    urlPasswords(line, redactions);
     if (style == AssignmentStyle.SETTINGS) {
       setting(line, redactions);
     }
@@ -359,6 +380,42 @@ final class CredentialRedactions {
               : SecretScanner.Names.SHOWN;
       addBare(value, 0, names, redactions);
     }
+  }
+
+  /**
+   * Adds the password of every URL with the marks around it, so a plain word is hidden in the URL
+   * and stays in the rest of the text, and alone where it is no word.
+   */
+  private static void urlPasswords(String line, List<SecurityScan.Redaction> redactions) {
+    Matcher user = URL_USER.matcher(line);
+    while (user.find()) {
+      var password = urlPassword(line, user.end());
+      if (!password.isEmpty() && !SecretScanner.isUrlPasswordStandIn(password)) {
+        var hidden = redaction(SecurityRule.GENERIC_SECRET, password);
+        redactions.add(
+            new SecurityScan.Redaction(
+                ":" + hidden.literal() + "@", ":" + hidden.replacement() + "@"));
+        if (password.length() >= SHORTEST) {
+          addWrittenOut(password, 0, SecretScanner.Names.SHOWN, redactions);
+        }
+      }
+    }
+  }
+
+  /** The password that starts at {@code start}, or nothing where a port does. */
+  private static String urlPassword(String line, int start) {
+    var encoded = URL_PASSWORD.matcher(line).region(start, line.length());
+    if (encoded.lookingAt()) {
+      return encoded.group();
+    }
+    var raw = RAW_URL_PASSWORD.matcher(line).region(start, line.length());
+    return raw.lookingAt() && !isPort(raw.group("port")) && !raw.group().contains("://")
+        ? raw.group()
+        : "";
+  }
+
+  private static boolean isPort(String value) {
+    return PORT.matcher(value).matches() || SecretScanner.isUrlPasswordStandIn(value);
   }
 
   private static void assignments(

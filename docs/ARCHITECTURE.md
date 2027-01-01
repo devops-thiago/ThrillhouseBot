@@ -408,8 +408,8 @@ marker (`SecurityScan.formatWaivers`). The note reuses the scan the merge ran
 `SecurityScan` also scrubs what the review writes, whatever those two settings say, and reads the
 files `REVIEW_SECURITY_SCAN_SKIPPED_FILES` excludes from the rules for it.
 `CredentialRedactions` collects the credentials of the patches, reading more forms than the rules
-do since it raises nothing: values without quotes in configuration files, `.netrc` passwords and npm
-tokens, on removed and context lines too. The merge replaces them in the findings and status notes,
+do since it raises nothing: values without quotes in configuration files, `.netrc` passwords,
+passwords in URLs and npm tokens, on removed and context lines too. The merge replaces them in the findings and status notes,
 and `FindingPipeline` does the same to the summary the summary call wrote.
 
 The merge runs after verification, so no model grades a pattern match and the verifier's

@@ -381,6 +381,10 @@ final class SecretScanner {
       Pattern.compile(
           "(?i)[a-z_-]{1,60}[_-]here|changeit|replaceme|enabled|disabled|required|optional");
 
+  /** What documentation and format strings write for the password of a URL. */
+  private static final Pattern URL_PASSWORD_FIELD =
+      Pattern.compile("(?i)pass|pwd?|[*.x]{1,5}+|\\{[^{}]{0,200}+}|%[a-z]|%\\(\\w{1,100}+\\)s");
+
   /** Which names {@link #writesOutCredential} takes for no credential, by where a value stands. */
   enum Names {
     /** None: the whole value of a settings file is the credential, a plain word included. */
@@ -933,6 +937,18 @@ final class SecretScanner {
             ? isSettingStandIn(value)
             : isIdentifier(value) || isName(value, names))
         && entropy(value) >= bar;
+  }
+
+  /**
+   * Whether {@code value}, the password in the user part of a URL, stands for one: a {@linkplain
+   * #isStandIn stand-in}, the field of a format string, or a word such as {@code password}. Any
+   * other word is a password, {@code postgres} included.
+   */
+  static boolean isUrlPasswordStandIn(String value) {
+    return isStandIn(value)
+        || isSettingStandIn(value)
+        || CREDENTIAL_WORD_ALONE.matcher(value).matches()
+        || URL_PASSWORD_FIELD.matcher(value).matches();
   }
 
   private static boolean isPath(String value) {

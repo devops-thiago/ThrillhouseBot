@@ -1583,8 +1583,8 @@ findings, the notes on earlier findings and the summary by their first
 characters and length (`[redacted: ghp_…, 40 chars]`). This covers more than the
 secret rules above, because a match here raises no finding: also a
 value without quotes assigned to a credential-named key (`.env`, `.npmrc`, YAML,
-properties, shell scripts), the `password` entry of a `.netrc` file and npm
-tokens. References and placeholders stay as they are, and so does a line under
+properties, shell scripts), the `password` entry of a `.netrc` file, the
+password in a URL (`postgres://app:<password>@db/orders`) and npm tokens. References and placeholders stay as they are, and so does a line under
 `thrillhousebot:allow-secret`. A replacement that repeats such a line is not
 offered as a committable suggestion. A credential in a form none of these
 patterns know can still be quoted, and so can one that reads as a name or a
@@ -1595,7 +1595,8 @@ it is a plain word. The exception is a properties file named like one of
 translated messages (`messages.properties`, `login_de.properties`), where a
 plain word stays visible; translated messages under any other name are hidden
 like settings. Files matching `REVIEW_SECURITY_SCAN_SKIPPED_FILES` raise no
-finding, but their credentials are hidden too. Replies to commands such as
+finding, but their credentials are hidden too. A URL password that is a plain
+word is hidden in the URL and stays visible elsewhere in the text. Replies to commands such as
 `/improve` are not covered.
 
 A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a
