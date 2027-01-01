@@ -129,6 +129,25 @@ class SecurityScanTest {
   }
 
   @Test
+  void bothHalvesOffLeavesTheStatusOfAnEarlierScanFindingAsItWas() {
+    var token = added("a.env", "KEY=" + fake.githubToken());
+    var gone = added("b.env", "KEY=" + fake.githubToken());
+    var earlier = merge(scan(true, false), response(), List.of(token, gone));
+    assertEquals(2, earlier.findings().size());
+    for (var status : List.of("unresolved", "resolved", "justified")) {
+      var response =
+          ReviewResponse.builder()
+              .findings(List.of())
+              .previousFindingsStatus(
+                  List.of(new ReviewResponse.PreviousFindingStatus(1, status, "as it was")))
+              .build();
+      // The first finding's line is still in the diff; the second has no status and gets none.
+      var ctx = context(List.of(token), List.of(earlier));
+      assertSame(response, SecurityScan.disabled().merge(response, ctx, BOT), status);
+    }
+  }
+
+  @Test
   void aSecretIsRaisedAtItsRuleGradeWithNoAnchorAndARedactedTitle() throws Exception {
     var token = fake.githubToken();
     var merged =
