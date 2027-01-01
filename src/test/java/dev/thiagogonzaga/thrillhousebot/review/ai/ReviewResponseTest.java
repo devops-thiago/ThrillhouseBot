@@ -274,7 +274,7 @@ class ReviewResponseTest {
 
   @Test
   void aSummaryBuilderDropsAMissingListAndAMissingElementAsTheRecordDoes() {
-    var withNullElement = new java.util.ArrayList<String>();
+    var withNullElement = new ArrayList<String>();
     withNullElement.add("gap");
     withNullElement.add(null);
 

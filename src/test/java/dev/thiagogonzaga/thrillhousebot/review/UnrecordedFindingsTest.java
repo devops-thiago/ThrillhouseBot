@@ -79,7 +79,7 @@ class UnrecordedFindingsTest {
   }
 
   private static PriorRounds rounds(List<ReviewResponse> newestFirst, Long... ids) {
-    return new PriorRounds(newestFirst, List.of(), List.of(), Arrays.asList(ids));
+    return new PriorRounds(newestFirst, List.of(), List.of(), List.of(), Arrays.asList(ids));
   }
 
   private static StoredRounds stored(List<ReviewResponse> newestFirst, Long... ids) {
@@ -244,6 +244,28 @@ class UnrecordedFindingsTest {
         Map.of(),
         none.raisedBefore(List.of(closedByReply(RACE, 2L)), STARTS::get),
         "a reply closed it, and the row names the review that raised it");
+  }
+
+  /**
+   * A row names the review that closed its finding first, and a stored one that ran later closed it
+   * again (#1915). When the stored one is the first, or its row names none, its own head tells.
+   */
+  @Test
+  void aRowClosedBeforeAStoredRoundClosedItAgainTellsWhereItWasClosedFirst() {
+    var again =
+        stored(List.of(ReviewResponse.builder().closedEarlierRound(List.of(RACE)).build()), 3L);
+    var first = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "first", 2L);
+
+    assertEquals(Map.of(first.key(), "first"), again.firstClosedOn(List.of(first)));
+    for (var silent :
+        List.of(
+            row(RACE, 2L),
+            closedByReply(RACE, 2L),
+            row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "own", 3L),
+            row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "old", null),
+            row(LEAK, 1L).withStatus(FindingLedger.RESOLVED, "other", 2L))) {
+      assertEquals(Map.of(), again.firstClosedOn(List.of(silent)));
+    }
   }
 
   private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {
@@ -432,7 +454,7 @@ class UnrecordedFindingsTest {
   /** What holds the approval for a finding with no file, over {@code rounds} at {@code heads}. */
   private static List<String> unplaced(
       Long setBy, List<ReviewResponse> newestFirst, List<String> heads, Long... ids) {
-    var prior = new PriorRounds(newestFirst, heads, List.of(), Arrays.asList(ids));
+    var prior = new PriorRounds(newestFirst, heads, List.of(), List.of(), Arrays.asList(ids));
     return UnrecordedFindings.of(
             List.of(row(finding(null, "Nowhere"), setBy)),
             new StoredRounds(prior, List.of(), BOT),
@@ -558,6 +580,7 @@ class UnrecordedFindingsTest {
             List.of(reporting(1, "resolved", "n"), raising(RACE)),
             List.of(),
             Arrays.asList(start, Instant.EPOCH),
+            List.of(),
             List.of(2L, 1L)),
         List.of(),
         BOT);

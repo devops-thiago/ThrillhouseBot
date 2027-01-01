@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -68,6 +69,34 @@ public class DiffBudgetPlanner {
    * Opening shape of a numbered previous finding: {@code "12. [HIGH] path/File.java:7 — Title"}.
    */
   private static final Pattern NUMBERED_ENTRY = Pattern.compile("^\\d+\\. \\[");
+
+  /** The first part of {@link #elisionNotice}, written whatever the cut dropped. */
+  private static final String CONDENSED_NOTICE =
+      "(The previous findings above were condensed to id, location and title to fit this"
+          + " review's token budget; their descriptions and comment threads are not shown. Judge"
+          + " each by its location and title; one you cannot see in full is still open unless"
+          + " this diff shows it fixed. An entry with no id, written \"- file:line — title\", was"
+          + " answered in an earlier round: do not raise it again and do not include it in"
+          + " previous_findings_status.)";
+
+  /** What follows the number of dropped entries in {@link #elisionNotice}. */
+  private static final String OMITTED_NOTICE =
+      " further previous finding(s) did not fit and were omitted entirely. Never report a"
+          + " finding you cannot see as resolved, and do not re-raise one as if it were new.)";
+
+  /**
+   * The floor of the previous-findings bound, exactly as {@link #assembled} writes a block with no
+   * line left: the two fence lines around an empty body, or no fence, then the disclosure.
+   */
+  private static final Pattern PREVIOUS_FINDINGS_FLOOR =
+      Pattern.compile(
+          "(?:("
+              + Pattern.quote(PromptTemplateEscaper.fencePrefix())
+              + "[^\n]*\n)\n\\1|\n)"
+              + Pattern.quote(CONDENSED_NOTICE)
+              + "(?:\n\\([1-9]\\d*"
+              + Pattern.quote(OMITTED_NOTICE)
+              + ")?");
 
   /**
    * Stand-in for a coverage gap on a file GitHub gave no name. It keeps the gap counted — the
@@ -139,9 +168,9 @@ public class DiffBudgetPlanner {
       List<String> runtimeUncoveredFiles,
       List<String> spendCeilingSkippedFiles,
       List<String> responseCutFiles,
-      java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
-      java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef,
-      java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef,
+      AtomicReference<SummaryDegradation> summaryDegradationRef,
+      AtomicReference<VerificationCoverage> verificationCoverageRef,
+      AtomicReference<ReasoningStepDown> reasoningStepDownRef,
       Map<String, String> callFailureCauses) {
     public BudgetPlan {
       batches = List.copyOf(batches);
@@ -159,15 +188,15 @@ public class DiffBudgetPlanner {
       responseCutFiles = responseCutFiles == null ? new CopyOnWriteArrayList<>() : responseCutFiles;
       summaryDegradationRef =
           summaryDegradationRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.NONE)
+              ? new AtomicReference<>(SummaryDegradation.NONE)
               : summaryDegradationRef;
       verificationCoverageRef =
           verificationCoverageRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(VerificationCoverage.EMPTY)
+              ? new AtomicReference<>(VerificationCoverage.EMPTY)
               : verificationCoverageRef;
       reasoningStepDownRef =
           reasoningStepDownRef == null
-              ? new java.util.concurrent.atomic.AtomicReference<>(ReasoningStepDown.NONE)
+              ? new AtomicReference<>(ReasoningStepDown.NONE)
               : reasoningStepDownRef;
       callFailureCauses = callFailureCauses == null ? new ConcurrentHashMap<>() : callFailureCauses;
     }
@@ -262,9 +291,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordVerificationCoverage} and read through {@link #verificationCoverage()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<VerificationCoverage>
-        verificationCoverageRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(verificationCoverageRef.get());
+    public AtomicReference<VerificationCoverage> verificationCoverageRef() {
+      return new AtomicReference<>(verificationCoverageRef.get());
     }
 
     /**
@@ -304,8 +332,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordReasoningStepDown} and read through {@link #reasoningStepDown()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(reasoningStepDownRef.get());
+    public AtomicReference<ReasoningStepDown> reasoningStepDownRef() {
+      return new AtomicReference<>(reasoningStepDownRef.get());
     }
 
     /** Defensive copy: the mutable runtime-gap backing must never escape the plan. */
@@ -331,8 +359,8 @@ public class DiffBudgetPlanner {
      * through {@link #recordSummaryDegradation} and read through {@link #summaryDegradation()}.
      */
     @Override
-    public java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef() {
-      return new java.util.concurrent.atomic.AtomicReference<>(summaryDegradationRef.get());
+    public AtomicReference<SummaryDegradation> summaryDegradationRef() {
+      return new AtomicReference<>(summaryDegradationRef.get());
     }
 
     /** Why each file a failed call left unreviewed was not covered, by filename. */
@@ -474,8 +502,8 @@ public class DiffBudgetPlanner {
     }
     // Size the overhead from the same bounded block the calls actually carry (#583): planning
     // against the raw block and sending a bounded one — or the reverse — would make the estimate
-    // a fiction. boundPreviousFindings is idempotent, so the caller applying it first is a no-op
-    // here.
+    // a fiction. A caller that applied boundPreviousFindings first did so under this same budget,
+    // so it gets the same block back here.
     var bounded = boundPreviousFindings(inputs);
     return plan(
         reviewable,
@@ -573,8 +601,12 @@ public class DiffBudgetPlanner {
    * block, and at {@code WARN} to the operator, the same channel the existing overhead shortfall
    * uses.
    *
-   * <p>Idempotent: a block already at or under its share is returned untouched, and so is the very
-   * same {@code inputs} instance.
+   * <p>The fences and the disclosure are the floor of a cut: under a share too small for them, the
+   * block becomes its fence lines around an empty body, then the disclosure, which is over the
+   * share by at most their size.
+   *
+   * <p>Idempotent under one budget: a block at or under its share, or already cut to the floor, is
+   * left as it is and the very same {@code inputs} instance is returned.
    */
   public PromptInputs boundPreviousFindings(PromptInputs inputs) {
     var previousFindings = inputs.previousFindings();
@@ -588,7 +620,7 @@ public class DiffBudgetPlanner {
     }
     var cap = previousFindingsCap(perCallInputBudget());
     var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(previousFindings));
-    if (before <= cap) {
+    if (before <= cap || PREVIOUS_FINDINGS_FLOOR.matcher(previousFindings).matches()) {
       return inputs;
     }
     var bounded = condensePreviousFindings(previousFindings, cap);
@@ -633,7 +665,8 @@ public class DiffBudgetPlanner {
     var dropped = capped.dropped();
     var text = assembled(fenced ? all[0] : null, kept, dropped);
     // The lines were measured one at a time; the block is sized whole, as the next bound sizes it,
-    // and the tail gives way until it fits, so bounding it again leaves it as it is.
+    // and the tail gives way until it fits or no line is left, which is the floor. Bounding either
+    // again under the same budget leaves it as it is.
     while (!kept.isEmpty()
         && tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(text)) > capTokens) {
       if (startsEntry(kept.removeLast())) {
@@ -747,21 +780,10 @@ public class DiffBudgetPlanner {
    * untrusted region, and does not make the bound depend on matching another class's prose.
    */
   private static String elisionNotice(int droppedEntries) {
-    var condensed =
-        "(The previous findings above were condensed to id, location and title to fit this"
-            + " review's token budget; their descriptions and comment threads are not shown. Judge"
-            + " each by its location and title; one you cannot see in full is still open unless"
-            + " this diff shows it fixed. An entry with no id, written \"- file:line — title\", was"
-            + " answered in an earlier round: do not raise it again and do not include it in"
-            + " previous_findings_status.)";
     if (droppedEntries <= 0) {
-      return condensed;
+      return CONDENSED_NOTICE;
     }
-    return condensed
-        + "\n("
-        + droppedEntries
-        + " further previous finding(s) did not fit and were omitted entirely. Never report a"
-        + " finding you cannot see as resolved, and do not re-raise one as if it were new.)";
+    return CONDENSED_NOTICE + "\n(" + droppedEntries + OMITTED_NOTICE;
   }
 
   /**

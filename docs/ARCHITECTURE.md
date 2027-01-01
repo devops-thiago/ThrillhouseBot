@@ -76,6 +76,13 @@ has two minutes for its body once the headers arrive (`BoundedCall`). Model call
 notifications have their own limits (`AI_TIMEOUT`, `NOTIFICATIONS_WEBHOOK_TIMEOUT`). The bot does
 not start with a time limit of zero or below (`OutboundTimeouts`).
 
+A rate-limited GitHub call is repeated (`GitHubTokenRefresh.retrying`, and `GitHubWriteRetry` for
+the comment and review writes), except the reads made through hub4j's `GitHubClientProvider`. A
+read or an edit that is safe to run twice is also repeated on a server error, or when GitHub had
+closed the pooled connection (`GitHubIdempotentRetry`). A write that creates a comment or a review
+is not repeated on a server error, since it may have landed. The waits of one review share
+`GITHUB_WRITE_RETRY_BUDGET` (default `5m`).
+
 ## Request flow
 
 ```mermaid
@@ -114,7 +121,7 @@ installation client is built on the ack path: the observers receive the raw even
 | `pull_request` `opened`, `reopened`, `synchronize`, `ready_for_review` | An automatic review, unless the PR is paused, filtered out by the `WEBHOOK_*` trigger settings (drafts, labels, base branches), or reviewed less than `AUTO_REVIEW_MIN_INTERVAL` ago (default `1m`; `0` turns the window off). A new head pushed inside that window is kept (`DeferredReviews`, the latest head only) and reviewed when the window closes, unless a restart or the store's bounds lose it. `ready_for_review` clears the window once per head commit. `synchronize` and `reopened` also queue the withdrawal of the bot's approval of an earlier head. |
 | `pull_request` `converted_to_draft`, `closed` | `converted_to_draft` drops a review a limit held back when drafts are skipped. `closed` (and `reopened`) update the stored findings' retention ([Stored finding state](#stored-finding-state)). |
 | `issue_comment` with `/review` or `@thrillhousebot review` | A manual review. It bypasses the trigger filters and the rate-limit window, and needs write access. On a closed or merged PR it posts a notice instead of reviewing. |
-| `issue_comment` with another command | For a commenter with write access, the command: `/help`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`, `/resolve`, `/pause`, `/resume`, `/learnings`, `/remember`, `/forget`. `/summary` runs a review that posts a new summary comment. Anyone else gets only `/help`, once per pull request per hour (`HelpReplyLimiter`). |
+| `issue_comment` with another command | For a commenter with write access, the command: `/help`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`, `/resolve`, `/pause`, `/resume`, `/learnings`, `/remember`, `/forget`. `/summary` runs a review that posts the summary comment when the PR has none, and otherwise replies that it is already there. Anyone else gets only `/help`, once per pull request per hour (`HelpReplyLimiter`). |
 | `issue_comment` mentioning the bot without a command | A conversational reply in the PR conversation. No 👀 reaction. |
 | `pull_request_review_comment` | A reply in the review thread when it mentions the bot, and finding-feedback capture when it answers a finding. `/fix` on a finding thread starts a fix pull request for a commenter with write access when `REVIEW_FIX_ENABLED` is on ([Fix pull requests](#fix-pull-requests)). |
 | `check_suite` `completed`, `status` | A recheck of any verdict held on pending CI for that commit. |
@@ -142,7 +149,7 @@ queued, and it runs even when the pause, a trigger filter or the rate window sto
 2. Load the context (`ReviewContextLoader.load`):
    - the PR files, filtered by the deployment's and the repository's ignore globs;
    - `.github/thrillhousebot.yml` (ignore globs, path-scoped instructions, the coverage artifact
-     name and the review language);
+     name, the review language and the check-run failure threshold);
    - every earlier round of this PR, read back from the stored `ReviewSession` responses;
    - on a follow-up, the review comments and the PR conversation;
    - the instructions file (the first of `.github/thrillhousebot.md`,
@@ -462,63 +469,60 @@ again.
 4. An `unresolved` id that is repeated or names no finding is dropped, so nothing is counted twice.
 5. A "Things to double-check" item (a low-confidence medium or low finding, listed in the summary
    without a thread) is replaced when this round or a later one raises the same defect and either
-   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
-   has to be on the pull request: a copy whose thread was refused or fell past the comment cap
-   leaves the item listed. The round that raises the copy goes by what it is set to post (rated
-   for a thread, on a changed file, within the comment cap). A thread also replaces an item some
-   lines away in the same file, under a reworded title, when one of the two cites a range of up to
-   nine lines the other is on in a sentence that states the defect there and names its own subject,
-   and their titles and descriptions agree (findings in English only). Only this replacement uses
-   that rule, since a finding also cites lines to compare another place. A comparison can still pass:
-   any sentence of either finding that says what is wrong at the other place and names the citing
-   finding's subject. The item is then no longer counted, and the review can approve once the thread
-   closes. An item and a thread raised in one round both stay listed. The open-thread guard drops a new
-   finding only when it is certainly a repeat of an open thread at no higher severity, and the
-   test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
-   (the same words in the same order, whatever the case and punctuation) within three lines in the
-   same file; or a finding the MEDIUM rule below already takes for the open one, within nine
-   lines, that also quotes the same line of code under a title that agrees. A quoted line is
-   never enough alone (two findings on one line always quote the same code), and resemblance is
-   never enough alone, because two blocking defects can differ by one word of their titles. A
-   MEDIUM or LOW finding is a repeat on a similar title within three lines, or on shared content
-   within nine lines, in the same file, and further away only when it is also the same defect by
-   the test below. The nine lines are a judgement, not a measured value. The cost is accepted: a
-   blocking defect the model raises again in new words gets a thread for every wording (six
-   wordings, six threads; ten, ten) and, after a maintainer declined it, comes back under the new
-   title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
-   duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
-   lists the open threads as not to be raised again, which is what keeps the model from rewording
-   one. A repeat is dropped only when this round counts its defect as open, in the finding it
-   repeats or in the copy that replaced it, or when a maintainer answered it. A repeat of a
-   finding that is closed, or that this round closes or records as declined, is otherwise
-   posted and counted. Raised again under its own file, line and title, the answer to that
-   finding or to the copy that replaced it is enough; any other repeat needs an answer to each
-   finding it repeats, those already closed included. One finding can report two defects, and
-   an answer to one of them does not settle the other, provided an earlier round raised that
-   other one on its own. Such a finding, raised again under its
-   own name, stays out once the copy that replaced it for one of the two was answered. A
-   `declined` directive, on the conversation or on the copy's thread, holds whatever is pushed, and
-   so does a decline an earlier round recorded; a `resolved` directive holds while the file of the
-   cleared copy and the repeat's own file are unchanged, and one on the conversation covers no copy
-   that appeared after it was written. A plain reply on a thread that has since closed counts only
-   when a round recorded it as a decline. An answer covers its own finding at any severity, and
-   another copy only while that copy is not posted as a thread at a higher one. An item declined on
-   the conversation and raised again as a thread is posted all the same, since an item is no
-   duplicate of a finding that gets a thread.
-   Same defect means, in the same file, the same title, a similar title within
-   three lines, the same line with shared title words or a common identifier, or titles that restate
-   each other; in any file, both titles naming the same key or symbol plus another shared word or
-   defect class (a restatement on the paired doc or code file), or one finding citing the other's
-   `file:line` and code under a title that shares more with it than one key's own words. In those
-   two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts
-   only when both titles deny it ("is not documented", "has no docs"); findings that do not read as
-   English are compared on all the words of their titles. So a gap that one title puts another way ("README
-   does not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place
-   ("has no unit in the docs", "has no default in the docs") are still taken for one. Two titles
-   that name different identifiers, or different defect classes (a race and an off-by-one), are
-   never the same defect. The summary's "Same issue as" note on a double-check item uses the same
-   test, and so does the check whether a finding carried over from a superseded run was raised
-   again.
+   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread has
+   to be on the pull request: a copy whose thread was refused or fell past the comment cap leaves
+   the item listed. The round that raises the copy goes by what it is set to post (rated for a
+   thread, on a changed file, within the comment cap). A thread also replaces an item some lines
+   away in the same file, under a reworded title, when their titles and descriptions agree and one
+   of the two cites a range of up to nine lines that holds the other, in a sentence that states the
+   defect there and names its own subject (findings in English only). No other repeat check uses
+   that rule, since a finding can also cite lines only to compare them. A comparison that says what
+   is wrong at the other place and names the citing finding's subject still replaces the item by
+   mistake. The item is then no longer counted, and the review can approve once the thread closes.
+   An item and a thread raised in one round both stay listed. The open-thread guard drops a new
+   finding only when it is certainly a repeat of an open thread at no higher severity, and the test
+   differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title (the
+   same words in the same order, whatever the case and punctuation) within three lines in the same
+   file; or a finding the MEDIUM rule below already takes for the open one, within nine lines, that
+   also quotes the same line of code under a title that agrees. A quoted line is never enough alone
+   (two findings on one line always quote the same code), and resemblance is never enough alone,
+   because two blocking defects can differ by one word of their titles. A MEDIUM or LOW finding is a
+   repeat on a similar title within three lines, or on shared content within nine lines, in the same
+   file, and further away only when it is also the same defect by the test below. The nine lines are
+   a judgement, not a measured value. The cost is accepted: a blocking defect the model raises again
+   in new words gets a thread for every wording (six wordings, six threads; ten, ten) and, after a
+   maintainer declined it, comes back under the new title to be answered again. Six wordings of a
+   MEDIUM one end as two or three threads. A duplicate thread can be seen and answered; a dropped
+   blocking finding is neither. The prompt lists the open threads as not to be raised again, which
+   is what keeps the model from rewording one. A repeat is dropped only when this round counts its
+   defect as open, in the finding it repeats or in the copy that replaced it, or when a maintainer
+   answered it. A repeat of a finding that is closed, or that this round closes or records as
+   declined, is otherwise posted and counted. Raised again under its own file, line and title, the
+   answer to that finding or to the copy that replaced it is enough; any other repeat needs an
+   answer to each finding it repeats, those already closed included. One finding can report two
+   defects, and an answer to one of them does not settle the other, provided an earlier round raised
+   that other one on its own. Such a finding, raised again under its own name, stays out once the
+   copy that replaced it for one of the two was answered. A `declined` directive, on the
+   conversation or on the copy's thread, holds whatever is pushed, and so does a decline an earlier
+   round recorded; a `resolved` directive holds while the file of the cleared copy and the repeat's
+   own file are unchanged, and one on the conversation covers no copy that appeared after it was
+   written. A plain reply on a thread that has since closed counts only when a round recorded it as
+   a decline. An answer covers its own finding at any severity, and another copy only while that
+   copy is not posted as a thread at a higher one. An item declined on the conversation and raised
+   again as a thread is posted all the same, since an item is no duplicate of a finding that gets a
+   thread. Same defect means, in the same file, the same title, a similar title within three lines,
+   the same line with shared title words or a common identifier, or titles that restate each other;
+   in any file, both titles naming the same key or symbol plus another shared word or defect class
+   (a restatement on the paired doc or code file), or one finding citing the other's `file:line` and
+   code under a title that shares more with it than one key's own words. In those two cases a word
+   that says where the key appears ("documented", "docs", "parsed", "read") counts only when both
+   titles deny it ("is not documented", "has no docs"); findings that do not read as English are
+   compared on all the words of their titles. So a gap that one title puts another way ("README does
+   not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place ("has
+   no unit in the docs", "has no default in the docs") are still taken for one. Two titles that name
+   different identifiers, or different defect classes (a race and an off-by-one), are never the same
+   defect. The summary's "Same issue as" note on a double-check item uses the same test, and so does
+   the check whether a finding carried over from a superseded run was raised again.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
@@ -557,8 +561,10 @@ first round posts it. Every later round finds the newest bot comment whose first
 replaces its body. A comment that only quotes the marker or the heading further down is not the
 summary, and the hidden lines inside a summary are read where the bot writes them, never from a
 block of code the summary quotes. An unchanged body is
-not rewritten. A new comment is posted when the old one was deleted or the edit failed, and when
-`/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
+not rewritten. A new comment is posted when the old one was deleted or the bot may not edit it, and
+when `/summary` asks for one and there is none. When the edit fails for another reason, such as a
+GitHub outage, the old comment stays and the round's review says that the summary could not be
+updated for its head (#1799). Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
 line names the reviewed commit and lists the open findings the summary renders (key, file, line, risk, confidence, thread,
 suggestion, carried, and `threadRead` on an entry whose thread could not be looked for) for other tools to read; the bot never reads it back (`FindingsManifest`).
 On its own opt-in, the outcome webhook sends the same entries (`OpenFindings`).
@@ -571,6 +577,7 @@ part has its own setting, and all are on by default:
 | Ribbon under the title: verdict as a GitHub Alert, open findings by severity, change facts, the purpose's first sentence, estimated review time | `SummaryRibbon` | `REVIEW_SUMMARY_RIBBON_ENABLED`, `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_SUMMARY_REVIEW_TIME_ENABLED` |
 | Review confidence, a 1 to 5 score with the reason that caps it; it changes neither verdict nor check run | `ReviewConfidence` | `REVIEW_CONFIDENCE_ENABLED` |
 | Folded sections, the sections kept open, and a file count above which the Changed Files table is left out | `SummaryLayout` | `REVIEW_SUMMARY_COLLAPSE_ENABLED`, `REVIEW_SUMMARY_OPEN_SECTIONS`, `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES` |
+| Folded Merge Risk section: risk level, affected path prefixes, size of the change and open findings | `MergeRiskSection` | `REVIEW_SUMMARY_MERGE_RISK_ENABLED`, `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES` |
 | Folded list of the findings the round closed | `ClosedThisRound` | `REVIEW_SUMMARY_CLOSED_LIST_ENABLED` |
 | Next steps for coding agents | `AgentNextSteps` | `REVIEW_AGENT_NEXT_STEPS_ENABLED` |
 | Note on a large pull request that came back clean | `LargePrNudge` | `REVIEW_LARGE_PR_NUDGE_ENABLED` |
@@ -647,19 +654,19 @@ the next review records the close. `/resolve` closes no row: it resolves threads
 review still counts and checks each finding. The log of each of these names the finding keys.
 
 The next round reads the rows before the earlier rounds' statuses are reconciled
-(`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round
-that raised it is unchanged, and stays open without a call to GitHub, unless its title or
-description names another file that changed since that round (`NamedFiles`): the model is then
-asked about it and its `resolved` stands; where no row knows the file,
-the comparison of the two heads decides (`RoundFileChanges`). A finding about the PR description,
-one whose title says what the PR or its description, title or body states or claims, or what two of
-them state together, is fixed in the description, not in its file: once the PR text no longer holds
-any passage the finding quotes as the PR's, one of them at least two words long or one name that
-runs words together, the model is asked about it whichever round raised it, a reply on its thread or
-not, and its `resolved` stands; while the text holds one, the finding stays open
-(`DescriptionClaims`, #1701). Presence is checked on the side the quote was on, and a finding whose
-quote did not match even in the round that raised it is not read as gone only because it still does
-not match, while its file is still in the pull request (#1318).
+(`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round that
+raised it is unchanged, and stays open without a call to GitHub, unless its title or description
+names another file that changed since that round (`NamedFiles`): the model is then asked about it
+and its `resolved` stands; where no row knows the file, the comparison of the two heads decides
+(`RoundFileChanges`). A finding about the PR description is one whose title says what the PR or its
+description, title or body states or claims, or what two of them state together. It is fixed in the
+description, not in its file. Once the PR text no longer holds any passage the finding quotes as the
+PR's (one of them at least two words long, or one name that runs words together), the model is asked
+about it, whichever round raised it and whether or not its thread has a reply, and its `resolved`
+stands. While the text holds one, the finding stays open (`DescriptionClaims`, #1701). Presence is
+checked on the side the quote was on, and a finding whose quote did not match even in the round that
+raised it is not read as gone only because it still does not match, while its file is still in the
+pull request (#1318).
 
 The rows also decide whether a round moved anything. A follow-up round that raised no new finding
 and changed no stored status neither lets the summary stand in for the round nor adds the delta
@@ -704,6 +711,11 @@ critical finding that is still open requests changes even when every new finding
 finding with high confidence, `strict` on any critical or high finding, `lenient` only on a
 critical finding with high confidence. APPROVE drops to COMMENT when an earlier finding is still
 `unresolved`, when files went unreviewed, or when CI holds it.
+
+The table shows the check run under the default `REVIEW_CHECK_FAIL_ON=blocking`. With `medium` or
+`any`, or `review.check-fail-on` in the repository's settings file, the check run also ends
+`failure` for open findings below that bar, and its title names the threshold (`CheckFailOn`). The
+review state does not change.
 
 `REVIEW_CI_GATING` decides how CI counts. `strict` (default) holds approval while a required check
 is pending, failing, missing or unreadable; `warn` approves and notes the CI state; `off` ignores
@@ -859,11 +871,14 @@ logout on any replica ends access at once. The live WebSocket connections are th
 replica re-checks the sessions of the connections opened on it against the database every 5 s, in
 batched queries (500 sessions each) off the event path, so a logout on another replica stops live events there within
 about 5 s. If the database cannot be read for 30 s, live events stop until it answers, and the
-events sent in between are not replayed — reload the page.
+events sent in between are not replayed, so reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
-does not lose it. On startup `InterruptedSessionReconciler` marks every session still
-`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of this state is per process, so the bot is designed to run as a
+does not lose it. On shutdown `ReviewExecutorDrain` waits `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default
+`30s`) for the reviews still running, then interrupts them and leaves them 10 seconds to record
+their failure. On startup `InterruptedSessionReconciler` marks every session still
+`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of
+this state is per process, so the bot is designed to run as a
 single replica; webhook delivery dedup and dashboard login sessions work across instances.
 
 ### Interrupted reviews
@@ -891,7 +906,7 @@ to run again goes through `ReviewDispatcher.dispatchRerun` like any other review
 
 | Entity | Table | Holds |
 |---|---|---|
-| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
+| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, failure category, degradation reasons, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
 | `PausedPr` | `PausedPr` | PRs paused with `/pause`. |
 | `FindingFeedback` | `finding_feedback` | 👍/👎 reactions and reply signals on findings. See [Finding feedback](https://devops-thiago.github.io/ThrillhouseBot/feedback/). |
 | `ReviewLearning` | `review_learning` | Review learnings, scoped to installation and repository. A retracted row stays, with `active` cleared. |
@@ -930,7 +945,8 @@ GitHub OAuth login whose tokens stay on the server, REST endpoints under `/api/d
 `/ws/dashboard`. Quarkus also serves the App install page (`/install.html`), which reads the GitHub
 host to create the App on from `GET /api/install/github` (`InstallResource`). The
 WebSocket carries `review.started`, `review.phase`, `review.stream`, `review.reasoning`,
-`review.batch`, `review.progress`, `review.retry`, `review.completed` and `review.failed` events,
+`review.batch`, `review.progress`, `review.retry`, `review.completed`, `review.failed`,
+`review.superseded` and `review.skipped` events,
 and replays an active session's events to a client that connects late; of the two text streams,
 `review.stream` and `review.reasoning`, only the latest event is kept, since each carries the
 text's tail. `review.phase` names the step a review is on: `context` and `review` from
@@ -979,8 +995,8 @@ from the collaborator-permission `permission` field (GitHub reports maintain, an
 built on write, as `write`), and `/review`, decline learnings and
 finding feedback all use it. The dashboard has no endpoint that changes state.
 
-With `NOTIFICATIONS_WEBHOOK_URL` set, `ReviewNotifier` posts each final outcome (completed or
-failed) once, as JSON, Slack or Discord, off the review thread. Requests can be signed with
+With `NOTIFICATIONS_WEBHOOK_URL` set, `ReviewNotifier` posts each final outcome (completed,
+completed with a degradation, or failed) once, as JSON, Slack or Discord, off the review thread. Requests can be signed with
 HMAC-SHA256 and are retried on timeouts, 429 and 5xx. A superseded run and the approval posted
 when held CI turns green send nothing.
 
@@ -1041,7 +1057,7 @@ to the repository it is installed on, and so is a closed or merged one. With the
 | `webhook/` | The webhook entry: the Quarkiverse GitHub App extension verifies the signature and parses deliveries, then applies trigger filters, pause state and the auto-review window, drops redeliveries, checks a commenter's write access before acking a command with 👀, routes commands and replies, starts CI-hold rechecks | `WebhookEvents`, `WebhookDeduplicator`, `SeenDeliveries`, `DeliveryPurge`, `TriggerDetector`, `ReviewTriggerFilter`, `ManualReviewAuthorizer`, `AckReactionService`, `HelpReplyLimiter`, `CommentCommandService`, `LearningCommands`, `PrPauseService` |
 | `review/` | Everything from "a review was requested" to "the result is on GitHub": dispatch, context, prompt assembly, budgeting, the finding chain, the security scan, follow-up reconciliation, verdict, publishing, CI gating, learnings, replies, the on-request commands and the opt-in `/fix` pull request | `ReviewDispatcher`, `ReviewOrchestrator`, `ReviewContextLoader`, `ReviewPromptAssembler`, `DiffBudgetPlanner`, `FindingPipeline`, `FindingScreen`, `SecurityScan`, `FollowUpAnalyzer`, `VerdictBuilder`, `ReviewPublisher`, `FindingsManifest`, `PrSummaryGenerator`, `SummaryRibbon`, `BrandChrome`, `CiStatusEvaluator`, `CiHoldRevisit`, `DeferredReviews`, `ApprovalOnPush`, `OutdatedOutputHider`, `TicketContextResolver`, `ReviewLearnings`, `MaintainerReplyService`, `FixService` |
 | `review/ai/` | The LangChain4j layer: AI service interfaces and prompts, streaming and retries, response parsing and salvage, the verifier, the token ledger and the call gate | `AiReviewService`, `PrReviewer`, `PrSummarizer`, `FindingVerifier`, `FindingVerificationService`, `ReviewResponseParser`, `ReplyAssistant`, `ModelCallGate`, `ReviewTokenLedger`, `FixGenerator` |
-| `github/` | GitHub REST and GraphQL clients, hub4j reads and their bounded transport, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, web links, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubTokenReads`, `GitHubAppConnector`, `GitHubWritePacer`, `GitHubWriteRetry`, `GitHubUrls`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewLanguage`, `ReviewThreadService`, `GitHubGitDataClient` |
+| `github/` | GitHub REST and GraphQL clients, hub4j reads and their bounded transport, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, web links, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubTokenReads`, `GitHubAppConnector`, `GitHubWritePacer`, `GitHubWriteRetry`, `GitHubIdempotentRetry`, `GitHubUrls`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewLanguage`, `ReviewThreadService`, `GitHubGitDataClient` |
 | `observability/` | Metrics export and the OpenTelemetry resource | `PrometheusMetricsResource`, `ReviewOutcomeMetrics`, `ServiceInstanceResource` |
 | `dashboard/` | OAuth sessions (stored in PostgreSQL, #23), per-repository access, the WebSocket broadcaster, review session persistence, dashboard REST, session links and the install page's host | `AuthResource`, `DashboardResource`, `DashboardAccessChecker`, `DashboardSessionStore`, `DashboardSessionValidator`, `DashboardSessionPurge`, `SessionEventBroadcaster`, `SessionLinkResource`, `InstallResource`, `ReviewSession`, `ReviewSessionPersistence`, `InterruptedSessionReconciler` |
 | `notification/` | The opt-in outgoing review-outcome webhook | `ReviewNotifier`, `NotificationSettings`, `NotificationPayloads`, `WebhookDelivery` |

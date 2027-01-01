@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.TreeEntry
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.TreeResponse;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import jakarta.ws.rs.WebApplicationException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -487,7 +489,7 @@ class ConfigKeyContextResolverTest {
               .build();
 
       assertEquals(
-          java.util.Set.of("a.cs", "b.py"),
+          Set.of("a.cs", "b.py"),
           ConfigKeyContextResolver.environmentReaders(
               List.of(added, context, removed, noPatch, header)));
     }
@@ -524,7 +526,7 @@ class ConfigKeyContextResolverTest {
               .build();
 
       assertEquals(
-          java.util.Set.of("counter.js"),
+          Set.of("counter.js"),
           ConfigKeyContextResolver.environmentReaders(List.of(pathOnly, inHunk)));
     }
 
@@ -651,8 +653,7 @@ class ConfigKeyContextResolverTest {
               .patch("@@ -1 +1,6 @@\n" + lines)
               .build();
 
-      assertEquals(
-          java.util.Set.of("a.py"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
+      assertEquals(Set.of("a.py"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
     }
 
     /** Lines that open like a comment in one language but are code in another still count. */
@@ -673,8 +674,7 @@ class ConfigKeyContextResolverTest {
               .patch("@@ -1 +1 @@\n" + lines)
               .build();
 
-      assertEquals(
-          java.util.Set.of("a.c"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
+      assertEquals(Set.of("a.c"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
     }
 
     /** Code before a trailing comment still reads the environment. */
@@ -688,8 +688,7 @@ class ConfigKeyContextResolverTest {
               .patch("@@ -1 +1 @@\n+v := os.Getenv(\"X\") // the limit")
               .build();
 
-      assertEquals(
-          java.util.Set.of("a.go"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
+      assertEquals(Set.of("a.go"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
     }
 
     /** A read inside a string interpolation, or beside a quote that opens no literal, is made. */
@@ -728,8 +727,7 @@ class ConfigKeyContextResolverTest {
               .patch("@@ -1 +1 @@\n" + line)
               .build();
 
-      assertEquals(
-          java.util.Set.of("a.x"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
+      assertEquals(Set.of("a.x"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
     }
 
     /** Swift, Scala and PHP read the environment in their own idioms. */
@@ -758,7 +756,7 @@ class ConfigKeyContextResolverTest {
               .build();
 
       assertEquals(
-          java.util.Set.of("App.swift", "Boot.scala", "boot.php"),
+          Set.of("App.swift", "Boot.scala", "boot.php"),
           ConfigKeyContextResolver.environmentReaders(List.of(swift, scala, php)));
     }
 
@@ -1624,8 +1622,7 @@ class ConfigKeyContextResolverTest {
   }
 
   /** Runs the real prompt assembler over a context carrying the resolved config-key material. */
-  private static dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs assemble(
-      List<FileDiff> files, String configKeyContext) {
+  private static PromptInputs assemble(List<FileDiff> files, String configKeyContext) {
     var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
     when(config.review().diagram().enabled()).thenReturn(false);
     var labeler = mock(PrLabeler.class);

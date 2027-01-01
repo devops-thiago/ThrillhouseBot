@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Unit tests for {@link TokenCounter} — the jtokkit-backed estimate behind diff budgeting. */
 class TokenCounterTest {
@@ -56,5 +58,24 @@ class TokenCounterTest {
     assertTrue(once > 0);
     assertTrue(
         counter.estimateTokens(unit.repeat(5)) > once, "more text must estimate more tokens");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "<|endoftext|>",
+        "<|fim_prefix|>",
+        "<|fim_middle|>",
+        "<|fim_suffix|>",
+        "<|endofprompt|>"
+      })
+  void countsASpecialTokenMarkerAsPlainText(String marker) {
+    int tokens = counter.estimateTokens(marker);
+    assertTrue(tokens > 1, "the marker is spelled out, not one control token, got " + tokens);
+
+    String code = "String end = \"END\";\n";
+    assertTrue(
+        counter.estimateTokens(code.replace("END", marker)) > counter.estimateTokens(code),
+        "a line that holds the marker must count it");
   }
 }

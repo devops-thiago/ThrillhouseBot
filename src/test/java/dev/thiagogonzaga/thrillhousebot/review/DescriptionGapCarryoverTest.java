@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -215,6 +216,18 @@ class DescriptionGapCarryoverTest {
           DescriptionGapCarryover.listedGaps(body));
     }
 
+    /** #1772: stored before the notes were removed, the gap was posted with it every round. */
+    @Test
+    void aGapPostedWithANoteAboutItsListingIsCarriedWithoutIt() {
+      var body =
+          PrSummaryGenerator.GAPS_HEADING
+              + "\nThe PR description or its linked issue does not fully match the change:\n- "
+              + CAP_GAP
+              + " (already listed, not repeated here)\n";
+
+      assertEquals(List.of(CAP_GAP), DescriptionGapCarryover.listedGaps(body));
+    }
+
     @Test
     void aSectionThatCollapsedOntoFindingsCarriesNothing() {
       // The line a summary posted before #964 rendered when every gap collapsed onto a finding.
@@ -270,8 +283,7 @@ class DescriptionGapCarryoverTest {
 
       var conversation = List.of(comment("thrillhousebot[bot]", body));
 
-      assertEquals(
-          java.util.Set.of(), DescriptionGapCarryover.previousFindingReferences(conversation, BOT));
+      assertEquals(Set.of(), DescriptionGapCarryover.previousFindingReferences(conversation, BOT));
     }
 
     @Test
@@ -1204,7 +1216,7 @@ class DescriptionGapCarryoverTest {
 
       assertEquals(List.of(CAP_GAP), Carries.of(conversation, BOT, LINKED_113).gaps());
       assertEquals(
-          java.util.Set.of(
+          Set.of(
               "PAYMENT_API_KEY is hardcoded instead of read from the environment"
                   + " (`python/marketplace/config.py:5`)"),
           DescriptionGapCarryover.previousFindingReferences(conversation, BOT));
@@ -1248,7 +1260,7 @@ class DescriptionGapCarryoverTest {
 
       assertTrue(rendered.contains("- " + CAP_GAP + "\n"), rendered);
       assertFalse(rendered.contains("G1"), rendered);
-      assertEquals(1, rendered.split(java.util.regex.Pattern.quote(CAP_GAP), -1).length - 1);
+      assertEquals(1, rendered.split(Pattern.quote(CAP_GAP), -1).length - 1);
     }
 
     @Test
@@ -1892,8 +1904,7 @@ class DescriptionGapCarryoverTest {
     var gap = "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.";
     var carry = Carries.carry(List.of(gap), issue, null, false);
 
-    assertNull(
-        carry.inLanguage(dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR).apply(null));
+    assertNull(carry.inLanguage(ReviewLanguage.PT_BR).apply(null));
     assertEquals(List.of(gap), carry.apply(null).descriptionGaps());
     assertEquals("", carry.inLanguage(null).language());
   }

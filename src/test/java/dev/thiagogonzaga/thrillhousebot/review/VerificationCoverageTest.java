@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link VerificationCoverage}'s outcome derivation and accumulation. */
@@ -50,7 +51,7 @@ class VerificationCoverageTest {
   void budgetPlanAccumulatesCoverageAndSnapshotsItsSlot() {
     // The plan is the shared carrier between the review pass and the verdict, so its accumulator
     // must sum contributions, ignore nulls, and never leak its live slot through the accessor.
-    var live = new java.util.concurrent.atomic.AtomicReference<>(new VerificationCoverage(1, 1));
+    var live = new AtomicReference<>(new VerificationCoverage(1, 1));
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, live, null,

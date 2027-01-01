@@ -29,6 +29,7 @@ import jakarta.transaction.UserTransaction;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -174,7 +175,7 @@ class PersistedDeliveryDedupTest {
     assertEquals(1, deliveries.deleteExpired(selected, now));
     assertNotNull(SeenDelivery.findById("reclaimed"));
     assertNull(SeenDelivery.findById("stale"));
-    assertEquals(0, deliveries.deleteExpired(java.util.List.of(), now));
+    assertEquals(0, deliveries.deleteExpired(List.of(), now));
   }
 
   @Test

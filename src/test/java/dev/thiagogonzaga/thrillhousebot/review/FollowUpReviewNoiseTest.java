@@ -37,6 +37,7 @@ import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -216,7 +217,7 @@ class FollowUpReviewNoiseTest {
         omitted == 0
             ? ReviewResult.verificationBrief(detail.verification())
             : ReviewResult.truncationDisclosure(omitted, detail).strip();
-    assertEquals(1, body.split(java.util.regex.Pattern.quote(notice), -1).length - 1, body);
+    assertEquals(1, body.split(Pattern.quote(notice), -1).length - 1, body);
     closedOnce(body);
     assertTrue(body.contains("**New findings this round:** 1"), body);
   }

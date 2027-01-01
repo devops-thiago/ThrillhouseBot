@@ -122,7 +122,7 @@ with your enterprise administrator.
 App names are unique across a GitHub, so on `github.com` your app will probably
 not get the slug the bot expects by default. If you generated `.env` with
 `scripts/GenEnv.java`, it already wrote `GITHUB_BOT_LOGINS=<slug>[bot]` for a
-non-default slug — edit that existing line rather than adding a second one. If
+non-default slug: edit that line, and do not add a second one. If
 you created `.env` by hand, add it using the slug from the app's public page
 address in its settings:
 
@@ -132,10 +132,9 @@ GITHUB_BOT_LOGINS=<slug>[bot]
 
 The bot uses this value to recognize its own comments and reviews, and to build
 the mention it answers to (`@<slug>`). It accepts several logins separated by
-commas, and the bot uses the first one in its messages. The first login also
-names the bot in its comments: the slug with its first letter upper-cased, such
-as `Acme-reviewer` for `acme-reviewer[bot]`, or `ThrillhouseBot` for the default
-logins.
+commas. The first one names the bot in its comments: the slug with its first
+letter upper-cased, such as `Acme-reviewer` for `acme-reviewer[bot]`, or
+`ThrillhouseBot` for the default logins.
 
 Write each login without the `@`. A login holds only ASCII letters, digits,
 hyphens and underscores, optionally followed by `[bot]`. The bot does not start

@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
@@ -513,8 +514,8 @@ class PriorOverviewCarryoverTest {
 
   @Test
   void manySameNamedFilesKeepEveryDistinctPathAndPreferCurrentSummaries() {
-    var priorFiles = new java.util.ArrayList<ReviewResponse.FileSummary>();
-    var currentFiles = new java.util.ArrayList<ReviewResponse.FileSummary>();
+    var priorFiles = new ArrayList<ReviewResponse.FileSummary>();
+    var currentFiles = new ArrayList<ReviewResponse.FileSummary>();
     for (int i = 0; i < 2000; i++) {
       priorFiles.add(
           new ReviewResponse.FileSummary("repo/service" + i + "/Main.java", "prior " + i));
@@ -528,7 +529,7 @@ class PriorOverviewCarryoverTest {
     var current =
         ReviewResponse.Summary.builder().prPurpose("Current").fileSummaries(currentFiles).build();
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(prior)), true));
-    var expected = new java.util.ArrayList<>(currentFiles);
+    var expected = new ArrayList<>(currentFiles);
     for (int i = 1; i < 2000; i += 2) {
       expected.add(priorFiles.get(i));
     }

@@ -163,6 +163,9 @@ final class FollowUpRounds {
   /** When each stored round started. */
   private final List<Instant> starts = new ArrayList<>();
 
+  /** Whether the stored rounds say when they ended. */
+  boolean knowsEnds = true;
+
   /** When each round started, stored or not, by its review session. */
   private final Map<Long, Instant> started = new HashMap<>();
 
@@ -310,7 +313,9 @@ final class FollowUpRounds {
     var rows = losesReads ? List.<FindingLedger.Row>of() : states.rows.values();
     var known =
         new StoredRounds(
-            new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds), comments, BOT);
+            new PriorRounds(storedRounds, storedHeads, roundStarts(), roundEnds(), storedIds),
+            comments,
+            BOT);
     var unrecorded =
         UnrecordedFindings.of(
             rows, known, head == null ? "round " + (results.size() + 1) : head, started::get);
@@ -345,14 +350,22 @@ final class FollowUpRounds {
     var priorHeads = unrecorded.before(storedHeads, UnrecordedFindings.Round::head);
     var now = Map.copyOf(content);
     DiffLineResolver.RoundChanges unchanged =
-        (round, path) -> {
-          var then = round < 0 ? null : contentAt.get(priorHeads.get(round));
-          if (then == null) {
-            return FileChange.UNKNOWN;
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public FileChange since(int round, String path) {
+            return round < 0 ? FileChange.UNKNOWN : sinceHead(priorHeads.get(round), path);
           }
-          return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
-              ? FileChange.UNCHANGED
-              : FileChange.CHANGED;
+
+          @Override
+          public FileChange sinceHead(String base, String path) {
+            var then = contentAt.get(base);
+            if (then == null) {
+              return FileChange.UNKNOWN;
+            }
+            return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
+                ? FileChange.UNCHANGED
+                : FileChange.CHANGED;
+          }
         };
     return ReviewContextLoader.ReviewContext.builder(
             files,
@@ -364,6 +377,7 @@ final class FollowUpRounds {
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
         .priorRoundStarts(unrecorded.before(roundStarts(), UnrecordedFindings.Round::start))
+        .priorRoundEnds(unrecorded.before(roundEnds(), unknown -> null))
         .priorRoundHeads(priorHeads)
         .priorReviews(listedReviews())
         .priorReviewsRead(readsReviews)
@@ -371,6 +385,9 @@ final class FollowUpRounds {
         .raisedAgain(known.raisedAgain(rows, started::get))
         .raisedHeads(known.raisedHeads(rows))
         .raisedBefore(known.raisedBefore(rows, started::get))
+        .firstClosedOn(known.firstClosedOn(rows))
+        .openBefore(FindingLedger.openKeys(rows))
+        .declinedBefore(FindingLedger.declinedKeys(rows))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
@@ -452,6 +469,13 @@ final class FollowUpRounds {
   /** When each stored round started, newest first. */
   private List<Instant> roundStarts() {
     return new ArrayList<>(starts).reversed();
+  }
+
+  /** When each stored round ended, newest first: once its review was posted, and before a reply. */
+  private List<Instant> roundEnds() {
+    return roundStarts().stream()
+        .map(start -> knowsEnds ? start.plus(22, ChronoUnit.HOURS).plusSeconds(1) : null)
+        .toList();
   }
 
   /** When the next round starts, from which on it is one of the rounds so far. */

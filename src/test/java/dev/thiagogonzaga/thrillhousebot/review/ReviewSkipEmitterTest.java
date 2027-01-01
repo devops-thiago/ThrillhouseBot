@@ -30,6 +30,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +45,7 @@ class ReviewSkipEmitterTest {
 
   @Test
   void shouldStartWithNoCounts() {
-    assertTrue(emitter.countsByReason(java.util.List.of(1L)).isEmpty());
+    assertTrue(emitter.countsByReason(List.of(1L)).isEmpty());
   }
 
   @Test
@@ -60,11 +61,9 @@ class ReviewSkipEmitterTest {
         3,
         "redelivered");
 
-    assertEquals(java.util.Map.of("DRAFT", 1L), emitter.countsByReason(java.util.List.of(1L)));
-    assertEquals(
-        java.util.Map.of("DRAFT", 2L, "PAUSED", 1L),
-        emitter.countsByReason(java.util.List.of(1L, 2L, 3L)));
-    assertTrue(emitter.countsByReason(java.util.List.of()).isEmpty());
+    assertEquals(Map.of("DRAFT", 1L), emitter.countsByReason(List.of(1L)));
+    assertEquals(Map.of("DRAFT", 2L, "PAUSED", 1L), emitter.countsByReason(List.of(1L, 2L, 3L)));
+    assertTrue(emitter.countsByReason(List.of()).isEmpty());
   }
 
   @Test
@@ -73,7 +72,7 @@ class ReviewSkipEmitterTest {
     emitter.recordSkip(ReviewSkipReason.DRAFT, 1L, "owner", "repo", 2, "draft");
     emitter.recordSkip(ReviewSkipReason.PAUSED, 1L, "owner", "repo", 3, "paused");
 
-    var counts = emitter.countsByReason(java.util.List.of(1L));
+    var counts = emitter.countsByReason(List.of(1L));
     assertEquals(2L, counts.get("DRAFT"));
     assertEquals(1L, counts.get("PAUSED"));
     assertNull(counts.get("RATE_LIMITED"));
@@ -87,7 +86,7 @@ class ReviewSkipEmitterTest {
 
     assertEquals(
         List.of("PAUSED", "DRAFT", "RATE_LIMITED"),
-        List.copyOf(emitter.countsByReason(java.util.List.of(1L)).keySet()));
+        List.copyOf(emitter.countsByReason(List.of(1L)).keySet()));
   }
 
   @Test

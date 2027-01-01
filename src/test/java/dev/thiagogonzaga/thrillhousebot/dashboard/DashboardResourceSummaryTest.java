@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -57,7 +59,7 @@ class DashboardResourceSummaryTest {
   void extractTopModelShouldDefaultWhenMissingOrBlank() {
     assertEquals("N/A", DashboardResource.extractTopModel(null));
     assertEquals("N/A", DashboardResource.extractTopModel(Map.of()));
-    var nullModelRow = new java.util.HashMap<String, Object>();
+    var nullModelRow = new HashMap<String, Object>();
     nullModelRow.put("model", null);
     assertEquals("N/A", DashboardResource.extractTopModel(nullModelRow));
     assertEquals("N/A", DashboardResource.extractTopModel(Map.of("model", "  ")));
@@ -77,7 +79,7 @@ class DashboardResourceSummaryTest {
     session.setPrNumber(1);
     session.setPrTitle("Test");
     session.setCommitSha("abc");
-    session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+    session.setTimestamp(Instant.parse("2025-06-01T12:00:00Z"));
     session.setStatus(ReviewSession.STATUS_FAILED);
     session.setErrorMessage("422");
     session.setAiResponseJson("{\"findings\":[]}");
@@ -143,10 +145,10 @@ class DashboardResourceSummaryTest {
 
   @Test
   void extractStatusCountsAggregatesRowsAndHandlesNullStatus() {
-    var nullStatusRow = new java.util.HashMap<String, Object>();
+    var nullStatusRow = new HashMap<String, Object>();
     nullStatusRow.put("status", null);
     nullStatusRow.put("cnt", 2L);
-    var nullCountRow = new java.util.HashMap<String, Object>();
+    var nullCountRow = new HashMap<String, Object>();
     nullCountRow.put("status", ReviewSession.STATUS_SKIPPED);
     nullCountRow.put("cnt", null);
 

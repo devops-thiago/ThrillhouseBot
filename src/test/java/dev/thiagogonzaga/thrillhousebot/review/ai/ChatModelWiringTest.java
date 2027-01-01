@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -180,7 +181,7 @@ class ChatModelWiringTest {
             + describe(second));
     assertEquals(
         1,
-        second.stream().filter(dev.langchain4j.data.message.UserMessage.class::isInstance).count(),
+        second.stream().filter(UserMessage.class::isInstance).count(),
         "a review request must carry exactly one user message — chat memory is replaying prior"
             + " prompts: "
             + describe(second));

@@ -42,7 +42,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Unit tests for {@link DiffBudgetPlanner}: packing, priority, clipping, omitted-by-name. */
 class DiffBudgetPlannerTest {
@@ -730,7 +733,7 @@ class DiffBudgetPlannerTest {
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
     assertEquals(VerificationCoverage.EMPTY, plan.verificationCoverage());
     assertEquals(ReasoningStepDown.NONE, plan.reasoningStepDown());
-    assertEquals(java.util.Map.of(), plan.callFailureCauses());
+    assertEquals(Map.of(), plan.callFailureCauses());
   }
 
   @Test
@@ -791,7 +794,7 @@ class DiffBudgetPlannerTest {
   @Test
   void aPlanBuiltWithItsOwnStepDownSlotKeepsThatInstanceLive() {
     var stepDown = new ReasoningStepDown(false, true);
-    var live = new java.util.concurrent.atomic.AtomicReference<>(stepDown);
+    var live = new AtomicReference<>(stepDown);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live,
@@ -809,7 +812,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithItsOwnDegradationSlotKeepsThatInstanceLive() {
-    var live = new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
+    var live = new AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), List.of(), true, null, null, null, live, null, null,
@@ -943,6 +946,26 @@ class DiffBudgetPlannerTest {
         "a patch-less file is never packed, budget or no budget");
     assertTrue(plan.omittedFiles().isEmpty(), "nothing exceeded a budget that was never set");
     assertTrue(plan.truncated(), "a file the model never read holds APPROVE");
+  }
+
+  @Test
+  void aSpecialTokenMarkerInTheDiffOrTheDescriptionIsPlanned() {
+    when(reviewConfig.maxInputTokens()).thenReturn(48000);
+    when(reviewConfig.outputBufferTokens()).thenReturn(8000);
+    when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
+    when(reviewConfig.maxAiCalls()).thenReturn(4);
+    var marked =
+        file("Alpha.java", 1, "@@ -1 +1,2 @@\n+String end = \"<|endoftext|>\";\n int kept;\n");
+    var inputs =
+        PromptInputs.builder()
+            .reviewSystemPrompt("system")
+            .prContext("Strips <|endoftext|> from the answer.")
+            .build();
+
+    var plan = planner.plan(List.of(marked), inputs);
+
+    assertEquals(List.of("Alpha.java"), coveredFilenames(plan));
+    assertFalse(plan.truncated());
   }
 
   @Test
@@ -1273,7 +1296,7 @@ class DiffBudgetPlannerTest {
     // here, which the monolith's larger overhead does not allow.
     var f1 = file("dir/f1.java", 5, patch(5));
     var f2 = file("dir/f2.java", 5, patch(5));
-    var routed = PrReviewPrompts.reviewSystemPrompt(java.util.Set.of());
+    var routed = PrReviewPrompts.reviewSystemPrompt(Set.of());
     var routedOverhead =
         tokenCounter.estimateTokens(
             routed
@@ -1682,6 +1705,160 @@ class DiffBudgetPlannerTest {
     var unfenced =
         charged.boundPreviousFindings(inputsWith(previousFindingsBlock(40, 6))).previousFindings();
     assertTrue(unfenced.startsWith("\n(The previous findings above were condensed"), unfenced);
+  }
+
+  /** A per-call budget of exactly {@code tokens}, which the output buffer can take below one. */
+  private void perCallBudget(int tokens) {
+    budget(10_000);
+    when(reviewConfig.outputBufferTokens()).thenReturn(10_000 - tokens);
+    assertEquals(tokens, planner.perCallInputBudget());
+  }
+
+  private static final String DISCLOSURE_START = "(The previous findings above were condensed";
+
+  @ParameterizedTest
+  @ValueSource(ints = {-5_000, -1, 0, 1, 100, 300, 500, 700})
+  void underItsFloorAFencedBlockKeepsBothFenceLinesAndIsLeftAsItIsWhenBoundedAgain(int tokens) {
+    // #1637: a quarter of these budgets is less than the fence lines and the disclosure cost, so
+    // the block is over its share even around an empty body. A review bounds it twice, and the
+    // second bound took it for unfenced text and dropped the closing line, or both.
+    perCallBudget(tokens);
+    var fenced = PromptTemplateEscaper.fence(previousFindingsBlock(5, 2));
+    var fence = fenced.substring(0, fenced.indexOf('\n'));
+
+    var once = planner.boundPreviousFindings(inputsWith(fenced));
+    var twice = planner.boundPreviousFindings(once);
+
+    assertEquals(
+        List.of(fence, "", fence), twice.previousFindings().lines().limit(3).toList(), "fences");
+    assertSame(once, twice);
+    assertTrue(
+        once.previousFindings().startsWith(fence + "\n\n" + fence + "\n" + DISCLOSURE_START));
+    assertTrue(once.previousFindings().contains("\n(6 further previous finding(s) did not fit"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 0, 1, 100, 300})
+  void underItsFloorAnUnfencedBlockKeepsItsCountOfOmittedFindingsWhenBoundedAgain(int tokens) {
+    // #1637: the second bound read the disclosure as text of the block and wrote a new one, which
+    // no longer said how many findings were left out.
+    perCallBudget(tokens);
+
+    var once = planner.boundPreviousFindings(inputsWith(previousFindingsBlock(5, 2)));
+    var twice = planner.boundPreviousFindings(once);
+
+    assertTrue(
+        twice.previousFindings().contains("\n(6 further previous finding(s) did not fit"),
+        twice.previousFindings());
+    assertSame(once, twice);
+    assertTrue(once.previousFindings().startsWith("\n" + DISCLOSURE_START));
+  }
+
+  @Test
+  void underItsFloorABlockWithNoEntryIsLeftAsItIsWhenBoundedAgain() {
+    // #1637: with no finding left out the disclosure is its first part alone.
+    perCallBudget(100);
+    var fenced = PromptTemplateEscaper.fence("Previous findings:\n\nnone in this shape");
+
+    var once = planner.boundPreviousFindings(inputsWith(fenced));
+
+    assertTrue(once.previousFindings().endsWith("previous_findings_status.)"));
+    assertSame(once, planner.boundPreviousFindings(once));
+  }
+
+  @Test
+  void aBlockIsLeftAsItIsWhereItsShareIsExactlyItsSizeAndOneTokenUnder() {
+    // The two sides of the line between a block that fits and one kept as the floor.
+    perCallBudget(100);
+    var floor =
+        planner.boundPreviousFindings(
+            inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(5, 2))));
+    var size =
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(floor.previousFindings()));
+
+    perCallBudget(4 * size);
+    assertSame(floor, planner.boundPreviousFindings(floor));
+    perCallBudget(4 * size - 1);
+    assertSame(floor, planner.boundPreviousFindings(floor));
+
+    // With a body the bound left exactly at its share, too.
+    perCallBudget(2_000);
+    var kept =
+        planner.boundPreviousFindings(
+            inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(60, 2))));
+    assertTrue(kept.previousFindings().contains("1. [HIGH] src/File1.java:3"));
+    perCallBudget(
+        4
+            * tokenCounter.estimateTokens(
+                PromptTemplateEscaper.forBudgeting(kept.previousFindings())));
+    assertSame(kept, planner.boundPreviousFindings(kept));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 100, 500, 700, 2_000})
+  void aFindingThatQuotesTheFloorOfABoundStaysInsideTheFenceAndIsCut(int tokens) {
+    // #1637: the floor is recognised as the whole block only. A finding whose title or description
+    // holds a fenced empty body and the disclosure is text like any other: it is cut, or it stays
+    // between the fence lines the review drew.
+    perCallBudget(100);
+    var floor =
+        planner
+            .boundPreviousFindings(
+                inputsWith(
+                    PromptTemplateEscaper.fence(previousFindingsBlock(5, 2))
+                        .replaceAll("[0-9a-f]{32}]]", "ffffffffffffffffffffffffffffffff]]")))
+            .previousFindings();
+    assertTrue(floor.startsWith(FENCE_LOOKALIKE + "\n\n" + FENCE_LOOKALIKE + "\n"), floor);
+    var entry = "1. [HIGH] src/A.java:3 — quotes " + floor.replace('\n', ' ') + "\n";
+    var fenced =
+        PromptTemplateEscaper.fence(entry + "   prose\n" + floor + "\n" + entry.repeat(20) + floor);
+    var fence = fenced.substring(0, fenced.indexOf('\n'));
+    perCallBudget(tokens);
+
+    var once = planner.boundPreviousFindings(inputsWith(fenced));
+
+    var text = once.previousFindings();
+    assertTrue(text.startsWith(fence + "\n"), text);
+    assertEquals(2, text.lines().filter(fence::equals).count(), "the fence must stay balanced");
+    var afterFence = text.substring(text.lastIndexOf(fence) + fence.length());
+    assertTrue(afterFence.startsWith("\n" + DISCLOSURE_START), afterFence);
+    assertFalse(afterFence.contains(FENCE_LOOKALIKE), afterFence);
+    assertFalse(text.lines().anyMatch(FENCE_LOOKALIKE::equals), "a quoted fence line is cut");
+    assertSame(once, planner.boundPreviousFindings(once));
+  }
+
+  @Test
+  void textThatOnlyResemblesTheFloorIsCutLikeAnyOther() {
+    // #1637: anything beside the exact text a bound writes makes the block not a floor.
+    perCallBudget(100);
+    var floor =
+        planner
+            .boundPreviousFindings(
+                inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(5, 2))))
+            .previousFindings();
+    var fence = floor.substring(0, floor.indexOf('\n'));
+    var resembling =
+        List.of(
+            "smuggled\n" + floor,
+            floor + "\nsmuggled",
+            floor + "\n",
+            floor.replace(fence + "\n\n", fence + "\nsmuggled\n"),
+            floor.replace(fence + "\n\n", fence + "\n"),
+            floor.replace(fence + "\n\n", FENCE_LOOKALIKE + "\n\n"),
+            floor.replace(fence, "smuggled"),
+            floor.replace(DISCLOSURE_START, "(smuggled) " + DISCLOSURE_START),
+            floor.replace("still open unless", "smuggled unless"),
+            floor.replace("(6 further", "(smuggled 6 further"),
+            floor.replace("(6 further", "(0 further"),
+            floor.replace("(6 further", "(06 further"),
+            floor.replace("omitted entirely", "smuggled"));
+
+    for (var text : resembling) {
+      var inputs = inputsWith(text);
+      var bounded = planner.boundPreviousFindings(inputs);
+      assertNotSame(inputs, bounded, text);
+      assertFalse(bounded.previousFindings().contains("smuggled"), bounded.previousFindings());
+    }
   }
 
   @Test

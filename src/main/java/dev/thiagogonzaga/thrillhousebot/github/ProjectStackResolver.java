@@ -175,16 +175,17 @@ public class ProjectStackResolver {
   }
 
   /**
-   * Fetches and summarizes one manifest. A missing file (404), a null file or a blank payload is
-   * {@link ManifestRead#ABSENT}, which is a fact worth caching. Any other failure, such as a 5xx or
-   * the 403 secondary rate limit, is {@link ManifestRead#READ_FAILED}: nothing was learned about
-   * the repository, so the caller must not cache a stack that lacks this manifest.
+   * Fetches and summarizes one manifest. A missing file (404), a null file, a blank payload or a
+   * file over 1 MB is {@link ManifestRead#ABSENT}, which is a fact worth caching. Any other
+   * failure, such as a 5xx or the 403 secondary rate limit, is {@link ManifestRead#READ_FAILED}:
+   * nothing was learned about the repository, so the caller must not cache a stack that lacks this
+   * manifest.
    */
   private ManifestRead fetchManifestSection(
       GHRepository repository, String owner, String repo, String path, String defaultBranch) {
     try {
       var file = repository.getFileContent(path, defaultBranch);
-      if (file == null) {
+      if (file == null || InstructionsResolver.hasNoInlineContent(file)) {
         log.debug("No content for manifest at {} in {}/{}", path, owner, repo);
         return ManifestRead.ABSENT;
       }

@@ -37,17 +37,22 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.langchain4j.exception.AuthenticationException;
+import dev.langchain4j.exception.HttpException;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResults;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
@@ -55,6 +60,8 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewTimeoutException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DeliberationFixture;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerifier;
+import dev.thiagogonzaga.thrillhousebot.review.ai.KeyEchoingVerifier;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptVocabulary;
@@ -66,6 +73,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerifier;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenSpendCeilingExceededException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.TraceFlags;
@@ -79,6 +87,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +103,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import tools.jackson.core.JacksonException;
@@ -134,8 +148,7 @@ class FindingPipelineTest {
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                TestMappers.strict()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -150,10 +163,7 @@ class FindingPipelineTest {
     lenient()
         .when(
             followUpAnalyzer.previousFindingFilesById(
-                org.mockito.ArgumentMatchers
-                    .<java.util.List<
-                            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                        any()))
+                ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of());
     lenient().when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     // Every review ends with the summary call (#664). A test about the review call gets an empty
@@ -411,9 +421,7 @@ class FindingPipelineTest {
     var batchOneStatus = keyed(1, "unresolved", "not in slice");
     var batchTwoStatus = keyed(1, "resolved", "fixed");
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "b.java"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
@@ -533,7 +541,7 @@ class FindingPipelineTest {
     assertTrue(bounded.startsWith(fenceLine + "\n"), "the fence still opens the block");
     assertTrue(
         bounded.contains("\n" + fenceLine + "\n("), "the fence closes before the disclosure");
-    assertEquals(2, bounded.split(java.util.regex.Pattern.quote(fenceLine), -1).length - 1);
+    assertEquals(2, bounded.split(Pattern.quote(fenceLine), -1).length - 1);
   }
 
   @Test
@@ -605,21 +613,19 @@ class FindingPipelineTest {
   }
 
   /** A write-capable maintainer's "@thrillhousebot resolved" comment on the PR conversation. */
-  private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
-      maintainerClears(long id, String locator, String title) {
+  private static GitHubCommentClient.IssueComment maintainerClears(
+      long id, String locator, String title) {
     return IssueComments.of(
         id,
         "@thrillhousebot resolved `" + locator + "` — " + title,
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-            "maintainer"),
+        new GitHubReviewClient.ReviewResponse.User("maintainer"),
         "MEMBER");
   }
 
   /** Review context carrying prior rounds and the PR conversation that dispositioned them. */
   private static ReviewContextLoader.ReviewContext litigatedContext(
       List<ReviewResponse> priorRounds,
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment>
-          conversationComments) {
+      List<GitHubCommentClient.IssueComment> conversationComments) {
     return ReviewContextLoader.ReviewContext.builder(
             List.of(), () -> new DiffLineResolver(Map.of()))
         .diff("raw legacy diff")
@@ -1059,7 +1065,7 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenThrow(
-            new dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException(
+            new AiContextWindowExceededException(
                 "Provider rejected the request for exceeding the model's context window", null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
@@ -1104,9 +1110,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     var rejection =
-        AiApiKeyRejectedException.classify(
-                new dev.langchain4j.exception.HttpException(401, "Unauthorized"))
-            .orElseThrow();
+        AiApiKeyRejectedException.classify(new HttpException(401, "Unauthorized")).orElseThrow();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(rejection);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
@@ -1138,7 +1142,7 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenThrow(new AiReviewException("connection reset", 3, null))
-        .thenThrow(new dev.langchain4j.exception.AuthenticationException("revoked"));
+        .thenThrow(new AuthenticationException("revoked"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var ctx = reviewContext();
@@ -1877,7 +1881,7 @@ class FindingPipelineTest {
     var plan = multiBatchPlan();
     var result =
         assertTimeoutPreemptively(
-            java.time.Duration.ofSeconds(10),
+            Duration.ofSeconds(10),
             () ->
                 pipeline.run(
                     session,
@@ -1902,7 +1906,7 @@ class FindingPipelineTest {
    * anything. Coverage caught it.
    */
   private static RuntimeException cyclicFailure() {
-    var forward = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+    var forward = new AtomicReference<Throwable>();
     var a =
         new RuntimeException("a") {
           @Override
@@ -2749,7 +2753,7 @@ class FindingPipelineTest {
       String diff,
       SupersededFindingsCarryover.Carried carried,
       List<ReviewResponse> priorRounds,
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+      List<GitHubCommentClient.IssueComment> conversation) {
     var patches = files.stream().collect(Collectors.toMap(FileDiff::filename, FileDiff::patch));
     return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
         .diff(diff)
@@ -3014,7 +3018,7 @@ class FindingPipelineTest {
       String now,
       String linkedIssues,
       List<ReviewResponse> priorRounds,
-      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+      List<GitHubCommentClient.IssueComment> conversation) {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
     lastStore = store;
@@ -4516,8 +4520,7 @@ class FindingPipelineTest {
         .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(
-            AiApiKeyRejectedException.classify(
-                    new dev.langchain4j.exception.HttpException(401, "Unauthorized"))
+            AiApiKeyRejectedException.classify(new HttpException(401, "Unauthorized"))
                 .orElseThrow());
 
     var result =
@@ -4707,9 +4710,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "b.java", 2, "a.java"));
 
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
@@ -4826,9 +4827,7 @@ class FindingPipelineTest {
             .relatedTests("t")
             .build();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "a.java", 2, "b.java"));
     var batchFiles =
         List.of(
@@ -4879,9 +4878,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "a.java"));
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
@@ -4923,9 +4920,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "b.java", 2, "a.java"));
     var mismatched = new ReviewResponse.PreviousFindingStatus(2, "resolved", "fixed", "deadbeef");
     when(aiReviewService.review(eq(session), any()))
@@ -4955,7 +4950,7 @@ class FindingPipelineTest {
     var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(result.previousFindingsStatus(), stored.previousFindingsStatus());
     assertEquals(
-        java.util.Set.of(),
+        Set.of(),
         FollowUpAnalyzer.settledPreviousIds(
             List.of(
                 ReviewResponse.builder()
@@ -5019,9 +5014,7 @@ class FindingPipelineTest {
       throws Exception {
     var session = persistedSession();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
@@ -5059,9 +5052,7 @@ class FindingPipelineTest {
   void aBatchHoldingTheFileStoresTheResolvedOnTheFixedDescription() throws Exception {
     var session = persistedSession();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
@@ -5096,9 +5087,7 @@ class FindingPipelineTest {
   void theDescriptionHoldLeavesThePipelineAsTheScreenWroteIt() {
     var session = persistedSession();
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
@@ -5181,9 +5170,7 @@ class FindingPipelineTest {
                 ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build()));
     var realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
     when(followUpAnalyzer.previousFindingFilesById(
-            org.mockito.ArgumentMatchers
-                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
-                    any()))
+            ArgumentMatchers.<List<ReviewResponse.Finding>>any()))
         .thenAnswer(
             inv ->
                 realAnalyzer.previousFindingFilesById(
@@ -5930,21 +5917,19 @@ class FindingPipelineTest {
     // FindingVerificationService over a mock FindingVerifier so the assertion sits on the actual
     // AI seam: past the ceiling the verifier must never fire, while the skip fails open — each
     // batch keeps its unverified findings and the review completes with the counts-only summary.
-    var thrillhouseConfig = mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-    var reviewConfig =
-        mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+    var thrillhouseConfig = mock(ThrillhouseConfig.class);
+    var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(thrillhouseConfig.review()).thenReturn(reviewConfig);
     when(reviewConfig.verifierEnabled()).thenReturn(true);
-    var findingVerifier = mock(dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerifier.class);
+    var findingVerifier = mock(FindingVerifier.class);
     var realVerificationService =
         new FindingVerificationService(
-            dev.thiagogonzaga.thrillhousebot.review.ai.KeyEchoingVerifier.around(findingVerifier),
+            KeyEchoingVerifier.around(findingVerifier),
             thrillhouseConfig,
             TestMappers.strict(),
             tokenLedger,
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                TestMappers.strict()),
-            dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps.defaults());
+            new TruncatedResponseSalvager(TestMappers.strict()),
+            TestResponseCaps.defaults());
     var p =
         FindingPipelines.of(
             aiReviewService,
@@ -5963,8 +5948,7 @@ class FindingPipelineTest {
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                TestMappers.strict()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6010,9 +5994,8 @@ class FindingPipelineTest {
     // #499(d) characterization: with REVIEW_MAX_TOKENS_PER_REVIEW=0 (the ceiling off) a review
     // behaves
     // exactly as before this feature, even with an enormous recorded spend.
-    var thrillhouseConfig = mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-    var reviewConfig =
-        mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+    var thrillhouseConfig = mock(ThrillhouseConfig.class);
+    var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(thrillhouseConfig.review()).thenReturn(reviewConfig);
     when(reviewConfig.maxTokensPerReview()).thenReturn(0L);
     var realLedger = new ReviewTokenLedger(thrillhouseConfig);
@@ -6036,8 +6019,7 @@ class FindingPipelineTest {
             budgetPlanner,
             new TokenCounter(),
             realLedger,
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                TestMappers.strict()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6219,8 +6201,7 @@ class FindingPipelineTest {
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                TestMappers.strict()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6335,8 +6316,7 @@ class FindingPipelineTest {
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            TestMappers.strict()),
+        new TruncatedResponseSalvager(TestMappers.strict()),
         new ReviewDimensionRouter(true),
         SecurityScan.disabled(),
         SummaryVerificationService.disabled(),
@@ -6606,11 +6586,11 @@ class FindingPipelineTest {
         .thenReturn(ReviewResponse.builder().build());
 
     var logged = new ArrayList<String>();
-    var logger = java.util.logging.Logger.getLogger(FindingPipeline.class.getName());
+    var logger = Logger.getLogger(FindingPipeline.class.getName());
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord entry) {
+          public void publish(LogRecord entry) {
             logged.add(String.valueOf(entry.getMessage()));
           }
 
@@ -7026,8 +7006,7 @@ class FindingPipelineTest {
     return litigatedContext(List.of(), List.of(summaryListing(gap)));
   }
 
-  private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
-      summaryListing(String gap) {
+  private static GitHubCommentClient.IssueComment summaryListing(String gap) {
     return IssueComments.of(
         1L,
         PrSummaryGenerator.SUMMARY_MARKER
@@ -7038,8 +7017,7 @@ class FindingPipelineTest {
             + "\nThe PR description or its linked issue does not fully match the change:\n- "
             + gap
             + "\n\n### Changes Overview\n",
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-            "thrillhousebot[bot]"));
+        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
   }
 
   private static PromptInputs promptLinking(String linkedIssues) {
@@ -7814,8 +7792,7 @@ class FindingPipelineTest {
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            TestMappers.strict()),
+        new TruncatedResponseSalvager(TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         summaryVerification,
@@ -8271,11 +8248,11 @@ class FindingPipelineTest {
   /** The lines {@link PriorOverviewCarryover} logs while {@code body} runs. */
   private static List<String> carryoverLog(Runnable body) {
     var captured = new CopyOnWriteArrayList<String>();
-    var logger = java.util.logging.Logger.getLogger(PriorOverviewCarryover.class.getName());
+    var logger = Logger.getLogger(PriorOverviewCarryover.class.getName());
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord entry) {
+          public void publish(LogRecord entry) {
             var params = entry.getParameters();
             captured.add(
                 params == null ? entry.getMessage() : String.format(entry.getMessage(), params));

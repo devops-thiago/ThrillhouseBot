@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -675,7 +676,7 @@ class CitedLocationResolverTest {
     var paths = round.repositoryPaths().orElseThrow();
     round.repositoryPaths();
 
-    assertEquals(java.util.Set.of("docs/A.md"), paths.paths());
+    assertEquals(Set.of("docs/A.md"), paths.paths());
     assertTrue(paths.truncated());
     verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
   }

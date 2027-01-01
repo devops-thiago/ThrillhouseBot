@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -45,8 +46,7 @@ class PullRequestLabelGateTest {
   private final GitHubAuthClient authClient = mock(GitHubAuthClient.class);
   private final GitHubTokenReads reads = mock(GitHubTokenReads.class);
   private final CheckRunManager checkRunManager = mock(CheckRunManager.class);
-  private final ReviewSkipEmitter skipEmitter =
-      new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
+  private final ReviewSkipEmitter skipEmitter = new ReviewSkipEmitter(OpenTelemetry.noop());
   private final PullRequestLabelGate gate =
       new PullRequestLabelGate(triggerFilter, authClient, reads, checkRunManager, skipEmitter);
 
@@ -66,7 +66,7 @@ class PullRequestLabelGateTest {
     doThrow(new RuntimeException("check runs down")).when(checkRunManager).updateCheckRun(any());
     assertDoesNotThrow(() -> gate.standDown(EXCLUDED, where(9L)));
 
-    assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("EXCLUDED_LABEL"));
+    assertEquals(2L, skipEmitter.countsByReason(List.of(123L)).get("EXCLUDED_LABEL"));
   }
 
   private static GitHubLabelClient.Label label(String name) {

@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -433,7 +434,7 @@ class PathMentionsTest {
     try (var log = CapturedLog.of(PathMentions.class)) {
       mentions.screen(summary, PurposeCuts.logged());
 
-      var lines = log.at(java.util.logging.Level.INFO);
+      var lines = log.at(Level.INFO);
       assertEquals(1, lines.size(), lines::toString);
       assertTrue(
           lines.getFirst().endsWith("cut purpose sentence 2 of 2: PathMentions"), lines::toString);
@@ -445,7 +446,7 @@ class PathMentionsTest {
     try (var log = CapturedLog.of(PathMentions.class)) {
       assertEquals("", mentions.screen(lead, quiet).prPurpose());
       assertTrue(quiet.leadCut());
-      assertTrue(log.at(java.util.logging.Level.INFO).isEmpty());
+      assertTrue(log.at(Level.INFO).isEmpty());
     }
   }
 

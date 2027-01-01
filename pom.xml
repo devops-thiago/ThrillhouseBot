@@ -8,7 +8,7 @@
 
     <groupId>dev.thiagogonzaga.thrillhousebot</groupId>
     <artifactId>thrillhousebot</artifactId>
-    <version>0.10.1-SNAPSHOT</version>
+    <version>0.11.1-SNAPSHOT</version>
 
     <properties>
         <compiler-plugin.version>3.16.0</compiler-plugin.version>
@@ -17,7 +17,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- Fixed archive entry timestamps so the JVM build is reproducible -->
-        <project.build.outputTimestamp>2026-12-08T17:27:57Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-30T17:53:42Z</project.build.outputTimestamp>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
         <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
@@ -27,7 +27,7 @@
              quarkus-github-api it pulls. -->
         <quarkus-github-app.version>3.0.0</quarkus-github-app.version>
         <!-- Keep in lockstep with the prometheus-metrics version opentelemetry-exporter-prometheus ships -->
-        <prometheus-metrics.version>1.8.0</prometheus-metrics.version>
+        <prometheus-metrics.version>1.10.0</prometheus-metrics.version>
         <skipITs>true</skipITs>
         <!-- JUnit tag filters for surefire; the eval profile flips them to run PromptEvalTest -->
         <surefire.groups></surefire.groups>

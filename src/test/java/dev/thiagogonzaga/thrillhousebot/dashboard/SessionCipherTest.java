@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -43,7 +44,7 @@ class SessionCipherTest {
    * Credential-shaped test value built at run time, never a literal (AGENTS.md "Untrusted data").
    */
   private static String token() {
-    return "gho_" + java.util.UUID.randomUUID();
+    return "gho_" + UUID.randomUUID();
   }
 
   @Test

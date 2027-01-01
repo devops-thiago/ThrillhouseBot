@@ -37,11 +37,19 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -1886,7 +1894,7 @@ class SecurityScanTest {
     assertTrue(merged.previousFindingsStatus().isEmpty(), "they have no id in round two");
 
     // The same merge driven from a review's context reads the earlier rounds and their threads.
-    var threads = new java.util.ArrayList<GitHubReviewClient.PullRequestComment>();
+    var threads = new ArrayList<GitHubReviewClient.PullRequestComment>();
     for (int i = 0; i < roundOne.findings().size(); i++) {
       var posted = roundOne.findings().get(i);
       threads.add(
@@ -2397,20 +2405,18 @@ class SecurityScanTest {
     assertEquals(0, SecurityScan.appKeyMaterial("not a key").length);
     assertNotEquals(0, SecurityScan.appKeyMaterial(pem(pkcs1Base64(), "\n")).length);
     // A missing webhook secret still gives the key earlier markers are compared under.
-    org.junit.jupiter.api.Assertions.assertArrayEquals(
-        SecurityScan.webhookKey(""), SecurityScan.webhookKey(null));
+    Assertions.assertArrayEquals(SecurityScan.webhookKey(""), SecurityScan.webhookKey(null));
   }
 
   /** A fresh 2048-bit RSA key as the base64 of its PKCS#1 form, the one GitHub hands out. */
   private static String pkcs1Base64() {
     try {
-      var generator = java.security.KeyPairGenerator.getInstance("RSA");
+      var generator = KeyPairGenerator.getInstance("RSA");
       generator.initialize(2048);
       var pkcs8 = generator.generateKeyPair().getPrivate().getEncoded();
       // A 2048-bit key's PKCS#8 form is a fixed 26-byte header and then the PKCS#1 key.
-      return java.util.Base64.getEncoder()
-          .encodeToString(java.util.Arrays.copyOfRange(pkcs8, 26, pkcs8.length));
-    } catch (java.security.NoSuchAlgorithmException e) {
+      return Base64.getEncoder().encodeToString(Arrays.copyOfRange(pkcs8, 26, pkcs8.length));
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -2898,12 +2904,12 @@ class SecurityScanTest {
   void theContentFingerprintNamesAMissingAlgorithm() {
     var key = SecurityScan.fingerprintKey(new byte[] {'s'});
     var thrown =
-        org.junit.jupiter.api.Assertions.assertThrows(
+        Assertions.assertThrows(
             IllegalStateException.class,
             () -> SecurityScan.contentFingerprint("NO-SUCH-MAC", key, SecurityRule.JWT, "x"));
     assertTrue(thrown.getMessage().contains("NO-SUCH-MAC"));
     var digest =
-        org.junit.jupiter.api.Assertions.assertThrows(
+        Assertions.assertThrows(
             IllegalStateException.class, () -> SecurityScan.webhookKey("NO-SUCH-DIGEST", "s"));
     assertTrue(digest.getMessage().contains("NO-SUCH-DIGEST"));
     var s = keyed("s");
@@ -3057,13 +3063,13 @@ class SecurityScanTest {
   /** What the unkeyed marker of 0.7.0 held for a line: anyone can compute it. */
   private static String unkeyedFingerprint(SecurityRule rule, String content) {
     try {
-      var digest = java.security.MessageDigest.getInstance("SHA-256");
-      digest.update(rule.name().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      var digest = MessageDigest.getInstance("SHA-256");
+      digest.update(rule.name().getBytes(StandardCharsets.UTF_8));
       digest.update((byte) 0);
-      return java.util.HexFormat.of()
-          .formatHex(digest.digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+      return HexFormat.of()
+          .formatHex(digest.digest(content.getBytes(StandardCharsets.UTF_8)))
           .substring(0, 8);
-    } catch (java.security.NoSuchAlgorithmException e) {
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -3074,7 +3080,7 @@ class SecurityScanTest {
   }
 
   private static SecurityScan upgraded(String webhookSecret) {
-    var material = "app-key-material".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var material = "app-key-material".getBytes(StandardCharsets.UTF_8);
     return new SecurityScan(true, false, 3.5, SKIPPED, material, webhookSecret);
   }
 
@@ -3289,7 +3295,7 @@ class SecurityScanTest {
             false,
             3.5,
             SKIPPED,
-            "another-app-key".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            "another-app-key".getBytes(StandardCharsets.UTF_8),
             "webhook-secret-one");
     assertEquals(
         1,

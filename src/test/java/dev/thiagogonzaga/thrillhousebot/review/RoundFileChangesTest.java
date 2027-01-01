@@ -86,6 +86,24 @@ class RoundFileChangesTest {
         .compareCommits(anyString(), anyString(), eq("o"), eq("r"), eq(ROUND), eq(HEAD));
   }
 
+  /** #1915: the commit need not be the head of a round the review read. */
+  @Test
+  void aCommitThatIsNoRoundsHeadIsComparedToo() {
+    compares("closed", new CompareResponse(1, List.of(file("src/A.java")), "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(FileChange.CHANGED, changes.sinceHead("closed", "src/A.java"));
+    assertEquals(FileChange.UNCHANGED, changes.sinceHead("closed", "src/B.java"));
+    assertEquals(FileChange.UNCHANGED, changes.sinceHead(HEAD, "src/A.java"));
+    assertEquals(FileChange.UNKNOWN, changes.sinceHead(null, "src/A.java"));
+    assertEquals(
+        FileChange.UNKNOWN, DiffLineResolver.RoundChanges.NONE.sinceHead("closed", "src/A.java"));
+    var resolver =
+        new DiffLineResolver(Map.of(), Set.of(), DiffLineResolver.HeadFiles.NONE, changes);
+    assertEquals(FileChange.CHANGED, resolver.fileChangeSince("closed", "src/A.java"));
+    assertEquals(FileChange.UNKNOWN, resolver.fileChangeSince("closed", null));
+  }
+
   @Test
   void aRenamedFileChangedUnderBothNamesUnlessItsContentDidNot() {
     compares(
@@ -432,14 +450,13 @@ class RoundFileChangesTest {
   void theResolverAsksTheRoundChangesAndKnowsNothingOfANullFile() {
     var resolver =
         new DiffLineResolver(
-            java.util.Map.of(),
+            Map.of(),
             List.of(),
             DiffLineResolver.HeadFiles.NONE,
             (round, path) -> FileChange.CHANGED);
 
     assertEquals(FileChange.CHANGED, resolver.fileChangeSince(0, "src/A.java"));
     assertEquals(FileChange.UNKNOWN, resolver.fileChangeSince(0, null));
-    assertEquals(
-        FileChange.UNKNOWN, new DiffLineResolver(java.util.Map.of()).fileChangeSince(0, "a"));
+    assertEquals(FileChange.UNKNOWN, new DiffLineResolver(Map.of()).fileChangeSince(0, "a"));
   }
 }

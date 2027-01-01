@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -603,7 +604,7 @@ class PatchCoverageResolverTest {
     void ordersTheWorstCoveredFilesFirstSoTheCapDropsTheLeastInformative() {
       var report =
           JacocoCoverageReport.parse(
-              new java.io.ByteArrayInputStream(
+              new ByteArrayInputStream(
                   """
                   <report name="r">
                     <package name="a">
@@ -645,7 +646,7 @@ class PatchCoverageResolverTest {
       // is the symmetric twin of the existing N-entries->1-path guard and must be refused.
       var report =
           JacocoCoverageReport.parse(
-              new java.io.ByteArrayInputStream(
+              new ByteArrayInputStream(
                   """
                   <report name="multi">
                     <package name="com/example">
@@ -683,7 +684,7 @@ class PatchCoverageResolverTest {
     void breaksATieOnPathSoTheOrderIsStableAcrossReviews() {
       var report =
           JacocoCoverageReport.parse(
-              new java.io.ByteArrayInputStream(
+              new ByteArrayInputStream(
                   """
                   <report name="r">
                     <package name="a">

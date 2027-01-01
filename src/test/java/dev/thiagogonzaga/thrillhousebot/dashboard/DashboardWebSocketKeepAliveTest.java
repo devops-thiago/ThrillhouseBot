@@ -29,16 +29,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -170,10 +173,7 @@ class DashboardWebSocketKeepAliveTest {
             mock(Vertx.class), broadcaster, mock(ThrillhouseConfig.class));
 
     keepAlive.onInstallationChange(
-        new dev.thiagogonzaga.thrillhousebot.github.InstallationChange(
-            dev.thiagogonzaga.thrillhousebot.github.InstallationChange.Kind.GONE,
-            10L,
-            java.util.List.of()));
+        new InstallationChange(InstallationChange.Kind.GONE, 10L, List.of()));
 
     verify(broadcaster, timeout(5_000)).refreshReaders();
     keepAlive.onStop(mock(ShutdownEvent.class));
@@ -204,10 +204,7 @@ class DashboardWebSocketKeepAliveTest {
     keepAlive.refreshReaders();
     assertTrue(started.await(5, TimeUnit.SECONDS));
     keepAlive.onInstallationChange(
-        new dev.thiagogonzaga.thrillhousebot.github.InstallationChange(
-            dev.thiagogonzaga.thrillhousebot.github.InstallationChange.Kind.GONE,
-            20L,
-            java.util.List.of()));
+        new InstallationChange(InstallationChange.Kind.GONE, 20L, List.of()));
     release.countDown();
 
     verify(broadcaster, timeout(5_000).times(2)).refreshReaders();
@@ -231,7 +228,7 @@ class DashboardWebSocketKeepAliveTest {
   }
 
   /** Polls {@code condition} for up to five seconds, failing if it never holds. */
-  private static void await(java.util.function.BooleanSupplier condition) {
+  private static void await(BooleanSupplier condition) {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (!condition.getAsBoolean()) {
       if (System.nanoTime() > deadline) {

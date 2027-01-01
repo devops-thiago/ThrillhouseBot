@@ -22,26 +22,36 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import jakarta.persistence.QueryTimeoutException;
+import java.security.SecureRandom;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import org.jboss.logmanager.LogContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -92,7 +102,7 @@ class DashboardSessionStoreMemoryTest {
     cipher = SessionCipher.forKey(key());
   }
 
-  private DashboardSessionStore store(java.util.concurrent.Executor executor) {
+  private DashboardSessionStore store(Executor executor) {
     return new DashboardSessionStore(
         cipher, sessions, tickets, mock(Vertx.class), now::get, nanos::get, executor);
   }
@@ -103,7 +113,7 @@ class DashboardSessionStoreMemoryTest {
 
   private static byte[] key() {
     var key = new byte[SessionCipher.KEY_LENGTH];
-    new java.security.SecureRandom().nextBytes(key);
+    new SecureRandom().nextBytes(key);
     return key;
   }
 
@@ -112,7 +122,7 @@ class DashboardSessionStoreMemoryTest {
     var row = new DashboardSessionRow();
     row.sessionHash = sessionHash;
     row.login = "octocat";
-    row.accessToken = cipher.encrypt(sessionHash, "gho_" + java.util.UUID.randomUUID());
+    row.accessToken = cipher.encrypt(sessionHash, "gho_" + UUID.randomUUID());
     row.avatarUrl = "";
     row.displayName = "Octocat";
     row.createdAt = now.get();
@@ -247,7 +257,7 @@ class DashboardSessionStoreMemoryTest {
     assertFalse(store.trackLive("x".repeat(DashboardSessionStore.MAX_TOKEN_LENGTH + 1)));
     assertEquals(0, store.liveCount());
 
-    cipher = new SessionCipher(java.util.Optional.empty());
+    cipher = new SessionCipher(Optional.empty());
     var keylessStore = store();
     assertFalse(keylessStore.trackLive("valid-session-id"));
     assertEquals(0, keylessStore.liveCount());
@@ -480,7 +490,7 @@ class DashboardSessionStoreMemoryTest {
     theRowExists(fresh);
     assertTrue(store.trackLive(fresh));
     when(sessions.liveExpiries(anyCollection(), any()))
-        .thenThrow(new jakarta.persistence.QueryTimeoutException("the read timed out"));
+        .thenThrow(new QueryTimeoutException("the read timed out"));
     var logs = new ArrayList<String>();
 
     capturing(
@@ -553,7 +563,7 @@ class DashboardSessionStoreMemoryTest {
     when(tickets.redeem(any(), any()))
         .thenReturn(
             new DashboardSocketTicketRepository.Redemption(
-                "v1:" + java.util.Base64.getEncoder().encodeToString(new byte[32])));
+                "v1:" + Base64.getEncoder().encodeToString(new byte[32])));
 
     assertTrue(store().redeemSocketTicket("ticket-1").isEmpty());
 
@@ -755,7 +765,7 @@ class DashboardSessionStoreMemoryTest {
     var failure = deleteFailure();
     when(sessions.deleteByHash(hashOf(id))).thenThrow(failure);
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       store.endRejected(id);
       store.endRejected(id);
       assertEquals(0, store.liveCount(), "an unknown id leaves no entry");
@@ -785,7 +795,7 @@ class DashboardSessionStoreMemoryTest {
     var id = "session-1";
     when(sessions.deleteByHash(hashOf(id))).thenThrow(deleteFailure());
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       nanos.set(10 * SECOND);
       store.endRejected(id);
       assertEquals(1, log.recordsAt(Level.WARNING).size());
@@ -812,7 +822,7 @@ class DashboardSessionStoreMemoryTest {
     when(sessions.deleteByHash(hashOf(tracked))).thenReturn(true);
     when(sessions.deleteByHash(hashOf(untracked))).thenReturn(true);
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       store.endRejected(tracked);
       store.endRejected(untracked);
 
@@ -1123,7 +1133,7 @@ class DashboardSessionStoreMemoryTest {
     store.scheduleReconfirm();
     assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       stopWorkers();
 
       assertTrue(executor.isTerminated(), "no worker is left running");
@@ -1139,7 +1149,7 @@ class DashboardSessionStoreMemoryTest {
     var store =
         store(
             task -> {
-              throw new java.util.concurrent.RejectedExecutionException("shutting down");
+              throw new RejectedExecutionException("shutting down");
             });
     var logs = new ArrayList<String>();
 
@@ -1189,7 +1199,7 @@ class DashboardSessionStoreMemoryTest {
   @Test
   void onStopShutsItsExecutorServiceDownWithShutdownNow() {
     setUpStore();
-    var executor = mock(java.util.concurrent.ExecutorService.class);
+    var executor = mock(ExecutorService.class);
     var store =
         new DashboardSessionStore(
             cipher, sessions, tickets, mock(Vertx.class), now::get, nanos::get, executor);
@@ -1242,11 +1252,10 @@ class DashboardSessionStoreMemoryTest {
     theRowExists("session-1");
     assertTrue(store.trackLive("session-1"));
     var sqlFailure =
-        new DashboardSessionStoreException(
-            new java.sql.SQLException("bound-value-secret", "08006"));
+        new DashboardSessionStoreException(new SQLException("bound-value-secret", "08006"));
     when(sessions.liveExpiries(anyCollection(), any())).thenThrow(sqlFailure);
 
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       store.reconfirm();
 
       var warns = log.recordsAt(Level.WARNING);
@@ -1262,14 +1271,13 @@ class DashboardSessionStoreMemoryTest {
           "the reconfirm DEBUG record carries the throwable");
     }
 
-    var schedFailure =
-        new java.util.concurrent.RejectedExecutionException("executor-secret-detail");
+    var schedFailure = new RejectedExecutionException("executor-secret-detail");
     var refusingStore =
         store(
             task -> {
               throw schedFailure;
             });
-    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+    try (var log = CapturedLog.of(DashboardSessionStore.class)) {
       refusingStore.scheduleReconfirm();
 
       var warns = log.recordsAt(Level.WARNING);
@@ -1315,7 +1323,7 @@ class DashboardSessionStoreMemoryTest {
             // Nothing to release.
           }
         };
-    var logger = org.jboss.logmanager.LogContext.getLogContext().getLogger(source.getName());
+    var logger = LogContext.getLogContext().getLogger(source.getName());
     var previousLevel = logger.getLevel();
     logger.addHandler(handler);
     logger.setLevel(Level.ALL);

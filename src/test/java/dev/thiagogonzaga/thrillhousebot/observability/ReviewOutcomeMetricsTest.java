@@ -26,6 +26,7 @@ import io.opentelemetry.sdk.metrics.data.LongPointData;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,10 +96,7 @@ class ReviewOutcomeMetricsTest {
   }
 
   private static long pointValue(
-      java.util.Collection<MetricData> metrics,
-      String metricName,
-      String outcome,
-      String category) {
+      Collection<MetricData> metrics, String metricName, String outcome, String category) {
     return metrics.stream()
         .filter(m -> m.getName().equals(metricName))
         .flatMap(m -> m.getLongSumData().getPoints().stream())
@@ -113,7 +111,7 @@ class ReviewOutcomeMetricsTest {
   }
 
   private static long reasonValue(
-      java.util.Collection<MetricData> metrics, String metricName, String reason) {
+      Collection<MetricData> metrics, String metricName, String reason) {
     return metrics.stream()
         .filter(m -> m.getName().equals(metricName))
         .flatMap(m -> m.getLongSumData().getPoints().stream())

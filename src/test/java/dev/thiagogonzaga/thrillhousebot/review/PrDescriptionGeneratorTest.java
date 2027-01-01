@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.PrSuggestionPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -512,7 +513,7 @@ class PrDescriptionGeneratorTest {
 
   @Test
   void aCallOutsideACommandRunIsMeteredAsItsOwnRun() {
-    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var calls = new AtomicInteger();
 
     var answer =
         generator.callAssistant(

@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -28,6 +29,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -66,9 +69,33 @@ final class PostedOutput {
   /** The root comment of a finding's thread, opened at {@code opened}. */
   private record Thread(GitHubReviewClient.PullRequestComment root, Instant opened) {}
 
+  /**
+   * A stored round that can be read, and the findings it raised, by key. A pull request's rounds
+   * run one after the other, so what the bot posted between its start and its end is that round's.
+   */
+  private record StoredRound(Instant start, Instant end, Set<String> raised) {
+
+    static StoredRound of(Instant start, Instant end, ReviewResponse response) {
+      return new StoredRound(
+          start,
+          end,
+          response.findings().stream()
+              .map(finding -> FindingLedger.Subject.of(finding).key())
+              .collect(Collectors.toSet()));
+    }
+
+    /**
+     * Whether what was posted at {@code time} is of this round, which did not raise the finding.
+     */
+    boolean postedWithout(String key, Instant time) {
+      return !time.isBefore(start) && !time.isAfter(end) && !raised.contains(key);
+    }
+  }
+
   private final Map<String, Thread> newestThreads = new HashMap<>();
   private final Map<Long, GitHubReviewClient.ReviewResponse> reviews = new HashMap<>();
   private final List<Post> posts = new ArrayList<>();
+  private final List<StoredRound> storedRounds = new ArrayList<>();
 
   /** When each summary comment of the bot's was first posted. */
   private final List<Instant> summaries = new ArrayList<>();
@@ -103,9 +130,28 @@ final class PostedOutput {
         .filter(comment -> comment.user() != null && bot.matches(comment.user().login()))
         .filter(comment -> comment.body() != null)
         .forEach(output::addComment);
+    output.addStoredRounds(ctx);
     output.posts.sort(Comparator.comparing(Post::at));
     output.summaries.sort(Comparator.naturalOrder());
     return output;
+  }
+
+  /**
+   * Takes in the rounds of {@code ctx} that tell what they posted: stored, readable, and with a
+   * known start and end. One that is missing or cannot be read may have raised any finding.
+   */
+  private void addStoredRounds(ReviewContextLoader.ReviewContext ctx) {
+    var responses = ctx.priorAiResponses();
+    var roundStarts = ctx.priorRoundStarts();
+    var ends = ctx.priorRoundEnds();
+    if (roundStarts.size() != responses.size() || ends.size() != responses.size()) {
+      return;
+    }
+    IntStream.range(0, responses.size())
+        .filter(i -> roundStarts.get(i) != null && ends.get(i) != null)
+        .filter(i -> FollowUpAnalyzer.isPersistedResponse(responses.get(i)))
+        .mapToObj(i -> StoredRound.of(roundStarts.get(i), ends.get(i), responses.get(i)))
+        .forEach(storedRounds::add);
   }
 
   /** Takes in a comment of the bot's on the conversation, if it shows what a round raised. */
@@ -246,17 +292,23 @@ final class PostedOutput {
   }
 
   /**
-   * When a copy appeared that a round after {@code start} raised on {@code head}, and nothing tells
-   * which: the bot may have posted there more than once, so it was there by the last of them.
+   * When a copy of the finding under {@code key} appeared that a round after {@code start} raised
+   * on {@code head}, and nothing tells which: the bot may have posted there more than once, so it
+   * was there by the last of them. What a stored round posted that did not raise the finding is
+   * left out (#1916).
    *
    * @param before a time the round started before; {@code null} when not known
    * @return empty when the bot posted nothing there, so there is no such copy
    */
-  Optional<Appeared> appearedOn(String head, Instant start, Instant before) {
+  Optional<Appeared> appearedOn(String key, String head, Instant start, Instant before) {
     if (!isKnown(head)) {
       return Optional.of(new Appeared(start, before));
     }
-    var there = on(head, start).filter(at -> before == null || at.isBefore(before)).toList();
+    var there =
+        on(head, start)
+            .filter(at -> before == null || at.isBefore(before))
+            .filter(at -> storedRounds.stream().noneMatch(round -> round.postedWithout(key, at)))
+            .toList();
     return there.isEmpty()
         ? Optional.empty()
         : Optional.of(new Appeared(there.getFirst(), there.getLast()));

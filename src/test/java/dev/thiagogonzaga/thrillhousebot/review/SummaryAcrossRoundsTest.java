@@ -1999,7 +1999,7 @@ class SummaryAcrossRoundsTest {
         .path(finding.file())
         .body(
             "**🟠 "
-                + finding.risk().toUpperCase(java.util.Locale.ROOT)
+                + finding.risk().toUpperCase(Locale.ROOT)
                 + " — "
                 + finding.title()
                 + "**\n\n"
@@ -2119,8 +2119,9 @@ class SummaryAcrossRoundsTest {
    * so the summary's counts still add up to the findings carried in — and its status names no
    * finding of the previous round, so nothing keyed by id resolves or learns from the wrong one.
    */
-  @Test
-  void anEarlierRoundDeclineThatStandsIsCountedJustified() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anEarlierRoundDeclineThatStandsIsCountedJustifiedInTheRoundThatRecordsIt(boolean open) {
     var first = publishFirstRound(ROUND_ONE_WITH_RACE);
     var threads =
         List.of(
@@ -2131,13 +2132,21 @@ class SummaryAcrossRoundsTest {
                 "Declining: the storefront caps a cart at 100 items, so this product stays far"
                     + " below the int range."));
 
-    var result = roundThree(threads, PATCH);
+    var result =
+        builder.build(
+            followUp(List.of(ROUND_TWO_RAISED_ONE, ROUND_ONE_WITH_RACE), threads, PATCH).toBuilder()
+                .openBefore(open ? Set.of(FollowUpRounds.key(HIGH)) : Set.of())
+                .build(),
+            ROUND_THREE,
+            CI_CLEAR,
+            plan);
     var edited = publishFollowUp(result, first);
 
     assertEquals(4, result.unresolvedPreviousCount());
     assertEquals(1, statusCount(result, "justified"));
     assertOpenCount(edited, 4);
-    assertTrue(edited.contains("| 💬 Justified | 1 |"), edited);
+    // #1410: recorded by an earlier round, it is no close of this one and is not counted again.
+    assertTrue(edited.contains("| 💬 Justified | " + (open ? 1 : 0) + " |"), edited);
     assertFalse(section(edited, "### Key Findings").contains(HIGH.title()), edited);
     var justified =
         result.previousStatuses().stream()
@@ -3575,7 +3584,10 @@ class SummaryAcrossRoundsTest {
       var ctx =
           round == 0
               ? context(List.of(), List.of(), true, false)
-              : context(priors, carries.conversation(), false, true, carries.threads(), "");
+              : context(priors, carries.conversation(), false, true, carries.threads(), "")
+                  .toBuilder()
+                  .openBefore(OpenSetInvariants.openSet(results.getLast(), mode).keySet())
+                  .build();
       var previous = ctx.previousFindingsList();
       var reported = guardedRound(raised.get(round), previous.size(), priors, ctx);
       var result = verdicts.build(ctx, reported, CI_CLEAR, plan);

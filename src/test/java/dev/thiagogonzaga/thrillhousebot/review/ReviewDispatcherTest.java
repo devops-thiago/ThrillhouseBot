@@ -56,6 +56,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -781,9 +783,9 @@ class ReviewDispatcherTest {
 
   @Test
   void shouldDispatchAndCoalesceWithInfoLoggingDisabled() throws Exception {
-    var julLogger = java.util.logging.Logger.getLogger(ReviewDispatcher.class.getName());
+    var julLogger = Logger.getLogger(ReviewDispatcher.class.getName());
     var originalLevel = julLogger.getLevel();
-    julLogger.setLevel(java.util.logging.Level.WARNING);
+    julLogger.setLevel(Level.WARNING);
     try {
       var started = new CountDownLatch(1);
       var release = new CountDownLatch(1);
@@ -810,9 +812,9 @@ class ReviewDispatcherTest {
 
   @Test
   void shouldDispatchCiRecheckWithInfoLoggingDisabled() {
-    var julLogger = java.util.logging.Logger.getLogger(ReviewDispatcher.class.getName());
+    var julLogger = Logger.getLogger(ReviewDispatcher.class.getName());
     var originalLevel = julLogger.getLevel();
-    julLogger.setLevel(java.util.logging.Level.WARNING);
+    julLogger.setLevel(Level.WARNING);
     try {
       var task = recheck(21, "sha1");
 
@@ -960,7 +962,7 @@ class ReviewDispatcherTest {
   @Test
   void shouldSkipCoalescedAutomaticReviewWithinWindow() throws InterruptedException {
     // Simulate the real limiter: throttled from the moment a completion is recorded.
-    var throttled = new java.util.concurrent.atomic.AtomicBoolean(false);
+    var throttled = new AtomicBoolean(false);
     when(rateLimiter.hold(anyString(), anyString(), anyInt(), any()))
         .thenAnswer(
             invocation ->
@@ -1231,9 +1233,9 @@ class ReviewDispatcherTest {
 
   @Test
   void shouldAnswerOrQueueManualReviewWithInfoLoggingDisabled() throws InterruptedException {
-    var julLogger = java.util.logging.Logger.getLogger(ReviewDispatcher.class.getName());
+    var julLogger = Logger.getLogger(ReviewDispatcher.class.getName());
     var originalLevel = julLogger.getLevel();
-    julLogger.setLevel(java.util.logging.Level.WARNING);
+    julLogger.setLevel(Level.WARNING);
     try {
       var started = new CountDownLatch(1);
       var release = new CountDownLatch(1);

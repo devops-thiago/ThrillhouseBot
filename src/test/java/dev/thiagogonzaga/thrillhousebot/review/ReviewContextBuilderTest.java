@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -98,7 +99,11 @@ class ReviewContextBuilderTest {
             Map.of(),
             List.of(),
             Map.of(),
-            Map.of()),
+            Map.of(),
+            List.of(),
+            Map.of(),
+            Set.of(),
+            Set.of()),
         built);
   }
 
@@ -185,7 +190,11 @@ class ReviewContextBuilderTest {
             Map.of("key", Instant.EPOCH),
             List.of("head"),
             Map.of("key", "head"),
-            Map.of("key", Instant.EPOCH));
+            Map.of("key", Instant.EPOCH),
+            List.of(Instant.EPOCH),
+            Map.of("key", "head"),
+            Set.of("key"),
+            Set.of("declined"));
 
     var copy = original.toBuilder().build();
 

@@ -31,11 +31,19 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
+import jakarta.ws.rs.NotAuthorizedException;
+import jakarta.ws.rs.NotFoundException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -854,7 +862,7 @@ class ReviewContextLoaderTest {
       var paths = citedPaths(ctx, "headsha1");
 
       assertEquals(List.of("paymnets/**"), ctx.unmatchedIgnoreGlobs());
-      assertEquals(java.util.Set.of("src/App.java"), paths.orElseThrow().paths());
+      assertEquals(Set.of("src/App.java"), paths.orElseThrow().paths());
       verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
     }
 
@@ -940,7 +948,7 @@ class ReviewContextLoaderTest {
       return loader.load("auth", request(), session).withVerifiedWriters(VerifiedWriters.none());
     }
 
-    private java.util.Optional<CitedLocationResolver.RepositoryPaths> citedPaths(
+    private Optional<CitedLocationResolver.RepositoryPaths> citedPaths(
         ReviewContextLoader.ReviewContext ctx, String ref) {
       return ReviewEvidence.forReview(
               new CitedLocationResolver(prClient), "auth", "owner", "repo", ref, ctx, "")
@@ -1343,7 +1351,7 @@ class ReviewContextLoaderTest {
                   .base(new GitHubPullRequestClient.Ref("base-sha"))
                   .build());
 
-      assertEquals(java.util.Optional.of("fresh-sha"), loader.currentHeadSha("auth", request()));
+      assertEquals(Optional.of("fresh-sha"), loader.currentHeadSha("auth", request()));
     }
 
     @Test
@@ -1884,11 +1892,10 @@ class ReviewContextLoaderTest {
     @Test
     void shouldPropagateNotAuthorizedRatherThanReturnEmpty() {
       when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(123)))
-          .thenThrow(new jakarta.ws.rs.NotAuthorizedException("Bad credentials"));
+          .thenThrow(new NotAuthorizedException("Bad credentials"));
 
       assertThrows(
-          jakarta.ws.rs.NotAuthorizedException.class,
-          () -> loader.fetchPrFiles("auth", "owner", "repo", 123));
+          NotAuthorizedException.class, () -> loader.fetchPrFiles("auth", "owner", "repo", 123));
     }
 
     @Test
@@ -1959,7 +1966,7 @@ class ReviewContextLoaderTest {
     @Test
     void shouldReturnNothingOnNotFound() {
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(99)))
-          .thenThrow(new jakarta.ws.rs.NotFoundException("Not found"));
+          .thenThrow(new NotFoundException("Not found"));
 
       var result = loader.fetchPriorReviews("auth", "owner", "repo", 99);
 
@@ -2518,8 +2525,7 @@ class ReviewContextLoaderTest {
                   .build()),
           List.of());
       var encoded =
-          java.util.Base64.getEncoder()
-              .encodeToString("x\noutside();\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+          Base64.getEncoder().encodeToString("x\noutside();\n".getBytes(StandardCharsets.UTF_8));
       when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq("a.java"), any()))
           .thenReturn(
               new GitHubPullRequestClient.FileContent("a.java", "a.java", encoded, "base64", 20));
@@ -2854,6 +2860,40 @@ class ReviewContextLoaderTest {
       assertEquals(2, held.priorAiResponses().size());
       assertEquals(Map.of(again.keySet().iterator().next(), started), held.raisedAgain());
       assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
+      assertEquals(again.keySet(), held.openBefore());
+      assertEquals(Set.of(), held.declinedBefore());
+    }
+
+    /** #1915: review 11 was not stored and closed the finding, and review 12 closed it again. */
+    @Test
+    void aFindingAStoredRoundClosedAgainHasTheHeadItWasFirstClosedOn() {
+      var open = openRow("raised", CARRIED_TITLE).values().iterator().next();
+      var closed = open.withStatus(FindingLedger.RESOLVED, "closed", 11L);
+      when(findingStates.load(any(), eq(1))).thenReturn(Map.of(closed.key(), closed));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong())).thenReturn(List.of(12L));
+
+      var ctx =
+          loadRoundThree(
+              List.of(
+                  "{\"findings\":[],\"previous_findings_status\":[],\"closed_earlier_round\":["
+                      + findingJson(CARRIED_FILE, 166, CARRIED_TITLE)
+                      + "],\"summary\":null}"));
+
+      assertEquals(Map.of(closed.key(), "closed"), ctx.firstClosedOn());
+      assertEquals(Map.of(), ctx.raisedHeads());
+    }
+
+    /** #1916: a finding only a row knows is handed on in a round of its own, which has no end. */
+    @Test
+    void theRoundsEndsAreReadBesideTheirStarts() {
+      var ended = Instant.parse("2026-01-02T00:05:00Z");
+      when(sessionPersistence.findAllPriorEndTimes(any(), eq(1), anyLong()))
+          .thenReturn(Arrays.asList(ended, null));
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+
+      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertEquals(Arrays.asList(null, ended, null), ctx.priorRoundEnds());
     }
 
     @Test
@@ -3102,7 +3142,7 @@ class ReviewContextLoaderTest {
     void aReviewWhosePermissionLookupFailsConfirmsNobody() throws Exception {
       var repository = mock(GHRepository.class);
       var writersResolver = resolverAskingGitHub(repository);
-      doThrow(new java.io.IOException("502 from GitHub")).when(repository).getPermission("keeper");
+      doThrow(new IOException("502 from GitHub")).when(repository).getPermission("keeper");
       stubRoundThree(List.of(ROUND_ONE_JSON));
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
@@ -3187,7 +3227,7 @@ class ReviewContextLoaderTest {
   /** #1540: a missing repository settings object falls back to empty settings. */
   @Test
   void nullRepoSettingsDefaultToEmptySettings() {
-    var priorStart = java.time.Instant.parse("2026-01-01T00:00:00Z");
+    var priorStart = Instant.parse("2026-01-01T00:00:00Z");
     var withStarts =
         ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
             .instructions(new InstructionsResolver.ResolvedInstructions("", ""))

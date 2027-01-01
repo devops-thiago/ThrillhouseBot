@@ -596,7 +596,7 @@ class StandInLinesTest {
         @@ -20,1 +20,1 @@
         +ENV API_TOKEN=${API_TOKEN}
         """;
-    var head = new java.util.ArrayList<>(List.of("FROM alpine:3.20", "ARG API_TOKEN"));
+    var head = new ArrayList<>(List.of("FROM alpine:3.20", "ARG API_TOKEN"));
     head.addAll(Collections.nCopies(17, "RUN echo step"));
     head.add("ENV API_TOKEN=${API_TOKEN}");
     var gapped = withHead("Dockerfile", gap, head, reads);

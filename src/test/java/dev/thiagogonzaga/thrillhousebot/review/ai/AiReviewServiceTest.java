@@ -32,11 +32,18 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
+import io.quarkiverse.langchain4j.runtime.aiservice.QuarkusAiServiceTokenStream;
+import io.smallrye.config.WithDefault;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -1012,8 +1019,7 @@ class AiReviewServiceTest {
 
   @Test
   void streamingHandleOfShouldUnwrapQuarkusStreamsOnly() {
-    var quarkusStream =
-        mock(io.quarkiverse.langchain4j.runtime.aiservice.QuarkusAiServiceTokenStream.class);
+    var quarkusStream = mock(QuarkusAiServiceTokenStream.class);
     StreamingHandle handle = mock(StreamingHandle.class);
     when(quarkusStream.getStreamingHandle()).thenReturn(handle);
 
@@ -1138,7 +1144,7 @@ class AiReviewServiceTest {
   void shouldNotRetryAResponseTruncatedAtTheLengthCap() {
     // A length stop is deterministic: the same prompt against the same cap is cut at the same
     // point. Retrying it bills maxAiRetries identical failures, so exactly one call must be made.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[{\"file\":\"A", starts));
@@ -1204,8 +1210,8 @@ class AiReviewServiceTest {
    */
   @Test
   void aNoContentLengthStopIsRetriedOnceAtLowEffort() {
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var effortPerCall = new java.util.ArrayList<String>();
+    var starts = new AtomicInteger();
+    var effortPerCall = new ArrayList<String>();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
@@ -1223,7 +1229,7 @@ class AiReviewServiceTest {
     assertSame(parsed, response, "the answer of the repeat at low is the review's");
     assertEquals(1, starts.get(), "the exhausted call is not repeated at the same effort");
     assertEquals(
-        java.util.Arrays.asList(null, "low"),
+        Arrays.asList(null, "low"),
         effortPerCall,
         "the first call runs at the configured effort, the repeat at low");
     assertNull(
@@ -1247,7 +1253,7 @@ class AiReviewServiceTest {
    */
   @Test
   void aSecondCapOnTheRepeatWithoutReasoningFailsTheCall() {
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         // No usage reported on the first stop: the step-down log must cope without counts.
@@ -1279,10 +1285,10 @@ class AiReviewServiceTest {
    * Stubs the review stream: a no-content cap first, then {@code repeat} for the step-down, which
    * goes out at none so the guard watches it (#893).
    */
-  private java.util.concurrent.atomic.AtomicInteger stubStepDownRepeat(TokenStream repeat) {
+  private AtomicInteger stubStepDownRepeat(TokenStream repeat) {
     when(reasoning.repeatEffort()).thenReturn(Optional.of("none"));
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
+    var calls = new AtomicInteger();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
@@ -1377,8 +1383,8 @@ class AiReviewServiceTest {
   void aRepeatAtLowIsNotWatchedForItsProse() {
     ReviewSession session = reviewSession();
     var content = deliberation(2 * InlinedDeliberationGuard.BOUND_CHARS);
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
+    var calls = new AtomicInteger();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
@@ -1421,8 +1427,8 @@ class AiReviewServiceTest {
   @Test
   void aConciseRepeatThatDeliberatesInContentIsStoppedToo() {
     when(reasoning.repeatEffort()).thenReturn(Optional.of("none"));
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
+    var calls = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prSummarizer.summarizeStream(
             anyString(), anyString(), anyString(), anyString(), anyString()))
@@ -1448,7 +1454,7 @@ class AiReviewServiceTest {
   /** #839 — a length stop that produced content is the answer outgrowing the cap; no repeat. */
   @Test
   void aLengthStopWithContentIsNotRepeatedWithReasoningDisabled() {
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
@@ -1468,8 +1474,8 @@ class AiReviewServiceTest {
   void aNoContentLengthStopWhileReasoningIsOffInConfigIsRepeatedAtTheLanesEffort() {
     when(reasoning.enabled()).thenReturn(false);
     when(reasoning.effort()).thenReturn("Low");
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var effortPerCall = new java.util.ArrayList<String>();
+    var starts = new AtomicInteger();
+    var effortPerCall = new ArrayList<String>();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
@@ -1485,7 +1491,7 @@ class AiReviewServiceTest {
     var response = service.review(session, PROMPT_INPUTS);
 
     assertSame(parsed, response, "the repeat's answer is the review's");
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
     verify(tokenLedger).recordReasoningStepDown(42L);
   }
 
@@ -1496,8 +1502,8 @@ class AiReviewServiceTest {
   @Test
   void aNoContentSummaryCapWhileReasoningIsOffIsRepeatedAtTheConciseEffort() {
     when(reasoning.enabled()).thenReturn(false);
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var effortPerCall = new java.util.ArrayList<String>();
+    var starts = new AtomicInteger();
+    var effortPerCall = new ArrayList<String>();
     ReviewSession session = reviewSession();
     when(prSummarizer.summarizeStream(
             anyString(), anyString(), anyString(), anyString(), anyString()))
@@ -1515,14 +1521,14 @@ class AiReviewServiceTest {
         service.summarize(session, new AiReviewService.SummaryInputs("ctx", "[]", "files", "", ""));
 
     assertSame(parsed, response);
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
   }
 
   /** #839 — a lane already at {@code none} would repeat the identical call; it does not. */
   @Test
   void aNoContentLengthStopAtEffortNoneIsNotRepeated() {
     when(reasoning.effort()).thenReturn("None");
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> TruncatedTokenStream.reasoningExhausted(starts));
@@ -1540,8 +1546,8 @@ class AiReviewServiceTest {
   @Test
   void aNoContentSummaryCapIsRepeatedAtLowOnTheConciseLane() {
     when(reasoning.conciseEffort()).thenReturn(Optional.of("high"));
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
-    var effortPerCall = new java.util.ArrayList<String>();
+    var starts = new AtomicInteger();
+    var effortPerCall = new ArrayList<String>();
     ReviewSession session = reviewSession();
     when(prSummarizer.summarizeStream(
             anyString(), anyString(), anyString(), anyString(), anyString()))
@@ -1560,14 +1566,14 @@ class AiReviewServiceTest {
 
     assertSame(parsed, response);
     assertEquals(1, starts.get());
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
     verify(tokenLedger).recordReasoningStepDown(42L);
   }
 
   @Test
   void shouldNotBroadcastRetryEventsForATruncatedResponse() {
     // The dashboard must not show a retry that never happens.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
@@ -1588,7 +1594,7 @@ class AiReviewServiceTest {
     // #500: the streamed text received before the cut is the salvage input — well-formed JSON up
     // to the cut point. It must travel on the typed exception; today it is buffered and then
     // discarded, leaving the disclose step nothing to salvage from.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     var partial = "{\"findings\":[{\"file\":\"A";
     when(prReviewer.reviewStream(any(PromptInputs.class)))
@@ -1607,7 +1613,7 @@ class AiReviewServiceTest {
     // #500 scope B: the summary call runs on the concise named model, whose cap is
     // REVIEW_CONCISE_MAX_OUTPUT_TOKENS — downstream copy must be able to name that knob rather
     // than only the active model's max-output-tokens.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     var partial = "{\"summary\":{\"total_findings\":2,\"cri";
     when(prSummarizer.summarizeStream(
@@ -1629,7 +1635,7 @@ class AiReviewServiceTest {
     // the call. Built apart — active-model wording at the stream site, the flag patched on after
     // the throw — they drifted: a summary truncation carried conciseModelImplicated=true next to
     // a message telling the operator to raise a knob that, per that very flag, does not cap it.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prSummarizer.summarizeStream(
             anyString(), anyString(), anyString(), anyString(), anyString()))
@@ -1665,7 +1671,7 @@ class AiReviewServiceTest {
             callGate,
             TestResponseCaps.of(96_000, 8192),
             repairService);
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
@@ -1695,7 +1701,7 @@ class AiReviewServiceTest {
   void aTruncatedReviewKeepsTheActiveModelsRemedy() {
     // The other half of the same guarantee: the review lane is bound to the active model, so its
     // truncation must keep naming max-output-tokens — the lane decides the wording, not a default.
-    var starts = new java.util.concurrent.atomic.AtomicInteger();
+    var starts = new AtomicInteger();
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
@@ -2111,13 +2117,11 @@ class AiReviewServiceTest {
     var declared =
         ThrillhouseConfig.ReviewConfig.class
             .getMethod("maxAiRetries")
-            .getAnnotation(io.smallrye.config.WithDefault.class)
+            .getAnnotation(WithDefault.class)
             .value();
     assertEquals("3", declared);
-    var shipped = new java.util.Properties();
-    try (var in =
-        java.nio.file.Files.newInputStream(
-            java.nio.file.Path.of("src/main/resources/application.properties"))) {
+    var shipped = new Properties();
+    try (var in = Files.newInputStream(Path.of("src/main/resources/application.properties"))) {
       shipped.load(in);
     }
     assertEquals("3", shipped.getProperty("thrillhousebot.review.max-ai-retries"));

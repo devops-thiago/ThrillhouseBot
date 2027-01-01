@@ -277,6 +277,24 @@ final class StoredRounds {
   }
 
   /**
+   * The head each finding was first closed on, by key, where a stored round only closed it again: a
+   * review that was not stored had closed it before, which its row still names. What closed it is
+   * about the files as they were there, and not at the later round's head (#1915).
+   */
+  Map<String, String> firstClosedOn(Collection<FindingLedger.Row> rows) {
+    var closedOn = new HashMap<String, String>();
+    for (var row : rows) {
+      var closedAgainBy = closedBy(row);
+      if (row.status().closedByRound()
+          && closedAgainBy != null
+          && closedAgainBy > row.status().round()) {
+        closedOn.put(row.key(), row.status().changedHead());
+      }
+    }
+    return closedOn;
+  }
+
+  /**
    * Whether the review that last set the open {@code row} raised its finding, and was not stored. A
    * review that only lists an open finding sets a row too, one it had no row for or one from before
    * a row named its review, and leaves no head on it ({@link FindingLedger.Status#changedHead}).

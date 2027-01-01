@@ -130,7 +130,7 @@ public class InstructionsResolver {
     var readFailed = false;
     for (String path : fallbackChain) {
       try {
-        var content = contentOf(repository.getFileContent(path, defaultBranch));
+        var content = contentOf(repository.getFileContent(path, defaultBranch), path, owner, repo);
         if (content != null) {
           cache.put(
               cacheKey, new CachedInstructions(content, path, clock.getAsLong() + CACHE_TTL_MS));
@@ -160,9 +160,26 @@ public class InstructionsResolver {
   }
 
   /** The text of {@code file}, or null when it is missing, not a file, or has no content. */
-  private static String contentOf(GHContent file) throws IOException {
+  private static String contentOf(GHContent file, String path, String owner, String repo)
+      throws IOException {
+    if (file == null || !file.isFile()) {
+      return null;
+    }
+    if (hasNoInlineContent(file)) {
+      log.warn("Ignoring instructions file {} for {}/{}: it is over 1 MB", path, owner, repo);
+      return null;
+    }
     // hub4j's getContent() already decodes the base64 payload.
-    return file == null || !file.isFile() ? null : file.getContent();
+    return file.getContent();
+  }
+
+  /**
+   * Whether GitHub answered for {@code file} without its content, as it does for one over 1 MB. The
+   * encoding is then "none", for which hub4j's {@code getContent()} throws. That is an answer about
+   * the repository and not a failed read, so it is remembered.
+   */
+  static boolean hasNoInlineContent(GHContent file) {
+    return "none".equals(file.getEncoding());
   }
 
   /**

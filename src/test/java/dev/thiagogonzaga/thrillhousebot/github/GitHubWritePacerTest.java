@@ -19,9 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import io.quarkus.runtime.configuration.DurationConverter;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
+import io.smallrye.config.WithDefault;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -239,9 +241,9 @@ class GitHubWritePacerTest {
   @Test
   void theConfigInterfaceDefaultCarriesTheSameCeiling() throws Exception {
     var declared =
-        dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.GitHubConfig.class
+        ThrillhouseConfig.GitHubConfig.class
             .getMethod("writeMaxWait")
-            .getAnnotation(io.smallrye.config.WithDefault.class)
+            .getAnnotation(WithDefault.class)
             .value();
 
     assertEquals(GitHubWritePacer.DEFAULT_MAX_WAIT, new DurationConverter().convert(declared));

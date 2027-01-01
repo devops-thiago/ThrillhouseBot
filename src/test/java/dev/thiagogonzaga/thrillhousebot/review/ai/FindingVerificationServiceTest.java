@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
@@ -29,11 +30,16 @@ import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewDimensionRouter;
+import dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter;
 import dev.thiagogonzaga.thrillhousebot.review.VerificationCoverage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -316,8 +322,7 @@ class FindingVerificationServiceTest {
         .verify(anyString(), anyString(), anyString(), anyString(), anyString(), prompt.capture());
     assertEquals(
         FindingVerifierPrompts.verifierSystemPrompt(
-            dev.thiagogonzaga.thrillhousebot.review.ReviewDimensionRouter.dimensionsForPaths(
-                List.of("README.md"))),
+            ReviewDimensionRouter.dimensionsForPaths(List.of("README.md"))),
         prompt.getValue());
     assertTrue(
         prompt.getValue().contains(FindingVerifierPrompts.CARVE_OUT_CONFIG_KEY_DOCUMENTATION));
@@ -1159,7 +1164,7 @@ class FindingVerificationServiceTest {
     when(ai.reasoning()).thenReturn(reasoning);
     when(reasoning.enabled()).thenReturn(false);
     when(reasoning.effort()).thenReturn("low");
-    when(reasoning.conciseEffort()).thenReturn(java.util.Optional.empty());
+    when(reasoning.conciseEffort()).thenReturn(Optional.empty());
     ReviewResponse original =
         response(finding("critical", "high", "Real"), finding("high", "high", "Invented"));
     var effortPerCall = new ArrayList<String>();
@@ -1186,7 +1191,7 @@ class FindingVerificationServiceTest {
 
     var result = service.verify(SESSION, original, "diff", "stack", "", reported::add);
 
-    assertEquals(java.util.Arrays.asList(null, "low"), effortPerCall);
+    assertEquals(Arrays.asList(null, "low"), effortPerCall);
     assertEquals(
         List.of("Real"), result.findings().stream().map(ReviewResponse.Finding::title).toList());
     assertEquals(List.of(new VerificationCoverage(2, 2)), reported);
@@ -1875,7 +1880,7 @@ class FindingVerificationServiceTest {
     ReviewResponse original = response(finding("critical", "high", "Bug"));
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
-        .thenThrow(new dev.langchain4j.exception.HttpException(401, "Unauthorized"));
+        .thenThrow(new HttpException(401, "Unauthorized"));
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3437,9 +3442,7 @@ class FindingVerificationServiceTest {
         service.renderCandidates(List.of(only), FindingVerificationService.FindingEvidence.NONE);
 
     assertEquals(
-        dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter.findingKey(
-            "src/Main.java", 10, "Unescaped splice"),
-        keyOf(only));
+        SuggestionFormatter.findingKey("src/Main.java", 10, "Unescaped splice"), keyOf(only));
     assertTrue(rendered.contains("\"key\" : \"" + keyOf(only) + "\""), rendered);
   }
 
@@ -3593,7 +3596,7 @@ class FindingVerificationServiceTest {
             aiOk(
                 "{\"verdicts\": [{\"id\": 1, \"key\": \"DEADBEEF\", \"verdict\": \"rejected\","
                     + " \"reason\": \"fp\"}, {\"id\": 1, \"key\": \" "
-                    + keyOf(only).toUpperCase(java.util.Locale.ROOT)
+                    + keyOf(only).toUpperCase(Locale.ROOT)
                     + " \", \"verdict\": \"confirmed\", \"reason\": \"real\"}]}"));
     var reported = new ArrayList<VerificationCoverage>();
 

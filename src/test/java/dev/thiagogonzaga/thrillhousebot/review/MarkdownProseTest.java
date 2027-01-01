@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -336,7 +337,7 @@ class MarkdownProseTest {
   void noSpellingOrNestingOfASuggestionFenceSurvives(String description) {
     var posted = MarkdownSafe.prose(description);
 
-    assertFalse(posted.toLowerCase(java.util.Locale.ROOT).contains("suggestion"), posted);
+    assertFalse(posted.toLowerCase(Locale.ROOT).contains("suggestion"), posted);
     // The code itself is kept, in a plain block that is closed.
     var unindented = String.join("\n", posted.lines().map(String::strip).toList());
     assertTrue(unindented.contains("```\nevil()\n```"), posted);

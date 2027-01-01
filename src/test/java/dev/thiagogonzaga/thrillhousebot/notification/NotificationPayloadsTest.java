@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewState;
 import dev.thiagogonzaga.thrillhousebot.review.RiskLevel;
 import dev.thiagogonzaga.thrillhousebot.review.SummaryDegradation;
 import dev.thiagogonzaga.thrillhousebot.review.VerificationCoverage;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -214,7 +215,7 @@ class NotificationPayloadsTest {
         NotificationPayloads.render(
             completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0", BOT);
 
-    var text = new String(body, java.nio.charset.StandardCharsets.UTF_8);
+    var text = new String(body, StandardCharsets.UTF_8);
     assertThat(text)
         .doesNotContain("Critical")
         .doesNotContain("a.java")
@@ -240,7 +241,7 @@ class NotificationPayloadsTest {
     assertThat(list.get(0).get("line").asInt()).isEqualTo(3);
     assertThat(list.get(0).get("title").asString()).isEqualTo("Critical <!channel> *bold*");
     assertThat(list.get(1).get("severity").asString()).isEqualTo("LOW");
-    assertThat(new String(body, java.nio.charset.StandardCharsets.UTF_8))
+    assertThat(new String(body, StandardCharsets.UTF_8))
         .doesNotContain(DESCRIPTION)
         .doesNotContain(SUGGESTION);
   }

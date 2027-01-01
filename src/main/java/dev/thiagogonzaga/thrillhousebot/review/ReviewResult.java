@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -752,23 +753,32 @@ public record ReviewResult(
   }
 
   /**
-   * How many previous findings this round closed as justified: the {@code justified} statuses of
-   * the effective previous round's findings, each about one open finding (#1410). The approval
-   * backstop's standing declines are left out: it recomputes them every round for a finding a
-   * maintainer declined in an older round, so counting them would repeat one decline on every push
-   * with no name under it ({@link ClosedFindingNames#closures} names none of them). Not a fix and
-   * not a supersede, so the delta counts it on a line of its own and resolved, superseded,
-   * justified and still open add up to the findings carried in less the declined ones, as the
-   * delta's javadoc states.
+   * How many previous findings this round closed as justified (#1410): the {@code justified}
+   * statuses of the effective previous round's findings, and the {@link #newlyDeclined} ones of the
+   * rounds before it, each about one open finding. A decline an earlier round recorded already is
+   * left out: the approval backstop works it out again every round, so counting it would repeat one
+   * decline on every push. Every surface that shows a justified count reads this one, so resolved,
+   * superseded, justified and still open add up to the findings carried in.
    */
   public long justifiedPreviousCount() {
     return previousStatuses.stream()
-        .filter(
-            s ->
-                s.id() >= 1
-                    && !s.fromEarlierRound()
-                    && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
-        .count();
+            .filter(
+                s ->
+                    s.id() >= 1
+                        && !s.fromEarlierRound()
+                        && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
+            .count()
+        + newlyDeclined().size();
+  }
+
+  /**
+   * The statuses of the findings raised before the effective previous round that a maintainer
+   * declined since the last review (#1410), as opposed to the standing declines of earlier ones.
+   */
+  List<PreviousFindingStatus> newlyDeclined() {
+    return previousStatuses.stream()
+        .filter(s -> s.fromEarlierRound() && s.earlierRound().declinedNow())
+        .toList();
   }
 
   /**
@@ -1640,6 +1650,23 @@ public record ReviewResult(
           && ("resolved".equalsIgnoreCase(status) || STATUS_SUPERSEDED.equalsIgnoreCase(status));
     }
 
+    /**
+     * This status, marked as a decline this round is the first to record when it is the backstop's
+     * {@code justified} on a finding whose key is one of {@code openBefore} (#1410).
+     */
+    PreviousFindingStatus declinedSince(Set<String> openBefore) {
+      if (!fromEarlierRound()
+          || !ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(status)
+          || !openBefore.contains(FindingLedger.Subject.of(earlierRound.finding()).key())) {
+        return this;
+      }
+      return new PreviousFindingStatus(
+          id,
+          status,
+          note,
+          new EarlierRound(earlierRound.finding(), earlierRound.threadRootId(), true));
+    }
+
     /** The same status under another note. */
     public PreviousFindingStatus withNote(String newNote) {
       return new PreviousFindingStatus(id, status, newNote, earlierRound);
@@ -1654,9 +1681,17 @@ public record ReviewResult(
    * @param threadRootId the root comment of the finding's own thread, located by marker and
    *     content: the thread a standing decline was written on, or the thread of a finding the round
    *     closed (cleared or superseded, #1066); {@code null} when there is no such thread
+   * @param declinedNow whether this round is the first to record a maintainer's decline of the
+   *     finding, which was open until then (#1410)
    */
   @RegisterForReflection
-  public record EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {}
+  public record EarlierRound(
+      ReviewResponse.Finding finding, Long threadRootId, boolean declinedNow) {
+
+    public EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {
+      this(finding, threadRootId, false);
+    }
+  }
 
   @RegisterForReflection
   public record CiCheck(String name, String type, String status, String conclusion) {
