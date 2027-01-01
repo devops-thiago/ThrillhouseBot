@@ -855,7 +855,7 @@ public interface ThrillhouseConfig {
   interface SecurityScanConfig {
     /**
      * Scan added lines for leaked credentials (provider token formats, private keys, JWTs,
-     * assignments). See <a
+     * assignments). A review redacts the credentials it finds in the diff with this off too. See <a
      * href="https://github.com/devops-thiago/ThrillhouseBot#security-scan">Security scan</a>.
      */
     @WithName("secrets-enabled")
@@ -880,7 +880,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated globs the scan skips on top of the review's ignore list, for fixtures and
-     * snapshots where token-shaped sample data is expected.
+     * snapshots where token-shaped sample data is expected. No finding is raised on them, but a
+     * credential they hold is still hidden in what the review writes.
      */
     @WithName("skipped-files")
     @WithDefault(

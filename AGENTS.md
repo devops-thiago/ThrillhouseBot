@@ -2593,7 +2593,12 @@ block and does not see its fence, so never bound a block for one budget and then
   `suggestion_old`, because the anchor is persisted with the session and shown on the dashboard.
   `SecurityScan.Scrubber` replaces every verbatim occurrence of a matched value in the same
   response's model findings, status notes and summary before it is persisted, posted or handed to
-  the summary call. `SecurityScan` logs counts only. The cross-round `scan-content` marker (#982)
+  the summary call. It runs on every review, whatever `REVIEW_SECRET_SCAN_ENABLED` says (#1958):
+  the setting decides only whether the scan raises findings. `CredentialRedactions` collects the
+  values, in more forms than the rules match, and never raises one. A marker it writes stands for
+  characters that are no quote and no blank, so `RedactedAnchor` still finds the line: a value
+  holding either gets one marker for each run between them. A `suggestion_new` that holds a marker is never
+  committable (`Finding.hasSuggestion`). `SecurityScan` logs counts only. The cross-round `scan-content` marker (#982)
   holds 8 hex digits of an HMAC-SHA-256 over the rule and the line, keyed so a reader cannot
   test a guess against it (#985), never the line itself. Never log,
   persist or post `SecretScanner.Hit.literal()`, and keep test credentials generated at run time

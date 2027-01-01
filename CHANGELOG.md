@@ -10,6 +10,13 @@ All notable changes to ThrillhouseBot.
   `<|endoftext|>` or `<|fim_prefix|>` in the diff or the description, the bot could not count the
   tokens of the prompt. The review ended with "ThrillhouseBot review could not be completed" before
   any model call, and `/review` failed the same way. The marker is now counted as plain text.
+- **A review no longer repeats a committed credential** (#1958): a finding could quote it in full in
+  a review comment and in the stored review. Only the secret scan, which is off by default, removed
+  it, and not in every form. Every review now shows at most the first characters and the length, also
+  for values without quotes in files such as `.env` and `.npmrc`, `.netrc` passwords, passwords in
+  URLs (`postgres://app:<password>@db/orders`) and npm tokens. A suggestion that would repeat the
+  credential is no longer offered for commit.
+  `REVIEW_SECRET_SCAN_ENABLED` still decides whether the scan reports findings of its own.
 
 ## [0.11.0] - 2026-12-30
 

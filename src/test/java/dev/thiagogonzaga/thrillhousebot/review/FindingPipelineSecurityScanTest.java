@@ -268,6 +268,38 @@ class FindingPipelineSecurityScanTest {
   }
 
   @Test
+  void aCredentialTheSummaryCallRepeatsIsNeitherReturnedNorStored() {
+    var token = fake.githubToken();
+    var secretFile = added("deploy/app.env", "GITHUB_TOKEN=" + token);
+    when(aiReviewService.review(any(), any())).thenReturn(ReviewResponse.builder().build());
+    when(tokenLedger.ceilingReached(anyLong())).thenReturn(false);
+    when(aiReviewService.summarize(any(), any()))
+        .thenReturn(
+            ReviewResponse.builder()
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .overallAssessment("Commits " + token)
+                        .prPurpose("Adds a deploy setting")
+                        .build())
+                .build());
+    var session = session();
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile)), true).build();
+
+    var result =
+        pipeline.run(
+            session,
+            PromptInputs.builder().diff("d").prContext("ctx").build(),
+            context(List.of(secretFile)),
+            plan,
+            new DiffLineResolver(Map.of()),
+            ReviewEvidence.NONE);
+
+    assertTrue(result.summary().overallAssessment().startsWith("Commits [redacted: "));
+    assertTrue(session.getAiResponseJson().contains("Commits [redacted: "));
+    assertFalse(session.getAiResponseJson().contains(token));
+  }
+
+  @Test
   void multiCallMergesTheScanAfterTheBatches() {
     var key = fake.stripeLiveKey();
     var secretFile = added("billing/config.env", "STRIPE_KEY=" + key);

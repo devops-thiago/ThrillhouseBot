@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Line-level secret detection for the deterministic security scan (#60): well-known credential
@@ -104,8 +105,24 @@ final class SecretScanner {
     return formats;
   }
 
+  /** An npm access token, which the scan raises no finding for and the scrub hides (#1958). */
+  private static final Pattern NPM_TOKEN =
+      Pattern.compile(TOKEN_START + "(npm_[A-Za-z0-9]{36})" + TOKEN_END);
+
+  /**
+   * The formats that are a credential wherever they stand, for the scrub: every known one but the
+   * private key, whose header is no secret.
+   */
+  private static final List<Pattern> TOKEN_FORMATS =
+      Stream.concat(
+              KNOWN_FORMATS.entrySet().stream()
+                  .filter(format -> format.getKey() != SecurityRule.PRIVATE_KEY)
+                  .map(Map.Entry::getValue),
+              Stream.of(NPM_TOKEN))
+          .toList();
+
   /** The words that mark a key as naming a credential. */
-  private static final String CREDENTIAL_WORD =
+  static final String CREDENTIAL_WORD =
       "(?:password|passwd|secret|token|api[_-]?key"
           + "|access[_-]?key|private[_-]?key|client[_-]?secret)";
 
@@ -314,6 +331,73 @@ final class SecretScanner {
 
   /** What an Amazon Resource Name opens with. */
   private static final Pattern ARN = Pattern.compile("(?i)arn:");
+
+  /** An absolute path of short names, which a base64 value that opens with {@code /} is not. */
+  private static final Pattern ABSOLUTE_PATH =
+      Pattern.compile("[~.]{0,2}+(?:/[\\w.-]{1,24}+){1,40}+/?");
+
+  /** A relative path of short names, with an extension in lower case. */
+  private static final Pattern RELATIVE_PATH =
+      Pattern.compile(
+          "(?=\\S{1,1000}\\.[a-z][a-z0-9]{1,9}$)[\\w-]{1,24}+(?:/[\\w.-]{1,24}+){1,40}+");
+
+  /** A date with or without its time. */
+  private static final Pattern DATE =
+      Pattern.compile("\\d{4}-\\d\\d-\\d\\d(?:T[\\d:.]{4,18}+[Z+-]?[\\d:]{0,6}+)?");
+
+  /** A number with its unit of time. */
+  private static final Pattern DURATION =
+      Pattern.compile("\\d{1,10}+(?:ms|[smhdw]|(?:second|minute|hour|day|week|month|year)s?)");
+
+  /** The name of an HTTP header of its own, {@code X-API-Key}. */
+  private static final Pattern HEADER_NAME = Pattern.compile("X(?:-[A-Z][A-Za-z]{0,20}+){1,6}+");
+
+  /** One word, no longer than words are, or a few of them in camel case. */
+  private static final Pattern WORDS =
+      Pattern.compile("[A-Z]?[a-z]{1,15}+(?:[A-Z][a-z]{2,15}+){0,5}+");
+
+  /** One word in upper case. */
+  private static final Pattern UPPER_CASE_WORD = Pattern.compile("[A-Z]{1,15}+");
+
+  /** What a sentence, Markdown or YAML puts before a word. */
+  private static final Pattern OPENING_MARKS = Pattern.compile("^[*&_`\"'(\\[{]{1,4}+");
+
+  /** What closes a value, and is not a mark a password would end with. */
+  private static final Pattern CLOSING_MARKS = Pattern.compile("[`\"')\\]},;]{1,6}+$");
+
+  /** What a sentence or Markdown puts after a word. */
+  private static final Pattern SENTENCE_MARKS = Pattern.compile("[*_`\"')\\]}.,;:!?]{1,6}+$");
+
+  /** A value that only repeats what its key says: {@code label.password=Password}. */
+  private static final Pattern CREDENTIAL_WORD_ALONE =
+      Pattern.compile("(?i)[*_\"'`(\\[]{0,4}+" + CREDENTIAL_WORD + "s?[*_\"'`)\\].,;:!?]{0,6}+");
+
+  /** A stand-in of a settings file that opens by saying so: {@code REPLACE_ME}. */
+  private static final Pattern STAND_IN_PHRASE =
+      Pattern.compile("(?i)(?:replace|fill|insert|enter|put|todo|tbd|my|test)[_-][a-z_-]{1,60}+");
+
+  /** Any other stand-in, or a switch, that a settings file may give a key as plain words. */
+  private static final Pattern STAND_IN_WORD =
+      Pattern.compile(
+          "(?i)[a-z_-]{1,60}[_-]here|changeit|replaceme|enabled|disabled|required|optional");
+
+  /** What documentation and format strings write for the password of a URL. */
+  private static final Pattern URL_PASSWORD_FIELD =
+      Pattern.compile("(?i)pass|pwd?|[*.x]{1,5}+|\\{[^{}]{0,200}+}|%[a-z]|%\\(\\w{1,100}+\\)s");
+
+  /** Which names {@link #writesOutCredential} takes for no credential, by where a value stands. */
+  enum Names {
+    /** None: the whole value of a settings file is the credential, a plain word included. */
+    HIDDEN,
+    /** A name as it stands: in data, {@code Welcome!} is a value and not the end of a sentence. */
+    SHOWN,
+    /** A name with the marks a sentence or Markdown puts around it, too. */
+    SHOWN_IN_PROSE
+  }
+
+  private static final Pattern NAME_SEPARATOR = Pattern.compile("[-_./:]");
+
+  private static final Pattern NAME_PART = Pattern.compile("[a-z]{1,15}+\\d{0,4}+|\\d{1,20}+");
 
   /** The angle brackets a placeholder is written between, {@code <name>}. */
   private static final Pattern ANGLE_BRACKETS = Pattern.compile("[<>]");
@@ -835,6 +919,70 @@ final class SecretScanner {
   }
 
   /**
+   * Whether {@code value}, assigned to a credential-named key in a configuration file, is written
+   * out there (#1958). It differs from {@link #looksLikeSecret} where a random password does from a
+   * token: one may open with {@code $} or {@code /}, hold angle brackets, or use one kind of
+   * character only. A stand-in, a URL, a path, a header name, a time and the credential word itself
+   * are none, nor is a name where {@code names} shows it.
+   */
+  static boolean writesOutCredential(String value, double bar, Names names) {
+    return !isStandIn(value)
+        && !value.contains("://")
+        && !isPath(value)
+        && !HEADER_NAME.matcher(value).matches()
+        && !isTime(value)
+        && !CREDENTIAL_WORD_ALONE.matcher(value).matches()
+        && !ARN.matcher(value).lookingAt()
+        && !(names == Names.HIDDEN
+            ? isSettingStandIn(value)
+            : isIdentifier(value) || isName(value, names))
+        && entropy(value) >= bar;
+  }
+
+  /**
+   * Whether {@code value}, the password in the user part of a URL, stands for one: a {@linkplain
+   * #isStandIn stand-in}, the field of a format string, or a word such as {@code password}. Any
+   * other word is a password, {@code postgres} included.
+   */
+  static boolean isUrlPasswordStandIn(String value) {
+    return isStandIn(value)
+        || isSettingStandIn(value)
+        || CREDENTIAL_WORD_ALONE.matcher(value).matches()
+        || URL_PASSWORD_FIELD.matcher(value).matches();
+  }
+
+  private static boolean isPath(String value) {
+    return ABSOLUTE_PATH.matcher(value).matches() || RELATIVE_PATH.matcher(value).matches();
+  }
+
+  private static boolean isTime(String value) {
+    return DATE.matcher(value).matches() || DURATION.matcher(value).matches();
+  }
+
+  private static boolean isSettingStandIn(String value) {
+    return STAND_IN_PHRASE.matcher(value).matches() || STAND_IN_WORD.matcher(value).matches();
+  }
+
+  /**
+   * Whether {@code value} is one word, or lower-case words and numbers joined as a resource name
+   * joins them ({@code my-app-credentials-v2}), with or without the marks {@code names} allows
+   * around it. A run of letters longer than a word is none, nor is a value with any other mark in
+   * it: a password may well be lower-case.
+   */
+  private static boolean isName(String value, Names names) {
+    var after = names == Names.SHOWN ? CLOSING_MARKS : SENTENCE_MARKS;
+    var text = after.matcher(OPENING_MARKS.matcher(value).replaceFirst("")).replaceFirst("");
+    if (text.isEmpty()
+        || WORDS.matcher(text).matches()
+        || UPPER_CASE_WORD.matcher(text).matches()) {
+      return true;
+    }
+    var words = NAME_SEPARATOR.split(text, -1);
+    return words.length >= 2
+        && Arrays.stream(words).allMatch(word -> NAME_PART.matcher(word).matches());
+  }
+
+  /**
    * Whether the value is two or more identifier words joined by separators. Split rather than one
    * repeated group, which would backtrack through every separator of a long value.
    */
@@ -859,7 +1007,7 @@ final class SecretScanner {
    * is a committed credential. A block scalar indicator ({@code >-}) is never one: its value is the
    * lines below it, which the screen does not read (#1729).
    */
-  private static boolean isStandIn(String value) {
+  static boolean isStandIn(String value) {
     if (BLOCK_HEADER.matcher(value).matches()) {
       return false;
     }
@@ -1207,6 +1355,40 @@ final class SecretScanner {
                       + "]"
                       + whole.substring(start + value.length()));
             });
+  }
+
+  /**
+   * The start of every literal {@link #redactAssignedLiterals} would redact in {@code line}, with
+   * the literal: a credential of a diff line the scan's own rules do not read (#1958).
+   */
+  static Map<Integer, String> assignedLiterals(String line, double entropyThreshold) {
+    var literals = new LinkedHashMap<Integer, String>();
+    var assigned = ASSIGNED_LITERAL.matcher(line);
+    while (assigned.find()) {
+      if (looksLikeSecret(assigned.group(2), entropyThreshold)) {
+        literals.put(assigned.start(2), assigned.group(2));
+      }
+    }
+    return literals;
+  }
+
+  /** The text with every value in a {@linkplain #TOKEN_FORMATS token format} redacted (#1958). */
+  static String redactTokens(String text) {
+    var redacted = text;
+    for (var format : TOKEN_FORMATS) {
+      redacted =
+          format
+              .matcher(redacted)
+              .replaceAll(
+                  match ->
+                      Matcher.quoteReplacement(
+                          isPlaceholder(match.group())
+                              ? match.group()
+                              : CredentialRedactions.marker(
+                                  redact(
+                                      new Hit(SecurityRule.GITHUB_TOKEN, match.group(), null)))));
+    }
+    return redacted;
   }
 
   /**

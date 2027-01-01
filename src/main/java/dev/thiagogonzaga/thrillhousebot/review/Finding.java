@@ -63,11 +63,17 @@ public record Finding(
         ai.suggestionNew());
   }
 
+  /**
+   * Whether the finding has a replacement to offer. One that repeats a line with a credential on it
+   * has none: the credential is redacted there (#1958), and committing it would write the redaction
+   * marker into the file.
+   */
   public boolean hasSuggestion() {
     return suggestionOld != null
         && !suggestionOld.isBlank()
         && suggestionNew != null
-        && !suggestionNew.isBlank();
+        && !suggestionNew.isBlank()
+        && !RedactedAnchor.holdsMarker(suggestionNew);
   }
 
   /**

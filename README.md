@@ -1577,6 +1577,29 @@ IaC rules (high confidence):
 | Final stage runs as root | Dockerfiles | `USER root` (or `0`) with no later `FROM` or `USER`, in a new file or in a last hunk that reaches the end of the file | medium |
 | Storage encryption off | `.tf` | `encrypted = false` or `storage_encrypted = false` | medium |
 
+**A review does not repeat a credential, with the scan on or off.** Before a
+review is stored and posted, the credentials its diff holds are replaced in the
+findings, the notes on earlier findings and the summary by their first
+characters and length (`[redacted: ghp_…, 40 chars]`). This covers more than the
+secret rules above, because a match here raises no finding: also a value without
+quotes assigned to a credential-named key (`.env`, `.npmrc`, YAML, properties,
+shell scripts), the `password` entry of a `.netrc` file, the password in a URL
+(`postgres://app:<password>@db/orders`) and npm tokens. References and
+placeholders stay as they are, and so does a line under
+`thrillhousebot:allow-secret`. A replacement that repeats such a line is not
+offered as a committable suggestion. A credential in a form none of these
+patterns know can still be quoted, and so can one that reads as a name or a word
+(`password: production`) outside `.env`, `.npmrc`, `.netrc` and properties
+files, or one that is a word with a mark in the middle of one line of JSON. In
+those four kinds of file the value of a credential-named key is hidden even when
+it is a plain word. The exception is a properties file named like one of
+translated messages (`messages.properties`, `login_de.properties`), where a
+plain word stays visible; translated messages under any other name are hidden
+like settings. Files matching `REVIEW_SECURITY_SCAN_SKIPPED_FILES` raise no
+finding, but their credentials are hidden too. A URL password that is a plain
+word is hidden in the URL and stays visible elsewhere in the text. Replies to
+commands such as `/improve` are not covered.
+
 A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a
 part before or after a dot (`prod.Dockerfile`, `Dockerfile.prod`), or with a
 qualifier joined by `-` or `_` (`Dockerfile-prod`, `prod_Dockerfile`), but not

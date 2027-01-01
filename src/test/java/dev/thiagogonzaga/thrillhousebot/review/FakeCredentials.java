@@ -76,6 +76,10 @@ final class FakeCredentials {
     return "github" + "_pat_" + alnum(22) + "_" + alnum(59);
   }
 
+  String npmToken() {
+    return "np" + "m_" + alnum(36);
+  }
+
   String slackToken() {
     return "xo" + "xb-" + random(DIGITS, 11) + "-" + random(DIGITS, 12) + "-" + alnum(24);
   }

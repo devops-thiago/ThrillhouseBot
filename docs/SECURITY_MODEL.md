@@ -275,6 +275,13 @@ stays open unless such a reply or directive is behind it, whatever any other
 reply on the thread says. When the permission cannot be read, nobody is
 confirmed and the finding stays open.
 
+A review does not repeat the credentials it finds in the diff, whether or not
+the secret scan is on. They are replaced by their first characters and length in
+the findings, the status notes and the summary, before the review is stored or
+posted. The match is by pattern, so a credential in an unknown form can still be
+quoted, and the replies to commands are not covered. The diff itself still goes
+to the configured model endpoint with its values in it.
+
 A decline of a secret-scan finding covers the line it was recorded for and no
 other. Later rounds match it by a short keyed fingerprint of that line, held in
 a hidden marker on the finding, and compare a stored marker only under the
@@ -315,7 +322,7 @@ manager and rotated with a restart, without rebuilding.
 | Forged webhooks (CWE-345) and timing attacks on the signature (CWE-208) | HMAC-SHA256 over the raw body, compared with `MessageDigest.isEqual` | the Quarkiverse GitHub App extension's route (`quarkus.github-app.webhook-secret`) |
 | Replayed deliveries | An `X-GitHub-Delivery` ID seen within `WEBHOOK_DEDUP_TTL` is dropped, across restarts and instances: the ids are stored in the database, and the first instance to insert one handles the delivery. A database failure falls back to the in-memory check. The header is not covered by the signature, so this stops redeliveries, not a replay of a signed body under a new ID | `webhook/WebhookDeduplicator`, `webhook/SeenDeliveries` |
 | Prompt injection from PR content | All model-visible external text is wrapped in fences built from a per-call random value and labelled as untrusted data; findings go through a second verification call. The agent-prompt block (`REVIEW_AGENT_PROMPT_ENABLED`, on by default) repeats model text derived from the PR; treat it as untrusted input to any agent it is pasted into | `review/PromptTemplateEscaper`, AGENTS.md "Untrusted data" |
-| Log injection (CWE-117) and secrets in logs (CWE-532) | Model and GitHub text is flattened with `LogSafe.oneLine`, enforced by `LogSafeInvariantTest`; the security scan never repeats a matched secret, and a notification URL is logged as scheme, host and port only | `LogSafe`, `review/SecurityScan`, `notification/` |
+| Log injection (CWE-117) and secrets in logs (CWE-532) | Model and GitHub text is flattened with `LogSafe.oneLine`, enforced by `LogSafeInvariantTest`; the security scan logs counts and never a matched secret, and a notification URL is logged as scheme, host and port only | `LogSafe`, `review/SecurityScan`, `notification/` |
 | CSRF on login (CWE-352) | Random OAuth `state` in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, checked on callback | `dashboard/AuthResource` |
 | Guessable session IDs (CWE-330) | 256-bit IDs from `SecureRandom`, 8-hour expiry. Rows are keyed by the SHA-256 of the ID; a pending WebSocket ticket holds the ID encrypted with `DASHBOARD_SESSION_KEY` until it is redeemed or purged, so a database dump alone cannot be replayed as a cookie, and the GitHub token a session holds is AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, bound to the row's own hash | `dashboard/DashboardSessionStore`, `dashboard/SessionCipher` |
 | SQL injection (CWE-89) | Panache and JPQL queries with bound parameters only | `dashboard/`, `review/FindingFeedbackService` |
