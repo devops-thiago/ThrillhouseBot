@@ -429,7 +429,8 @@ public interface ThrillhouseConfig {
     /**
      * Run a second, skeptical pass that re-checks each finding against the diff and drops or
      * downgrades what it cannot confirm. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget">AI call budget</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ai-call-budget">AI
+     * call budget</a>.
      */
     @WithDefault("true")
     @WithName("verifier-enabled")
@@ -438,7 +439,8 @@ public interface ThrillhouseConfig {
     /**
      * Check the summary's sentences, walkthrough rows and diagram against the diff and the
      * findings, and remove what they contradict. One more call per review. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget">AI call budget</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ai-call-budget">AI
+     * call budget</a>.
      *
      * <p>#1078: the call runs on the concise model after the summary call. It fails open and never
      * changes findings.
@@ -473,7 +475,8 @@ public interface ThrillhouseConfig {
      * parser's error in one small call and ask for the same content in the required shape, before
      * resending the whole prompt. Also asks again for the walkthrough's file summaries when the
      * summary answer wrote them as a string. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget">AI call budget</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ai-call-budget">AI
+     * call budget</a>.
      *
      * <p>#1079: the repair fails open, and a failed or rejected repair leaves the full retry
      * exactly as it was.
@@ -484,7 +487,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Give each review call only the review-dimension blocks its files can use, instead of all ten.
-     * See <a href="https://github.com/devops-thiago/ThrillhouseBot#dimension-routing">Dimension
+     * See <a
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#dimension-routing">Dimension
      * routing</a>.
      *
      * <p>#665: the verifier's dimension carve-outs follow the files its candidates are anchored in.
@@ -507,7 +511,7 @@ public interface ThrillhouseConfig {
     /**
      * Check a maintainer's decline against the reviewed code before recording the finding
      * justified. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#re-checking-declines">Re-checking
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#re-checking-declines">Re-checking
      * declines</a>. {@code false} makes any reply final.
      *
      * <p>When the reviewed code plainly contradicts the rebuttal's premise the finding stays open
@@ -520,7 +524,7 @@ public interface ThrillhouseConfig {
 
     /**
      * Which findings request changes: {@code balanced}, {@code strict} or {@code lenient}. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness">Blocking
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#blocking-strictness">Blocking
      * strictness</a>.
      *
      * <p>{@code balanced}: CRITICAL/HIGH at HIGH confidence; {@code strict}: any CRITICAL/HIGH
@@ -534,7 +538,7 @@ public interface ThrillhouseConfig {
     /**
      * Which open findings fail the {@code ThrillhouseBot Review} check run: {@code blocking},
      * {@code medium} or {@code any}. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#check-run-failure-threshold">Check-run
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#check-run-failure-threshold">Check-run
      * failure threshold</a>.
      *
      * <p>{@code blocking}: only when the review is {@code REQUEST_CHANGES}; {@code medium}: an open
@@ -625,7 +629,7 @@ public interface ThrillhouseConfig {
     /**
      * Read {@code .github/thrillhousebot.yml} from each repository (extra ignore globs, path-scoped
      * rules, coverage artifact). See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#repository-configuration">Repository
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#repository-configuration">Repository
      * configuration</a>.
      *
      * <p>Extra globs extend {@link #ignoredFiles()} under {@code review.ignored-files}, and review
@@ -726,7 +730,8 @@ public interface ThrillhouseConfig {
     /**
      * How CI affects approval: {@code strict} holds approval while required CI is pending, failing
      * or unreadable; {@code warn} approves and notes the CI state; {@code off} ignores CI. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#ci-gating">CI gating</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ci-gating">CI
+     * gating</a>.
      *
      * <p>Validated at boot by {@link StartupConfigValidator}.
      */
@@ -856,7 +861,8 @@ public interface ThrillhouseConfig {
     /**
      * Scan added lines for leaked credentials (provider token formats, private keys, JWTs,
      * assignments). See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#security-scan">Security scan</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#security-scan">Security
+     * scan</a>.
      */
     @WithName("secrets-enabled")
     @WithDefault("false")
@@ -943,7 +949,7 @@ public interface ThrillhouseConfig {
     /**
      * Tell the review which added lines the repository's own coverage report never ran. Needs
      * {@code coverage-artifact} in {@code .github/thrillhousebot.yml} (see <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#repository-configuration">Repository
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#repository-configuration">Repository
      * configuration</a>).
      *
      * <p>No artifact is looked up or downloaded unless this is {@code true}.
@@ -970,7 +976,7 @@ public interface ThrillhouseConfig {
 
     /**
      * Include the checks that had already failed on the head commit. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#ci-failure-context">CI-failure
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ci-failure-context">CI-failure
      * context</a>.
      *
      * <p>No CI-failure section is built unless this is {@code true}.
@@ -1023,7 +1029,7 @@ public interface ThrillhouseConfig {
 
     /**
      * Include the annotations that completed checks attached to the changed files. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#static-analysis-context">Static-analysis
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#static-analysis-context">Static-analysis
      * context</a>.
      *
      * <p>No static-analysis section is built unless this is {@code true}.
@@ -1073,7 +1079,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Include the issues the PR links and list unaddressed acceptance criteria in the summary. See
-     * <a href="https://github.com/devops-thiago/ThrillhouseBot#linked-issue-context">Linked-issue
+     * <a
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#linked-issue-context">Linked-issue
      * context</a>.
      *
      * <p>No issue is read unless this is {@code true}.
@@ -1149,8 +1156,9 @@ public interface ThrillhouseConfig {
     /**
      * Remember maintainer declines and {@code /remember} conventions per repository and show them
      * to later reviews. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#review-learnings">Review learnings</a>.
-     * Startup fails if this is on while {@code REVIEW_DECLINE_RECHECK_ENABLED} is off.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#review-learnings">Review
+     * learnings</a>. Startup fails if this is on while {@code REVIEW_DECLINE_RECHECK_ENABLED} is
+     * off.
      *
      * <p>Nothing is captured, injected or answered unless this is {@code true}.
      */
@@ -1384,7 +1392,8 @@ public interface ThrillhouseConfig {
    */
   interface LabelsConfig {
     /**
-     * Suggest PR labels. See <a href="https://github.com/devops-thiago/ThrillhouseBot#pr-labels">PR
+     * Suggest PR labels. See <a
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#pr-labels">PR
      * labels</a>.
      */
     @WithDefault("false")
@@ -1516,7 +1525,7 @@ public interface ThrillhouseConfig {
       /**
        * Receiver of review-outcome notifications; unset turns them off. Must be {@code https://}.
        * Treated as a secret and logged only as scheme, host and port. See <a
-       * href="https://github.com/devops-thiago/ThrillhouseBot#outgoing-notifications">Outgoing
+       * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#outgoing-notifications">Outgoing
        * notifications</a>.
        *
        * <p>Slack and Discord incoming-webhook URLs carry their credential in the path (see {@code
@@ -1697,8 +1706,8 @@ public interface ThrillhouseConfig {
      * ({@code THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000}). Either needs an
      * empty {@code max-input-tokens=} line for that model in {@code application.properties}, which
      * ships one for the models it knows. See <a
-     * href="https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings">Per-model AI
-     * settings</a>.
+     * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#per-model-ai-settings">Per-model
+     * AI settings</a>.
      *
      * <p>Mirrors the {@link #pricing()} key scheme. All values are optional (an absent value falls
      * back as documented on each key), so a model needs an entry only for the values that differ
@@ -1754,8 +1763,8 @@ public interface ThrillhouseConfig {
        * Effort for the review and the on-demand commands: {@code none}, {@code low}, {@code
        * medium}, {@code high}, {@code xhigh} or {@code max}. Reasoning tokens are billed as output.
        * A provider that does not know a tier rejects the call. See <a
-       * href="https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings">Per-model AI
-       * settings</a>.
+       * href="https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#per-model-ai-settings">Per-model
+       * AI settings</a>.
        *
        * <p>{@code none} explicitly asks the model not to reason, which pins down a
        * reasoning-capable model that reasons by default; {@code xhigh} and {@code max} are the

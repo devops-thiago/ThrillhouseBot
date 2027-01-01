@@ -14,7 +14,7 @@ requests on your network; language support depends on the model.
 
 ## Features
 
-<!-- include: ../../../../README.md#features -->
+<!-- include: ../../../../docs/FEATURES.md#features -->
 
 ## Where to go next
 

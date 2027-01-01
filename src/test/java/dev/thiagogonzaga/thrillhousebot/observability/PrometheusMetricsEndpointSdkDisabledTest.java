@@ -33,8 +33,8 @@ import org.junit.jupiter.api.Test;
 /**
  * {@code OTEL_SDK_DISABLED=true} wins over {@code PROMETHEUS_METRICS_ENABLED=true} (#45): Quarkus
  * still injects an {@link OpenTelemetrySdk}, but a disabled one with no Prometheus reader
- * registered, so the scrape endpoint answers 404. The README, the configuration reference and the
- * switch's {@code # doc:} line all state this.
+ * registered, so the scrape endpoint answers 404. {@code docs/OBSERVABILITY.md}, the configuration
+ * reference and the switch's {@code # doc:} line all state this.
  *
  * <p>The OTLP metric and log exporters are built into the image (#1262), so the same switch must
  * keep them from sending anything: with an OTLP receiver configured and log export switched on, the

@@ -18,8 +18,9 @@ part you agree to uphold it.
 You need Java 25 or later, Node.js 22 or later for the dashboard, and Docker for
 native builds. Maven comes with the wrapper (`./mvnw`).
 
-The [README Quick Start](https://github.com/devops-thiago/ThrillhouseBot#quick-start)
-covers cloning, credentials, dev mode and webhook forwarding. To work on the
+The [README quick start](https://github.com/devops-thiago/ThrillhouseBot#quick-start)
+covers cloning and credentials, and
+[Development](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/DEVELOPMENT.md) covers dev mode and webhook forwarding. To work on the
 dashboard with hot reload:
 
 ```bash
@@ -58,14 +59,14 @@ and leave the full run to CI. The option replaces both limits, so give both:
 
 If you changed the dashboard, also run
 `cd frontend && npm ci && npm test && npm run build`. If you changed the docs
-site or any page it includes (README, CONTRIBUTING, `docs/`), run
+site or any page it includes (CONTRIBUTING, `docs/`), run
 `cd website && npm ci && npm run build`; the build fails on a broken link. If
 you changed one of the three installer pages, run
 `node --test scripts/installer/install.test.mjs`.
 
 If you add a configuration key or change one's javadoc, default or alias,
 regenerate the configuration reference (`docs/CONFIGURATION.md`) and the
-README's most-used settings table:
+most-used settings table in `docs/CONFIGURATION_GUIDE.md`:
 
 ```bash
 ./mvnw test -Dtest=ConfigReferenceTest -Dconfig-reference.write=true
@@ -379,7 +380,7 @@ endpoint and model. For the dashboard to track cost, add a
 `thrillhousebot.ai.pricing.<model>.input-per-1k` and `.output-per-1k` pair to
 `application.properties`. If the model's context window or output cap matters,
 add its `thrillhousebot.ai.models.<model>.*` entry as well. The
-[README provider table](https://github.com/devops-thiago/ThrillhouseBot#provider-support)
+[provider table](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/PROVIDERS.md)
 lists providers known to work.
 
 ## Prompt eval corpus

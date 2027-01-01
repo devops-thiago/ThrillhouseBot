@@ -39,10 +39,10 @@ import org.slf4j.LoggerFactory;
  * review that is over, whatever killed it. The sweep is therefore unconditional rather than
  * age-based, and it also reconciles rows stranded long before this code existed.
  *
- * <p>Sweeping every row at boot is only safe because the bot is a single process (README, "Known
- * limitations"): no other replica can own an {@code in_progress} row. If the bot ever runs more
- * than one replica, this has to become ownership-scoped — a replica identifier or a lease on the
- * row — or a booting replica would fail the reviews another one is still running.
+ * <p>Sweeping every row at boot is only safe because the bot is a single process ({@code
+ * docs/LIMITATIONS.md}): no other replica can own an {@code in_progress} row. If the bot ever runs
+ * more than one replica, this has to become ownership-scoped — a replica identifier or a lease on
+ * the row — or a booting replica would fail the reviews another one is still running.
  *
  * <p>The reconciled row is recorded as {@code failed} carrying {@link
  * FailureCategory#INTERRUPTED_SHUTDOWN} and {@link #INTERRUPTED_ERROR_MESSAGE} instead of under a

@@ -3,7 +3,7 @@
 
 This guide covers what an organization on GitHub Enterprise has to set up on
 GitHub, on top of
-[GitHub App setup](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#github-app-setup).
+[GitHub App setup](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/GITHUB_APP_SETUP.md#github-app-setup).
 
 ## Which products work
 
@@ -54,7 +54,7 @@ If the page you use has no such fields, register the app by hand at
 `<GITHUB_URL>/organizations/<ORG>/settings/apps/new`
 (`https://github.com/organizations/<ORG>/settings/apps/new` on `github.com`),
 with the settings, permissions and events in
-[manual registration](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#option-b-manual-registration).
+[manual registration](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/GITHUB_APP_SETUP.md#option-b-manual-registration).
 
 The app asks for an organization permission, so an organization owner has to
 install it. The same applies later: when the app's permissions change, an owner
@@ -161,12 +161,12 @@ If a firewall filters sources, allow the ones for your product:
 - Enterprise Server: the address of your own instance.
 
 For what the bot connects to, see
-[outbound connections](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#outbound-connections),
+[outbound connections](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/RESTRICTED_NETWORK.md#outbound-connections),
 which names the `github.com` addresses.
 
 ## Define required checks in rulesets
 
-[CI gating](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#ci-gating)
+[CI gating](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ci-gating)
 holds an approval while a required check is pending or failing. The bot looks
 for required checks in two places:
 
@@ -211,6 +211,6 @@ run one of them, report what worked and what failed on
 out host names and secrets.
 
 If no review appears, see
-[troubleshooting](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#pr-opened-but-no-review-posted).
+[troubleshooting](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/TROUBLESHOOTING.md#pr-opened-but-no-review-posted).
 
 <!-- docs:enterprise:end -->

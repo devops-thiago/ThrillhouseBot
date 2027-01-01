@@ -34,7 +34,7 @@ concurrency:
 jobs:
   # Runs on PRs too: the Astro build fails on broken internal links
   # (starlight-links-validator) and on missing include markers, so a docs PR
-  # with a dead link or a broken README include fails here.
+  # with a dead link or a broken include fails here.
   build:
     runs-on: ubuntu-latest
     permissions:

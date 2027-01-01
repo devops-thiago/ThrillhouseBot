@@ -66,5 +66,5 @@ publishing releases if the maintainer can no longer do so.
   in GitHub Actions.
 - After a transfer, the new owner updates the places that name the current
   account: the image name `ghcr.io/devops-thiago/thrillhousebot` in the
-  workflows, the docs-site URL, the certificate identity in the README's
-  release-verification commands, `CODEOWNERS`, and the repository rulesets.
+  workflows, the docs-site URL, the certificate identity in the
+  release-verification commands of `docs/RELEASE_ARTIFACTS.md`, `CODEOWNERS`, and the repository rulesets.

@@ -21,9 +21,9 @@ import java.util.Set;
 /**
  * The fixed rule list of the deterministic security scan (#60): what each rule looks for, the grade
  * it publishes at, the title it publishes under, and the words a model finding's title uses when it
- * reports the same defect. The list is deliberately short and every rule is documented in the
- * README; a rule is added only when a line-level pattern identifies the defect with a low false
- * positive rate.
+ * reports the same defect. The list is deliberately short and every rule is documented in {@code
+ * docs/CONFIGURATION_GUIDE.md}; a rule is added only when a line-level pattern identifies the
+ * defect with a low false positive rate.
  *
  * <p>Grades are part of the rule, not judged per review. A credential in a well-known provider
  * format, or a private key, is {@link RiskLevel#CRITICAL}: whoever reads the pull request can use

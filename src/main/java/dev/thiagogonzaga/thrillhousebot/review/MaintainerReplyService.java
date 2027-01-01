@@ -553,11 +553,11 @@ public class MaintainerReplyService {
    * Acknowledgement for a directive whose author the clearing path will not honour. Reaching this
    * method already means the commenter is authorized to address the bot, but {@link
    * ManualReviewAuthorizer} admits a login on the manual-trigger allowlist whatever its access,
-   * while the clear itself requires confirmed write access ({@link #holdsWriteAccess}) — the README
-   * says the allowlist "does not extend" to the directive. Without this branch such a commenter was
-   * told the next review would close what they named, and then nothing was cleared. Like the
-   * no-locator case the outcome is knowable from the comment alone, so the reply states it rather
-   * than leaving it to be discovered.
+   * while the clear itself requires confirmed write access ({@link #holdsWriteAccess}) — {@code
+   * docs/COMMANDS.md} says the allowlist "does not extend" to the directive. Without this branch
+   * such a commenter was told the next review would close what they named, and then nothing was
+   * cleared. Like the no-locator case the outcome is knowable from the comment alone, so the reply
+   * states it rather than leaving it to be discovered.
    */
   static String clearDirectiveUnauthorizedAck(BotIdentity botIdentity) {
     return "Clearing a finding takes write access on this repository, so nothing will be cleared"

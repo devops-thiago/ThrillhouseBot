@@ -72,7 +72,7 @@ described under [Repository settings](#repository-settings) only an
 administrator can delete it.
 
 The images and binaries a release publishes are signed separately with cosign;
-see [Verifying a release](../README.md#verifying-a-release).
+see [Verifying a release](RELEASE_ARTIFACTS.md#verifying-a-release).
 
 ## The release workflow
 
@@ -129,7 +129,7 @@ A failed run can be re-run from the Actions page, or started again with
 `workflow_dispatch` and the tag as `version`. Start a manual run from `main` or
 from the tag itself; the workflow refuses any other ref. A run from `main` uses
 `main`'s workflow file and signs as `release.yml@refs/heads/main`, which the
-verification commands in the README accept.
+verification commands in [Release artifacts](RELEASE_ARTIFACTS.md#verifying-a-release) accept.
 
 A second run repeats the same checks and publishes the same digests: the
 version tags stay where they are, the images get another signature and
