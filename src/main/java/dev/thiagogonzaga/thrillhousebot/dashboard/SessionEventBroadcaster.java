@@ -46,6 +46,8 @@ public final class SessionEventBroadcaster {
   private static final String KEY_STATUS = "status";
   private static final String STATUS_IN_PROGRESS = "in_progress";
   private static final String KEY_ATTEMPT = "attempt";
+  private static final String KEY_REASON = "reason";
+  private static final String KEY_DURATION_MS = "durationMs";
   private static final int MAX_BUFFERED_EVENTS_PER_SESSION = 500;
   static final Duration MAX_SESSION_BUFFER_AGE = Duration.ofHours(1);
 
@@ -478,7 +480,7 @@ public final class SessionEventBroadcaster {
               attempt,
               "maxAttempts",
               maxAttempts,
-              "reason",
+              KEY_REASON,
               reason,
               KEY_STATUS,
               "retrying"));
@@ -494,7 +496,7 @@ public final class SessionEventBroadcaster {
               attempt,
               "maxAttempts",
               maxAttempts,
-              "reason",
+              KEY_REASON,
               reason,
               KEY_STATUS,
               "stream_failed"));
@@ -545,7 +547,7 @@ public final class SessionEventBroadcaster {
       data.put("inputTokens", session.getInputTokens());
       data.put("outputTokens", session.getOutputTokens());
       data.put("cost", session.getCost());
-      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_DURATION_MS, session.getDurationMs());
       data.put(KEY_STATUS, resolvedStatus);
       data.put("degradedReasons", session.getDegradedReasons());
       return of(TYPE_COMPLETED, session, data);
@@ -555,7 +557,7 @@ public final class SessionEventBroadcaster {
       var data = new LinkedHashMap<String, Object>();
       data.put(
           "errorType", session.getErrorMessage() != null ? session.getErrorMessage() : "Unknown");
-      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_DURATION_MS, session.getDurationMs());
       data.put(KEY_STATUS, ReviewSession.STATUS_FAILED);
       if (session.getFailureCategory() != null) {
         data.put("failureCategory", session.getFailureCategory());
@@ -568,11 +570,11 @@ public final class SessionEventBroadcaster {
       var data = new LinkedHashMap<String, Object>();
       data.put("category", FailureCategory.SUPERSEDED.wireName());
       data.put(
-          "reason",
+          KEY_REASON,
           session.getErrorMessage() != null
               ? session.getErrorMessage()
               : "Superseded by a newer commit");
-      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_DURATION_MS, session.getDurationMs());
       data.put(KEY_STATUS, ReviewSession.STATUS_SUPERSEDED);
       return of(TYPE_SUPERSEDED, session, data);
     }
@@ -584,9 +586,9 @@ public final class SessionEventBroadcaster {
         data.put("category", session.getFailureCategory());
       }
       data.put(
-          "reason",
+          KEY_REASON,
           session.getErrorMessage() != null ? session.getErrorMessage() : "Review skipped");
-      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_DURATION_MS, session.getDurationMs());
       data.put(KEY_STATUS, ReviewSession.STATUS_SKIPPED);
       return of(TYPE_SKIPPED, session, data);
     }
