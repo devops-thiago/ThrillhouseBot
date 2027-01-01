@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponse;
@@ -152,6 +153,13 @@ public class FixService {
         + " repository.";
   }
 
+  static String filesNotListed(String botName) {
+    return opening(botName)
+        + " could not list this pull request's files, which it needs to tell which of them it"
+        + " may read. "
+        + TRY_AGAIN;
+  }
+
   static String noFileContext(String botName) {
     return opening(botName)
         + " could not load the affected file contents to draft a fix. "
@@ -217,6 +225,7 @@ public class FixService {
   private final GitHubGitDataClient gitDataClient;
   private final ReviewDiffFormatter diffFormatter;
   private final InstructionsResolver instructionsResolver;
+  private final RepoSettingsResolver repoSettingsResolver;
   private final ProjectStackResolver projectStackResolver;
   private final FixGenerator fixGenerator;
   private final FixResponseParser parser;
@@ -235,6 +244,7 @@ public class FixService {
       @RestClient GitHubGitDataClient gitDataClient,
       ReviewDiffFormatter diffFormatter,
       InstructionsResolver instructionsResolver,
+      RepoSettingsResolver repoSettingsResolver,
       ProjectStackResolver projectStackResolver,
       FixGenerator fixGenerator,
       FixResponseParser parser,
@@ -250,6 +260,7 @@ public class FixService {
     this.gitDataClient = gitDataClient;
     this.diffFormatter = diffFormatter;
     this.instructionsResolver = instructionsResolver;
+    this.repoSettingsResolver = repoSettingsResolver;
     this.projectStackResolver = projectStackResolver;
     this.fixGenerator = fixGenerator;
     this.parser = parser;
@@ -332,8 +343,6 @@ public class FixService {
         reply(auth, task, notAFinding(botName));
         return;
       }
-      var finding = findingBody(root, task);
-
       var pr =
           SoftLoaders.pullRequest(
               prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
@@ -347,10 +356,21 @@ public class FixService {
         return;
       }
 
-      var files =
-          SoftLoaders.files(prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
+      var listed =
+          SoftLoaders.listedFiles(
+              prClient, auth, target(task), task.prNumber(), COMMAND, withheld(task));
+      if (listed.isEmpty() && !withheld(task).isEmpty()) {
+        // #1959: without the list, a withheld file a rename took off its name is not known, and
+        // the thread's own file is read by its path.
+        reply(auth, task, filesNotListed(botName));
+        return;
+      }
+      var files = listed.orElse(List.of());
       var reviewable = diffFormatter.reviewableFiles(files);
-      var context = loadContext(auth, task, pr.head().sha(), reviewable);
+      // #1959: a withheld file the pull request renames is read under neither of its names.
+      var withheldNames = WithheldFiles.namesOf(files);
+      var finding = findingBody(root, task, withheldNames);
+      var context = loadContext(auth, task, pr.head().sha(), reviewable, withheldNames);
       if (context.notUtf8().contains(task.path())) {
         reply(auth, task, notUtf8(botName));
         return;
@@ -474,10 +494,19 @@ public class FixService {
     }
   }
 
-  /** The finding as the prompt carries it: the file it sits on, then the root comment's body. */
-  private static String findingBody(GitHubReviewClient.PullRequestComment root, FixTask task) {
+  /**
+   * The finding as the prompt carries it: the file it sits on, then the root comment's body. Of a
+   * comment on a file whose content is withheld, by the list or as one of {@code withheldNames},
+   * only what {@link WithheldFiles#commentForPrompt} leaves: it may quote the file (#1959).
+   */
+  private String findingBody(
+      GitHubReviewClient.PullRequestComment root, FixTask task, Set<String> withheldNames) {
     var file = isBlank(root.path()) ? task.path() : root.path();
-    return "File: " + (file == null ? "(unknown)" : file) + "\n\n" + root.body();
+    boolean withheld = withheldNames.contains(file) || withheld(task).withholds(file);
+    return "File: "
+        + (file == null ? "(unknown)" : file)
+        + "\n\n"
+        + (withheld ? WithheldFiles.commentForPrompt(root.body()) : root.body());
   }
 
   /**
@@ -528,8 +557,10 @@ public class FixService {
       String auth,
       FixTask task,
       String headSha,
-      List<GitHubPullRequestClient.FileDiff> reviewable) {
+      List<GitHubPullRequestClient.FileDiff> reviewable,
+      Set<String> withheldNames) {
     var candidates = contextCandidates(task, reviewable);
+    candidates.removeAll(withheldNames);
     var contents = new LinkedHashMap<String, String>();
     var crlf = new HashSet<String>();
     var notUtf8 = new HashSet<String>();
@@ -584,12 +615,17 @@ public class FixService {
   }
 
   /**
-   * One file's text at {@code ref}, or {@code null} when it cannot be read.
+   * One file's text at {@code ref}, or {@code null} when it cannot be read or its content is
+   * withheld from the model by configuration.
    *
    * @throws CharacterCodingException when its bytes are not valid UTF-8
    */
   private String loadFileContent(String auth, FixTask task, String path, String ref)
       throws CharacterCodingException {
+    if (withheld(task).withholds(path)) {
+      // #1959: its content is never sent, so it is not read, and what was not read is not edited.
+      return null;
+    }
     byte[] bytes;
     try {
       var file = prClient.getFileContent(auth, ACCEPT, task.owner(), task.repo(), path, ref);
@@ -648,13 +684,15 @@ public class FixService {
     try {
       var diff = diffFormatter.buildDiffStringWithStats(files, reviewable).text();
       var stack =
-          SoftLoaders.projectStack(
-              projectStackResolver,
-              task.owner(),
-              task.repo(),
-              task.defaultBranch(),
-              task.installationId(),
-              COMMAND);
+          withheld(task)
+              .projectStack(
+                  SoftLoaders.projectStack(
+                      projectStackResolver,
+                      task.owner(),
+                      task.repo(),
+                      task.defaultBranch(),
+                      task.installationId(),
+                      COMMAND));
       var instructions = buildInstructionsSection(task);
       var raw =
           AiResponses.textOrThrowOnTruncation(
@@ -1112,14 +1150,29 @@ public class FixService {
    */
   private String buildInstructionsSection(FixTask task) {
     var instructions =
-        SoftLoaders.instructions(
-            instructionsResolver,
-            task.owner(),
-            task.repo(),
-            task.defaultBranch(),
-            task.installationId(),
-            COMMAND);
+        withheld(task)
+            .instructions(
+                SoftLoaders.instructions(
+                    instructionsResolver,
+                    task.owner(),
+                    task.repo(),
+                    task.defaultBranch(),
+                    task.installationId(),
+                    COMMAND));
     return PromptSections.instructionsSection(instructions, INSTRUCTIONS_GUIDANCE);
+  }
+
+  private static AbstractPrSuggestionGenerator.CommandTarget target(FixTask task) {
+    return new AbstractPrSuggestionGenerator.CommandTarget(
+        task.owner(), task.repo(), task.defaultBranch(), task.installationId());
+  }
+
+  /**
+   * The files whose content is never sent to the model for the task's repository (#1959); the
+   * settings behind it are cached, so each reader asks for itself.
+   */
+  private WithheldFiles.Globs withheld(FixTask task) {
+    return SoftLoaders.withheld(diffFormatter, repoSettingsResolver, target(task), COMMAND);
   }
 
   /** Posts a reply into the finding thread; failures are logged, never propagated. */

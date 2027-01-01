@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -227,9 +228,10 @@ public class ConfigKeyContextResolver {
    *
    * @param ref the revision definitions are read at, normally the PR head SHA so a key added by
    *     this same PR resolves against the PR's own tree
-   * @param ignoreGlobs the review's effective ignore set (global ∪ per-repo), applied to the
-   *     candidate definition files as well as to the diff: a config file under an ignored path is
-   *     neither fetched nor rendered (#483)
+   * @param skipped the paths never read for a definition: the review's effective ignore set (global
+   *     ∪ per-repo), applied to the candidate definition files as well as to the diff, so a config
+   *     file under an ignored path is neither fetched nor rendered (#483), and the files whose
+   *     content is withheld from the model (#1959)
    */
   String resolve(
       String auth,
@@ -237,12 +239,12 @@ public class ConfigKeyContextResolver {
       String repo,
       String ref,
       List<GitHubPullRequestClient.FileDiff> files,
-      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs) {
+      Predicate<String> skipped) {
     var tokens = extractTokens(files);
     if (tokens.isEmpty()) {
       return "";
     }
-    var candidates = candidatePaths(auth, owner, repo, ref, files, ignoreGlobs);
+    var candidates = candidatePaths(auth, owner, repo, ref, files, skipped);
     if (candidates.isEmpty()) {
       return "";
     }
@@ -379,7 +381,7 @@ public class ConfigKeyContextResolver {
       String repo,
       String ref,
       List<GitHubPullRequestClient.FileDiff> files,
-      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs) {
+      Predicate<String> skipped) {
     List<GitHubPullRequestClient.TreeEntry> entries;
     try {
       var tree = prClient.getTree(auth, ACCEPT, owner, repo, ref, "1");
@@ -404,7 +406,7 @@ public class ConfigKeyContextResolver {
     var changedReaders = new ArrayList<String>();
     var entryPoints = new ArrayList<String>();
     for (var entry : entries) {
-      if (!isWorthReading(entry) || ignoreGlobs.matches(entry.path())) {
+      if (!isWorthReading(entry) || skipped.test(entry.path())) {
         continue;
       }
       var listed = entry.path();

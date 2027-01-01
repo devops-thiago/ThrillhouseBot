@@ -186,13 +186,24 @@ public class FollowUpAnalyzer {
    *     stays {@code null}, which the readers that tell "not read" from "none" rely on
    * @param botIdentity the identity the bot posts under
    * @param writers who was confirmed to have write access; a reply from anyone else settles nothing
+   * @param withheld the files whose content is withheld from the model (#1959): what an earlier
+   *     round stored of a finding on one is listed without the text that may quote the file
    */
   public record ReplyThreads(
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      VerifiedWriters writers,
+      Predicate<String> withheld) {
     public ReplyThreads {
       inlineComments = inlineComments == null ? null : List.copyOf(inlineComments);
+    }
+
+    /** The threads of a pull request none of whose files has its content withheld. */
+    public ReplyThreads(
+        List<GitHubReviewClient.PullRequestComment> inlineComments,
+        BotIdentity botIdentity,
+        VerifiedWriters writers) {
+      this(inlineComments, botIdentity, writers, path -> false);
     }
   }
 
@@ -296,15 +307,10 @@ public class FollowUpAnalyzer {
       List<ReviewResponse> olderAiResponses,
       Set<Integer> settledIds,
       List<ReviewResponse.Finding> openEarlier) {
-    var inlineComments = threads.inlineComments();
     var botIdentity = threads.botIdentity();
-    var writers = threads.writers();
-    var structured =
-        formatStructuredFindings(
-            previousFindings, inlineComments, botIdentity, writers, settledIds);
-    var answered = formatAnsweredEarlier(olderAiResponses, inlineComments, botIdentity, writers);
-    var stillOpen =
-        formatOpenEarlier(openEarlier, previousFindings, inlineComments, botIdentity, writers);
+    var structured = formatStructuredFindings(previousFindings, threads, settledIds);
+    var answered = formatAnsweredEarlier(olderAiResponses, threads);
+    var stillOpen = formatOpenEarlier(openEarlier, previousFindings, threads);
     if (!structured.isEmpty() || previousResponsePersisted) {
       return structured + stillOpen + answered;
     }
@@ -323,9 +329,10 @@ public class FollowUpAnalyzer {
   private static String formatOpenEarlier(
       List<ReviewResponse.Finding> openEarlier,
       List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      ReplyThreads threads) {
+    var inlineComments = threads.inlineComments();
+    var botIdentity = threads.botIdentity();
+    var writers = threads.writers();
     var sb = new StringBuilder();
     var seen = new HashSet<String>();
     for (var finding : openEarlier) {
@@ -344,7 +351,7 @@ public class FollowUpAnalyzer {
           .append(":")
           .append(finding.line())
           .append(" — ")
-          .append(finding.title())
+          .append(WithheldFiles.forPrompt(finding, threads.withheld()).title())
           .append("\n");
     }
     return sb.toString();
@@ -482,10 +489,7 @@ public class FollowUpAnalyzer {
    * previous_findings_status.
    */
   private String formatAnsweredEarlier(
-      List<ReviewResponse> olderAiResponses,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      List<ReviewResponse> olderAiResponses, ReplyThreads threads) {
     if (olderAiResponses == null || olderAiResponses.isEmpty()) {
       return "";
     }
@@ -493,7 +497,7 @@ public class FollowUpAnalyzer {
     var seen = new HashSet<String>();
     for (var response : olderAiResponses) {
       for (var finding : response.findings()) {
-        appendAnsweredEntry(sb, seen, finding, inlineComments, botIdentity, writers);
+        appendAnsweredEntry(sb, seen, finding, threads);
       }
     }
     return sb.toString();
@@ -505,19 +509,16 @@ public class FollowUpAnalyzer {
    * thread. Findings without both fields cannot be matched.
    */
   private static void appendAnsweredEntry(
-      StringBuilder sb,
-      Set<String> seen,
-      ReviewResponse.Finding finding,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      StringBuilder sb, Set<String> seen, ReviewResponse.Finding finding, ReplyThreads threads) {
     if (finding.file() == null || finding.title() == null) {
       return;
     }
     if (!seen.add(answeredIdentity(finding))) {
       return;
     }
-    Long rootId = answeredRootComment(finding, inlineComments, botIdentity, writers);
+    Long rootId =
+        answeredRootComment(
+            finding, threads.inlineComments(), threads.botIdentity(), threads.writers());
     if (rootId == null) {
       return;
     }
@@ -530,9 +531,9 @@ public class FollowUpAnalyzer {
         .append(":")
         .append(finding.line())
         .append(" — ")
-        .append(finding.title())
+        .append(WithheldFiles.forPrompt(finding, threads.withheld()).title())
         .append("\n");
-    appendReplies(sb, rootId, inlineComments, botIdentity, writers);
+    appendReplies(sb, rootId, threads, finding);
   }
 
   /**
@@ -542,11 +543,7 @@ public class FollowUpAnalyzer {
    * beside the id so a swapped id is caught ({@link ModelStatusScreen}, #1322).
    */
   private String formatStructuredFindings(
-      List<ReviewResponse.Finding> previous,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers,
-      Set<Integer> settledIds) {
+      List<ReviewResponse.Finding> previous, ReplyThreads threads, Set<Integer> settledIds) {
     if (previous == null || previous.isEmpty()) {
       return "";
     }
@@ -560,19 +557,24 @@ public class FollowUpAnalyzer {
         id++;
         continue;
       }
-      appendNumberedEntry(sb, id, finding);
-      appendThreadReplies(sb, finding, id, inlineComments, botIdentity, writers);
+      appendNumberedEntry(sb, id, finding, threads.withheld());
+      appendThreadReplies(sb, finding, id, threads);
       id++;
     }
     return sb.toString();
   }
 
-  /** One numbered entry: id, key, risk, location and title, then the description. */
+  /**
+   * One numbered entry: id, key, risk, location and title, then the description. The key is the
+   * finding's own; of a finding on a file in {@code withheld} the rest is what {@link
+   * WithheldFiles#forPrompt} leaves, since the text an earlier round stored can quote the file.
+   */
   private static void appendNumberedEntry(
-      StringBuilder sb, int id, ReviewResponse.Finding finding) {
+      StringBuilder sb, int id, ReviewResponse.Finding stored, Predicate<String> withheld) {
+    var finding = WithheldFiles.forPrompt(stored, withheld);
     sb.append(id)
         .append(". (key ")
-        .append(SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()))
+        .append(SuggestionFormatter.findingKey(stored.file(), stored.line(), stored.title()))
         .append(") [")
         .append(finding.risk() == null ? "UNKNOWN" : finding.risk().toUpperCase(Locale.ROOT))
         .append("] ")
@@ -588,17 +590,13 @@ public class FollowUpAnalyzer {
   }
 
   private static void appendThreadReplies(
-      StringBuilder sb,
-      ReviewResponse.Finding finding,
-      int findingId,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
-    Long rootId = rootCommentId(finding, findingId, inlineComments, botIdentity);
+      StringBuilder sb, ReviewResponse.Finding finding, int findingId, ReplyThreads threads) {
+    Long rootId =
+        rootCommentId(finding, findingId, threads.inlineComments(), threads.botIdentity());
     if (rootId == null) {
       return;
     }
-    appendReplies(sb, rootId, inlineComments, botIdentity, writers);
+    appendReplies(sb, rootId, threads, finding);
   }
 
   /**
@@ -609,14 +607,24 @@ public class FollowUpAnalyzer {
    */
   static final String NO_WRITE_ACCESS_LABEL = " (no write access, context only)";
 
+  private static boolean isBy(BotIdentity bot, GitHubReviewClient.PullRequestComment comment) {
+    return comment.user() != null && bot.matches(comment.user().login());
+  }
+
+  /**
+   * The replies on {@code finding}'s thread. On a file whose content is withheld the bot's own are
+   * left out: an answer it gave before the file was on the list can quote the file's lines.
+   */
   private static void appendReplies(
-      StringBuilder sb,
-      Long rootId,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      StringBuilder sb, Long rootId, ReplyThreads threads, ReviewResponse.Finding finding) {
+    var botIdentity = threads.botIdentity();
+    var writers = threads.writers();
+    boolean withoutTheBots = threads.withheld().test(finding.file());
     List<GitHubReviewClient.PullRequestComment> replies =
-        inlineComments.stream().filter(c -> rootId.equals(c.inReplyToId())).toList();
+        threads.inlineComments().stream()
+            .filter(c -> rootId.equals(c.inReplyToId()))
+            .filter(c -> !withoutTheBots || !isBy(botIdentity, c))
+            .toList();
     if (replies.isEmpty()) {
       return;
     }
@@ -6676,6 +6684,11 @@ public class FollowUpAnalyzer {
    * model reports on them in {@code previous_findings_status} like any listed finding.
    */
   static String formatEarlierListed(PriorListing listing) {
+    return formatEarlierListed(listing, path -> false);
+  }
+
+  /** {@link #formatEarlierListed(PriorListing)} of a pull request with {@code withheld} files. */
+  static String formatEarlierListed(PriorListing listing, Predicate<String> withheld) {
     var findings = listing.findings();
     if (findings.size() == listing.effective()) {
       return "";
@@ -6688,7 +6701,7 @@ public class FollowUpAnalyzer {
             previous_findings_status under its number and key:
             """);
     for (var id = listing.effective() + 1; id <= findings.size(); id++) {
-      appendNumberedEntry(sb, id, findings.get(id - 1));
+      appendNumberedEntry(sb, id, findings.get(id - 1), withheld);
     }
     return sb.toString();
   }
@@ -7105,6 +7118,7 @@ public class FollowUpAnalyzer {
         || line.startsWith(ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN)
         || line.startsWith(ReviewResult.TRUNCATION_NOTICE_LEAD_IN)
         || line.startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_LEAD_IN)
+        || line.startsWith(ReviewResult.ONLY_WITHHELD_LEAD_IN)
         || line.startsWith(ZERO_ISSUES_FIRST_LINE);
   }
 

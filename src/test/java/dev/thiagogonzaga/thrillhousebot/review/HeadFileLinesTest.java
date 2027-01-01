@@ -143,4 +143,18 @@ class HeadFileLinesTest {
     verify(prClient, times(1))
         .getFileContent(any(), any(), any(), any(), eq("svc0/Dockerfile"), any());
   }
+
+  @Test
+  void aWithheldFileIsAnsweredAsUnreadableWithoutARead() {
+    // #1959: its content is never sent to a model, so it is not fetched, under either view.
+    var guarded =
+        new HeadFileLines(prClient, "Bearer tok", "owner", "repo", "headsha", ".env"::equals);
+    when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq("src/A.java"), any()))
+        .thenReturn(content("a();\n"));
+
+    assertEquals(Optional.empty(), guarded.lines(".env"));
+    assertEquals(Optional.empty(), guarded.withOwnBudget().lines(".env"));
+    assertEquals(Optional.of(List.of("a();")), guarded.lines("src/A.java"));
+    verify(prClient, times(0)).getFileContent(any(), any(), any(), any(), eq(".env"), any());
+  }
 }

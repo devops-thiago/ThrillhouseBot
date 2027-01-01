@@ -103,7 +103,9 @@ class ReviewContextBuilderTest {
             List.of(),
             Map.of(),
             Set.of(),
-            Set.of()),
+            Set.of(),
+            // Read as no withheld file, like the builder's default.
+            null),
         built);
   }
 
@@ -194,7 +196,10 @@ class ReviewContextBuilderTest {
             List.of(Instant.EPOCH),
             Map.of("key", "head"),
             Set.of("key"),
-            Set.of("declined"));
+            Set.of("declined"),
+            new ReviewDiffFormatter(List.of(), 0, List.of("a.java"))
+                .withheld(RepoSettings.EMPTY)
+                .screen(files));
 
     var copy = original.toBuilder().build();
 

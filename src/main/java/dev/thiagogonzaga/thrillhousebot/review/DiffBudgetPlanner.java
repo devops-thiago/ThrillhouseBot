@@ -842,7 +842,9 @@ public class DiffBudgetPlanner {
   BudgetPlan plan(
       List<GitHubPullRequestClient.FileDiff> reviewable, int diffBudgetTokens, int maxBatches) {
     var budgeted = diffBudgetTokens > 0;
-    if (reviewable.isEmpty()) {
+    // Files whose content is withheld give a call nothing to read, so a list of only those is no
+    // batch (#1959). Beside other files each is sent as its header and a note.
+    if (reviewable.stream().allMatch(GitHubPullRequestClient.FileDiff::withheld)) {
       return BudgetPlan.builder(List.of(), budgeted).build();
     }
 
@@ -978,11 +980,17 @@ public class DiffBudgetPlanner {
   /**
    * A reviewable file GitHub reported with real additions/deletions but no patch text (binary, or a
    * text diff too large to display). It survives {@link ReviewDiffFormatter#isPureRename} (which
-   * needs a zero change count) yet has no diff to review, so it must be omitted, not packed.
+   * needs a zero change count) yet has no diff to review, so it must be omitted, not packed. A file
+   * whose content the configuration withholds is not classed here: it is sent as its header and a
+   * note whatever GitHub returned for it, and whether the bot's own checks could read it, which is
+   * what holds the approval for such a file, is the verdict's to say ({@code
+   * SecurityScan.withheldCoverage}, #1959).
    */
   private static boolean isPatchlessWithChanges(GitHubPullRequestClient.FileDiff file) {
     var patch = file.patch();
-    return (patch == null || patch.isBlank()) && file.additions() + file.deletions() > 0;
+    return !file.withheld()
+        && (patch == null || patch.isBlank())
+        && file.additions() + file.deletions() > 0;
   }
 
   private static DiffBatch toBatch(List<Sized> sized) {

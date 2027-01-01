@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -438,6 +439,10 @@ public class VerdictBuilder {
     // classes it does not depend on the plan being budgeted — the legacy uncapped single call
     // verifies its findings too, and an unverified set must disclose on that lane as well.
     var verificationCoverage = postedCoverage(plan.verificationCoverage(), aiResponse.findings());
+    // #1959: a withheld file with a change that GitHub gave no diff content for was read by
+    // nothing, the fixed rules included, so it holds approval and is named as any such file is.
+    var withheldCoverage = securityScan.withheldCoverage(ctx.reviewableFiles());
+    var patchless = withNames(plan.patchlessFiles(), withheldCoverage.unread());
     var truncation =
         plan.budgeted()
             ? ReviewResult.TruncationDetail.builder()
@@ -447,7 +452,7 @@ public class VerdictBuilder {
                 .clippedFileNames(clipped)
                 // Patchless files are their own class (#628): they hold approval like an omission,
                 // but the disclosure must say GitHub returned no content, not blame the budget.
-                .patchlessFileNames(plan.patchlessFiles())
+                .patchlessFileNames(patchless)
                 .spendCeilingSkippedFileNames(ceilingSkipped)
                 .responseCutFileNames(responseCut)
                 .callFailedFileNames(callFailed)
@@ -456,7 +461,7 @@ public class VerdictBuilder {
                 .callFailureCauses(plan.callFailureCauses())
                 .build()
             : ReviewResult.TruncationDetail.builder()
-                .patchlessFileNames(plan.patchlessFiles())
+                .patchlessFileNames(patchless)
                 .summaryDegradation(plan.summaryDegradation())
                 .verification(verificationCoverage)
                 .build();
@@ -465,8 +470,8 @@ public class VerdictBuilder {
             ? plan.effectiveOmittedFiles().size()
                 + clipped.size()
                 + responseCut.size()
-                + plan.patchlessFiles().size()
-            : ctx.omittedFiles() + plan.patchlessFiles().size();
+                + patchless.size()
+            : ctx.omittedFiles() + patchless.size();
     // GitHub PR-level totals when available; ignore-glob drops can undercount diff-derived stats.
     // Pure renames are excluded from reviewableFiles for AI budget (#386) but still belong in the
     // fallback file count / walkthrough when PR totals could not be fetched.
@@ -660,7 +665,7 @@ public class VerdictBuilder {
             SupersededFindingsCarryover.formatScopeNote(
                 ctx.carried(), effectiveResponse.findings()),
             plan.reasoningStepDown().scopeNote(),
-            securityScan.formatWaivers(ctx.reviewableFiles()),
+            securityScan.formatWaivers(ctx.scanFiles()),
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
@@ -703,7 +708,10 @@ public class VerdictBuilder {
                 ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
-            ctx.heldUntilPush()),
+            ctx.heldUntilPush(),
+            WithheldFiles.formatScopeNote(withheldCoverage)
+                + WithheldFiles.formatUnreadList(ctx.repoSettings()),
+            ctx.onlyWithheldFiles()),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -920,6 +928,9 @@ public class VerdictBuilder {
     if (result.priorRoundsUnreadable()) {
       return "Held: earlier rounds could not be read";
     }
+    if (result.onlyWithheldFiles()) {
+      return "Held: no file content was reviewed";
+    }
     return "No new findings";
   }
 
@@ -987,6 +998,11 @@ public class VerdictBuilder {
   private static String summaryWithoutInstruction(ReviewResult result) {
     if (result.priorRoundsUnreadable()) {
       return unreadableRoundsSummaryFor(result);
+    }
+    if (result.onlyWithheldFiles()) {
+      return result.ciHoldsApproval()
+          ? verdictSummaryFor(result) + " " + ReviewResult.ONLY_WITHHELD_BRIEF
+          : "No new issues found. " + ReviewResult.ONLY_WITHHELD_BRIEF;
     }
     if (!result.confidenceHeldTheVerdict()) {
       return verdictSummaryFor(result);
@@ -1325,6 +1341,16 @@ public class VerdictBuilder {
     return names.stream().filter(n -> !excludedSet.contains(n)).toList();
   }
 
+  /** {@code names} then those of {@code more} it lacks; an empty addition returns it as it is. */
+  private static List<String> withNames(List<String> names, List<String> more) {
+    if (more.isEmpty()) {
+      return names;
+    }
+    var all = new LinkedHashSet<>(names);
+    all.addAll(more);
+    return List.copyOf(all);
+  }
+
   /**
    * Maps a prior path to its current rename target; blank means a content-identical pure rename.
    */
@@ -1361,9 +1387,10 @@ public class VerdictBuilder {
    * Inputs that only shape the summary: the file rows, the pure-rename rollup, the
    * unmatched-ignore-glob note, the refused-coverage-artifact note, the superseded-run carry-over
    * note, the reasoning step-down note, the note listing lines an allow marker exempted from the
-   * security scan, and the earlier rounds' findings still open. The notes share the review-scope
-   * blockquote — each answers "what did this review look at, or not, and why". The still-open
-   * findings shape the verdict too: it is computed over the same set the summary lists (#948).
+   * security scan, the note naming the files whose content was withheld from the model, and the
+   * earlier rounds' findings still open. The notes share the review-scope blockquote — each answers
+   * "what did this review look at, or not, and why". The still-open findings shape the verdict too:
+   * it is computed over the same set the summary lists (#948).
    */
   private record SummaryInputs(
       List<PrSummaryGenerator.ChangedFile> changedFiles,
@@ -1379,7 +1406,9 @@ public class VerdictBuilder {
       CiFailureCitations ciCitations,
       PrSummaryGenerator.SummaryInputs summaryInputs,
       ReviewResult.CheckRunSettings checkRunSettings,
-      boolean heldUntilPush) {}
+      boolean heldUntilPush,
+      String withheldFiles,
+      boolean onlyWithheldFiles) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1417,6 +1446,8 @@ public class VerdictBuilder {
             CiFailureCitations.NONE,
             PrSummaryGenerator.SummaryInputs.NONE,
             checkRunSettings,
+            false,
+            "",
             false),
         ciEvaluation,
         backstopStatuses,
@@ -1477,6 +1508,14 @@ public class VerdictBuilder {
       state = ReviewState.COMMENT;
     }
 
+    // #1959: every file the review could have read is one whose content is withheld, so no model
+    // read anything. The fixed rules raising nothing does not make that an approval, and no later
+    // CI reading lifts it.
+    var heldOnWithheldOnly = state == ReviewState.APPROVE && summaryInputs.onlyWithheldFiles();
+    if (heldOnWithheldOnly) {
+      state = ReviewState.COMMENT;
+    }
+
     if (state == ReviewState.APPROVE && ciHoldsApproval(ciEvaluation)) {
       state = ReviewState.COMMENT;
     }
@@ -1505,7 +1544,8 @@ public class VerdictBuilder {
                     state,
                     heldOnUnreadableRounds,
                     summaryInputs.checkRunSettings(),
-                    summaryInputs.heldUntilPush()))
+                    summaryInputs.heldUntilPush(),
+                    heldOnWithheldOnly))
             .criticalCount(tally.critical())
             .highCount(tally.high())
             .mediumCount(tally.medium())
@@ -1541,7 +1581,8 @@ public class VerdictBuilder {
     if (withheldByConfidence > 0) {
       summaryMarkdown = ReviewResult.confidenceHoldNotice(withheldByConfidence) + summaryMarkdown;
     }
-    summaryMarkdown = summaryRound.priorRoundsNotice() + summaryMarkdown;
+    summaryMarkdown =
+        summaryRound.priorRoundsNotice() + summaryRound.onlyWithheldNotice() + summaryMarkdown;
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
@@ -1559,6 +1600,7 @@ public class VerdictBuilder {
     var notes = new ArrayList<String>(4);
     addScopeNote(notes, summaryInputs.pureRenameRollup());
     addScopeNote(notes, summaryInputs.ignoredFiles());
+    summaryInputs.withheldFiles().lines().forEach(note -> addScopeNote(notes, note));
     addScopeNote(notes, summaryInputs.unmatchedIgnoreGlobs());
     addScopeNote(notes, summaryInputs.coverageArtifactNotRead());
     addScopeNote(notes, summaryInputs.carriedFromSupersededRun());

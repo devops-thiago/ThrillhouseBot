@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
@@ -44,6 +45,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -212,21 +214,26 @@ public class MaintainerReplyService {
       return;
     }
 
-    String finding = rootIsBot ? root.body() : "";
-    String thread = renderThread(comments, task.rootCommentId(), task.triggeringCommentId());
+    // #1959: of a thread on a file whose content is withheld, the model gets no line of the file:
+    // not the hunk, and not what the bot wrote there, which may quote it.
+    var threadFile = threadFile(auth, task, root);
+    boolean withheld = threadFile != ThreadFile.SENT;
+    String finding = rootIsBot ? ownComment(root.body(), withheld) : "";
+    String thread = renderThread(threadFor(comments, withheld), task);
 
     String reply =
         generateReply(
             task.question(),
             PromptSections.prContext(task.prTitle(), task.prDescription()),
             finding,
-            task.diffHunk() != null ? task.diffHunk() : "",
+            withheld || task.diffHunk() == null ? "" : task.diffHunk(),
             thread,
             root != null && root.path() != null ? Set.of(root.path()) : Set.of());
     if (reply == null) {
       return;
     }
-    replyInThread(auth, task, reply);
+    replyInThread(
+        auth, task, threadFile == ThreadFile.NOT_LISTED ? reply + FILES_NOT_LISTED_NOTE : reply);
     Log.infof(
         "Posted conversational reply in review thread %d on %s/%s #%d",
         task.rootCommentId(), task.owner(), task.repo(), task.prNumber());
@@ -677,7 +684,7 @@ public class MaintainerReplyService {
         generateReply(
             task.question(),
             PromptSections.prContext(task.prTitle(), task.prDescription()),
-            findingsNamedIn(task),
+            findingsNamedIn(task, diff),
             diff.text(),
             "",
             diff.paths());
@@ -821,13 +828,16 @@ public class MaintainerReplyService {
    * The open findings a mention names by {@code path:line}, so that the model does not answer that
    * it cannot see them (#1652). Empty for anyone without write access.
    */
-  private String findingsNamedIn(ReplyTask task) {
+  private String findingsNamedIn(ReplyTask task, MentionDiff diff) {
     if (!FollowUpAnalyzer.LOCATOR_SHAPE.matcher(task.question()).find()) {
       return "";
     }
     var named =
         storedFindings(task)
-            .map(rows -> DirectiveFeedback.openNamedIn(task.question(), botIdentity, rows))
+            .map(
+                rows ->
+                    DirectiveFeedback.openNamedIn(
+                        task.question(), botIdentity, rows, withheldFor(task, diff)))
             .orElse("");
     return named.isEmpty() || !holdsWriteAccess(task) ? "" : named;
   }
@@ -954,9 +964,9 @@ public class MaintainerReplyService {
    * Replies already on this thread, oldest first, excluding the message that triggered the reply.
    */
   private static String renderThread(
-      List<GitHubReviewClient.PullRequestComment> comments,
-      long rootCommentId,
-      long triggeringCommentId) {
+      List<GitHubReviewClient.PullRequestComment> comments, ReplyTask task) {
+    long rootCommentId = task.rootCommentId();
+    long triggeringCommentId = task.triggeringCommentId();
     var sb = new StringBuilder();
     for (var c : comments) {
       if (c.inReplyToId() == null
@@ -974,13 +984,104 @@ public class MaintainerReplyService {
    * The rendered PR diff handed to the reply model, plus any partial-coverage disclosure to append
    * to the posted answer ({@code ""} when nothing was omitted).
    */
-  private record MentionDiff(String text, String disclosure, Set<String> paths) {
-    static final MentionDiff EMPTY = new MentionDiff("", "", Set.of());
+  private record MentionDiff(
+      String text,
+      String disclosure,
+      Set<String> paths,
+      Set<String> withheldNames,
+      boolean listed) {
+    static final MentionDiff EMPTY = new MentionDiff("", "", Set.of(), Set.of(), false);
+  }
+
+  /**
+   * The files whose stored findings a mention's reply is given without a model's title (#1959):
+   * those on the list, either name of a withheld file among the changed files {@code diff} listed,
+   * and, when they could not be listed while a list is in force, every file.
+   */
+  private Predicate<String> withheldFor(ReplyTask task, MentionDiff diff) {
+    var withheld = diffFormatter.withheld(repoSettings(task));
+    if (!diff.listed() && !withheld.isEmpty()) {
+      return path -> true;
+    }
+    return path -> withheld.withholds(path) || diff.withheldNames().contains(path);
+  }
+
+  /**
+   * What a reply on a thread ends with when the pull request's files could not be listed: the reply
+   * was then written without the thread's code, which a reader could not otherwise tell.
+   */
+  static final String FILES_NOT_LISTED_NOTE =
+      "\n\n_The pull request's files could not be listed, so this answer was written without the"
+          + " thread's code._";
+
+  private static String ownComment(String body, boolean withheld) {
+    return withheld ? WithheldFiles.commentForPrompt(body) : body;
+  }
+
+  /** {@code comments} without the bot's own when the thread's file is withheld. */
+  private List<GitHubReviewClient.PullRequestComment> threadFor(
+      List<GitHubReviewClient.PullRequestComment> comments, boolean withheld) {
+    return withheld ? comments.stream().filter(comment -> !isFromBot(comment)).toList() : comments;
+  }
+
+  /** What may be sent of the file a thread is on. */
+  private enum ThreadFile {
+    /** Its lines may be sent: no list is in force, or the file is on none. */
+    SENT,
+    /** Its content is withheld from the model, or with a list in force the file is not known. */
+    WITHHELD,
+    /**
+     * The pull request's files could not be listed, so whether the file is a withheld one under
+     * another name is not known. Nothing of it is sent, and the posted reply says so.
+     */
+    NOT_LISTED
+  }
+
+  /**
+   * Whether the thread {@code root} opens is on a file whose content is withheld from the model: by
+   * its path, or as either name of a withheld file the pull request renames, for which the changed
+   * files are listed, one read of GitHub for a reply. With no list in force nothing is asked.
+   */
+  private ThreadFile threadFile(
+      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment root) {
+    var withheld = diffFormatter.withheld(repoSettings(task));
+    if (withheld.isEmpty()) {
+      return ThreadFile.SENT;
+    }
+    var path = root == null ? null : root.path();
+    if (path == null || withheld.withholds(path)) {
+      return ThreadFile.WITHHELD;
+    }
+    try {
+      var files =
+          prClient.getPullRequestFiles(auth, ACCEPT, task.owner(), task.repo(), task.prNumber());
+      return withheld.screen(files).refuses(path) ? ThreadFile.WITHHELD : ThreadFile.SENT;
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not list the files of %s/%s #%d for a thread reply; sending none of the thread's"
+              + " file: %s",
+          task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.getMessage()));
+      return ThreadFile.NOT_LISTED;
+    }
+  }
+
+  /**
+   * The repository's own settings, from the base repository's default branch (no ref pinned), so a
+   * fork cannot bring its own; the deployment's alone when they cannot be read.
+   */
+  private RepoSettings repoSettings(ReplyTask task) {
+    return SoftLoaders.repoSettings(
+        repoSettingsResolver,
+        task.owner(),
+        task.repo(),
+        null,
+        task.installationId(),
+        "mention reply");
   }
 
   private MentionDiff fetchDiff(String auth, ReplyTask task) {
     try {
-      var files =
+      var listed =
           prClient.getPullRequestFiles(auth, ACCEPT, task.owner(), task.repo(), task.prNumber());
       // Honor the repository's own ignore globs (#51) — the same trust boundary the review path and
       // every on-request command respect (#468/#469). A path a maintainer excluded in
@@ -988,14 +1089,9 @@ public class MaintainerReplyService {
       // the base repo's default branch (no ref pinned), so a fork PR cannot inject its own ignore
       // list; fails soft to the global list, so a config load failure degrades rather than drops
       // the reply.
-      var repoSettings =
-          SoftLoaders.repoSettings(
-              repoSettingsResolver,
-              task.owner(),
-              task.repo(),
-              null,
-              task.installationId(),
-              "mention reply");
+      var repoSettings = repoSettings(task);
+      // #1959: the content of a withheld file is taken out before the diff is rendered.
+      var files = diffFormatter.withheld(repoSettings).screen(listed).files();
       var globs = diffFormatter.ignoreGlobs(repoSettings.ignoredFiles());
       var reviewable = diffFormatter.reviewableFiles(files, globs);
       // buildDiffStringWithStats keeps the omitted-file count the stats-free overload discarded, so
@@ -1008,7 +1104,8 @@ public class MaintainerReplyService {
               .map(GitHubPullRequestClient.FileDiff::filename)
               .filter(Objects::nonNull)
               .collect(Collectors.toUnmodifiableSet());
-      return new MentionDiff(formatted.text(), disclosure, paths);
+      return new MentionDiff(
+          formatted.text(), disclosure, paths, WithheldFiles.namesOf(files), true);
     } catch (RuntimeException e) {
       Log.warn("Failed to fetch PR diff for mention reply, continuing without it", e);
       return MentionDiff.EMPTY;

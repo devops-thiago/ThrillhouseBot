@@ -18,8 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static dev.thiagogonzaga.thrillhousebot.review.ai.AiResults.aiOk;
 import static dev.thiagogonzaga.thrillhousebot.review.ai.AiResults.aiReasonedAway;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
@@ -712,5 +714,49 @@ class PrDescriptionGeneratorTest {
         +cache.put("k", "v");
         +return cache;""")
         .build();
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNotSentToTheAssistant() {
+    // #1959: the call gets the path and a note for each credential file, and the other file whole.
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(foo()));
+    describeReturns("### Suggested title\n`feat: do x`\n");
+    generator = generatorWith(CredentialFiles.formatter());
+
+    generate();
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
+    assertTrue(diff.contains("var in = Files.newInputStream(path);"), diff);
+    credentials.assertNoneSentTo(describeAssistant);
+  }
+
+  @Test
+  void aPullRequestOfOnlyWithheldFilesGetsNoCall() {
+    prWithFiles(new CredentialFiles(1959).added().toArray(FileDiff[]::new));
+    generator = generatorWith(CredentialFiles.formatter());
+
+    assertNull(generate());
+    verifyNoInteractions(describeAssistant);
+  }
+
+  @Test
+  void aRepositorysListKeptFromAnEarlierReadStillWithholdsWhenItsConfigCannotBeRead() {
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("config down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 12345L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("config/**"), false));
+    prWithFiles(
+        foo(), CredentialFiles.added("config/secrets.yml", "token: first-value-of-the-secret"));
+    describeReturns("### Suggested title\n`feat: do x`\n");
+    generator = generatorWith(CredentialFiles.formatter());
+
+    generate();
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertFalse(diff.contains("first-value-of-the-secret"), diff);
+    assertTrue(
+        diff.contains("### config/secrets.yml (added, +1 -0)\n" + WithheldFiles.SECTION_NOTE));
   }
 }

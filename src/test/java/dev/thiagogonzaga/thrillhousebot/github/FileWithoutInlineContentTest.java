@@ -101,8 +101,10 @@ class FileWithoutInlineContentTest {
     var settings = new RepoSettingsResolver(config, clients);
 
     try (var log = CapturedLog.of(RepoSettingsResolver.class)) {
-      assertEquals(RepoSettings.EMPTY, settings.resolve("o", "r", "main", 1L));
-      assertEquals(RepoSettings.EMPTY, settings.resolve("o", "r", "main", 1L));
+      // #1959: a file GitHub gave none of says nothing of the repository's withheld-files list.
+      var listNotKnown = RepoSettings.EMPTY.withWithheldFiles(List.of(), true);
+      assertEquals(listNotKnown, settings.resolve("o", "r", "main", 1L));
+      assertEquals(listNotKnown, settings.resolve("o", "r", "main", 1L));
 
       assertOneWarningThatTheFileIsTooLarge(log, YML);
     }

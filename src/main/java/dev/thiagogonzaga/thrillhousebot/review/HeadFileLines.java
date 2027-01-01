@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 /**
  * The head-commit files one review's presence checks read (#1321), when a finding's anchor is not
@@ -49,10 +50,14 @@ final class HeadFileLines implements DiffLineResolver.HeadFiles {
       String owner,
       String repo,
       String ref,
+      Predicate<String> withheld,
       Map<String, Optional<List<String>>> contents) {
 
+    /** Nothing for a file whose content is withheld (#1959): it is not read at all. */
     Optional<List<String>> read(String path) {
-      return CitedLocationResolver.readLines(prClient, auth, owner, repo, path, ref);
+      return withheld.test(path)
+          ? Optional.empty()
+          : CitedLocationResolver.readLines(prClient, auth, owner, repo, path, ref);
     }
   }
 
@@ -61,7 +66,21 @@ final class HeadFileLines implements DiffLineResolver.HeadFiles {
 
   HeadFileLines(
       GitHubPullRequestClient prClient, String auth, String owner, String repo, String ref) {
-    this(new Source(prClient, auth, owner, repo, ref, new ConcurrentHashMap<>()));
+    this(prClient, auth, owner, repo, ref, path -> false);
+  }
+
+  /**
+   * @param withheld the paths whose content is never sent to a model, which are answered as
+   *     unreadable
+   */
+  HeadFileLines(
+      GitHubPullRequestClient prClient,
+      String auth,
+      String owner,
+      String repo,
+      String ref,
+      Predicate<String> withheld) {
+    this(new Source(prClient, auth, owner, repo, ref, withheld, new ConcurrentHashMap<>()));
   }
 
   private HeadFileLines(Source source) {

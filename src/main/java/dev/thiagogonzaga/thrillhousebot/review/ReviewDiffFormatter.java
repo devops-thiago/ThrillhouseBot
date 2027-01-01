@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -88,8 +89,26 @@ public class ReviewDiffFormatter {
       matchers = List.copyOf(matchers);
     }
 
+    /**
+     * How a list is named in the warning for a pattern of it that is not used.
+     *
+     * @param glob what one of its patterns is called
+     * @param set what the patterns make together
+     * @param key the configuration key the list is written under
+     */
+    record Declared(String glob, String set, String key) {
+      static final Declared IGNORED = new Declared("ignore glob", "ignore set", "ignored-files");
+      static final Declared WITHHELD =
+          new Declared("withheld-files glob", "withheld list", "withheld-files");
+    }
+
     static IgnoreGlobs compile(List<String> patterns) {
-      var compiled = compileGlobMatchers(patterns);
+      return compile(patterns, Declared.IGNORED);
+    }
+
+    /** {@link #compile(List)} for a list a warning names as {@code declared}. */
+    static IgnoreGlobs compile(List<String> patterns, Declared declared) {
+      var compiled = compileGlobMatchers(patterns, declared);
       return compiled.isEmpty() ? NONE : new IgnoreGlobs(compiled);
     }
 
@@ -101,13 +120,13 @@ public class ReviewDiffFormatter {
      * <p>Each declaration is judged on its own by {@link #compileDeclaration}, so one unusable
      * pattern costs only itself and never the rest of the list.
      */
-    private static List<GlobMatcher> compileGlobMatchers(List<String> patterns) {
+    private static List<GlobMatcher> compileGlobMatchers(List<String> patterns, Declared declared) {
       if (patterns == null || patterns.isEmpty()) {
         return List.of();
       }
       var matchers = new ArrayList<GlobMatcher>();
       for (String raw : patterns) {
-        matchers.addAll(compileDeclaration(raw));
+        matchers.addAll(compileDeclaration(raw, declared));
       }
       return List.copyOf(matchers);
     }
@@ -123,15 +142,15 @@ public class ReviewDiffFormatter {
      * all instead of a partial matcher set that would exclude a different set of files than the one
      * the maintainer wrote.
      */
-    private static List<GlobMatcher> compileDeclaration(String raw) {
+    private static List<GlobMatcher> compileDeclaration(String raw, Declared declared) {
       if (raw == null || raw.isBlank()) {
         return List.of();
       }
       var pattern = raw.trim();
       if (pattern.length() > MAX_DECLARED_GLOB_CHARS) {
         LOG.warnf(
-            "Ignoring ignore glob of %d characters: a pattern may have %d at most",
-            pattern.length(), MAX_DECLARED_GLOB_CHARS);
+            "Ignoring %s of %d characters: a pattern may have %d at most",
+            declared.glob(), pattern.length(), MAX_DECLARED_GLOB_CHARS);
         return List.of();
       }
       if (pattern.startsWith("!")) {
@@ -139,20 +158,20 @@ public class ReviewDiffFormatter {
         // per-repo and nothing may put back a file the union excludes. Compiling it would build a
         // matcher for a file literally named "!…" — the silent nonsense #481 is about.
         LOG.warnf(
-            "Ignoring negated ignore glob: re-includes are not supported, the effective ignore"
-                + " set is only ever added to: %s",
-            pattern);
+            "Ignoring negated %s: re-includes are not supported, the effective %s is only ever"
+                + " added to: %s",
+            declared.glob(), declared.set(), pattern);
         return List.of();
       }
       var forms = gitignoreForms(pattern);
       if (forms.isEmpty()) {
-        LOG.warnf("Ignoring ignore glob that names no path: %s", pattern);
+        LOG.warnf("Ignoring %s that names no path: %s", declared.glob(), pattern);
         return List.of();
       }
       try {
         return forms.stream().map(IgnoreGlobs::compileForm).toList();
       } catch (PatternSyntaxException e) {
-        LOG.warnf(e, "Ignoring invalid ignored-files glob pattern: %s", pattern);
+        LOG.warnf(e, "Ignoring invalid %s glob pattern: %s", declared.key(), pattern);
         return List.of();
       }
     }
@@ -265,16 +284,36 @@ public class ReviewDiffFormatter {
 
   private final IgnoreGlobs globalGlobs;
   private final int maxDiffLines;
+  private final WithheldFiles withheldFiles;
 
   @Inject
   public ReviewDiffFormatter(ThrillhouseConfig config) {
-    this(config.review().ignoredFiles(), config.review().maxDiffLines());
+    this(
+        config.review().ignoredFiles(),
+        config.review().maxDiffLines(),
+        config.review().withheldFiles().orElse(List.of()));
+  }
+
+  /** Visible for tests: a formatter that withholds no file's content. */
+  ReviewDiffFormatter(List<String> ignoredPatterns, int maxDiffLines) {
+    this(ignoredPatterns, maxDiffLines, List.of());
   }
 
   /** Visible for tests. */
-  ReviewDiffFormatter(List<String> ignoredPatterns, int maxDiffLines) {
+  ReviewDiffFormatter(List<String> ignoredPatterns, int maxDiffLines, List<String> withheld) {
     this.globalGlobs = IgnoreGlobs.compile(ignoredPatterns);
     this.maxDiffLines = maxDiffLines;
+    this.withheldFiles = new WithheldFiles(withheld);
+  }
+
+  /**
+   * The files whose content is never sent to the model, for one repository: the deployment's list
+   * and what {@code settings} adds (#1959). Every loader of changed files passes its list through
+   * {@link WithheldFiles.Globs#screen} before anything else reads it, and every reader of a file's
+   * content at a commit asks {@link WithheldFiles.Globs#withholds(String)} first.
+   */
+  public WithheldFiles.Globs withheld(RepoSettings settings) {
+    return withheldFiles.forRepository(settings);
   }
 
   /**
@@ -753,7 +792,8 @@ public class ReviewDiffFormatter {
           "(no changes between " + base.substring(0, 7) + " and " + head.substring(0, 7) + ")", 0);
     }
 
-    var withPatch = comparison.files().stream().filter(f -> f.patch() != null).toList();
+    var withPatch =
+        comparison.files().stream().filter(f -> f.patch() != null || f.withheld()).toList();
     var header =
         new StringBuilder("## Changes between base and head\n")
             .append(
@@ -952,6 +992,10 @@ public class ReviewDiffFormatter {
                   nameOnOneLine(file.filename()), file.additions(), file.deletions()))
           .append("\n\n");
       return sb.toString();
+    }
+    if (file.withheld()) {
+      // A class of its own: the file has content, and the configuration keeps it out (#1959).
+      return sb.append(WithheldFiles.SECTION_NOTE).append("\n\n").toString();
     }
     if (file.patch() != null) {
       sb.append(PATCH_FENCE).append(file.patch()).append("\n```\n\n");

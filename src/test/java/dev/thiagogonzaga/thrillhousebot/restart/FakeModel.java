@@ -88,6 +88,11 @@ final class FakeModel implements AutoCloseable {
         .count();
   }
 
+  /** The body of every request made so far, in the order they came. */
+  List<String> prompts() {
+    return List.copyOf(prompts);
+  }
+
   private Answer answer(Received request) {
     prompts.add(request.body());
     if (held.stream().anyMatch(request.body()::contains)) {

@@ -51,6 +51,8 @@ import tools.jackson.databind.node.ObjectNode;
  *   ignored-files:
  *     - "docs/generated/**"
  *     - "**''/''*.snap"
+ *   withheld-files:
+ *     - "config/secrets.yml"
  *   path-instructions:
  *     - path: "payments/**"
  *       instructions: |
@@ -142,37 +144,77 @@ final class RepoSettingsParser {
    * from). Returns {@link RepoSettings#EMPTY} for blank, malformed, or setting-less content.
    */
   static RepoSettings parse(String yaml, String source) {
+    return read(yaml, source).settings();
+  }
+
+  /**
+   * What a config file gave.
+   *
+   * @param settings the settings read, {@link RepoSettings#EMPTY} when there are none
+   * @param withheldFilesUnread whether the file does not say what its withheld-files list is: it
+   *     does not parse, is no mapping, or gives the list in a shape that is none. An absent or
+   *     empty list is an answer and is not this
+   */
+  record Read(RepoSettings settings, boolean withheldFilesUnread) {}
+
+  /** {@link #parse} that also says whether the withheld-files list could be read (#1959). */
+  static Read read(String yaml, String source) {
     if (yaml == null || yaml.isBlank()) {
-      return RepoSettings.EMPTY;
+      return new Read(RepoSettings.EMPTY, false);
     }
     try {
       // Pattern match rather than isObject(): one test rejects a scalar or sequence document
       // (which carries no settings) and a null/missing root alike.
-      if (!(readDocument(yaml, source) instanceof ObjectNode root)) {
+      var document = readDocument(yaml, source);
+      if (!(document instanceof ObjectNode root)) {
         log.warn("Repository config {} is not a YAML mapping; ignoring it", source);
-        return RepoSettings.EMPTY;
+        // A file of comments alone has no node and so lists nothing; any other shape says nothing.
+        return new Read(RepoSettings.EMPTY, document != null);
       }
       var review = root.path("review");
-      var ignoredFiles = readPatterns(review.path("ignored-files"), source);
-      var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
-      var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
-      var language = readLanguage(review.path("language"), source);
-      var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
-      return ignoredFiles.isEmpty()
-              && pathInstructions.isEmpty()
-              && coverageArtifact.isEmpty()
-              && language.isEmpty()
-              && checkFailOn == null
-          ? RepoSettings.EMPTY
-          : new RepoSettings(
-              ignoredFiles, pathInstructions, coverageArtifact, checkFailOn, source, language);
+      // A review key that is there and is no mapping says nothing of the list, as a root does.
+      boolean readable = review.isMissingNode() || review.isNull() || review.isObject();
+      return new Read(
+          settingsOf(review, source), !readable || !isPatternList(review.path("withheld-files")));
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
           source,
           e);
-      return RepoSettings.EMPTY;
+      return new Read(RepoSettings.EMPTY, true);
     }
+  }
+
+  /** Whether {@code node} is a shape {@link #readPatterns} reads, an absent key included. */
+  private static boolean isPatternList(JsonNode node) {
+    return switch (node.getNodeType()) {
+      case MISSING, NULL, ARRAY, STRING -> true;
+      default -> false;
+    };
+  }
+
+  private static RepoSettings settingsOf(JsonNode review, String source) {
+    var ignoredFiles = readPatterns(review, "ignored-files", source);
+    var withheldFiles = readPatterns(review, "withheld-files", source);
+    var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
+    var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
+    var language = readLanguage(review.path("language"), source);
+    var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
+    return ignoredFiles.isEmpty()
+            && withheldFiles.isEmpty()
+            && pathInstructions.isEmpty()
+            && coverageArtifact.isEmpty()
+            && language.isEmpty()
+            && checkFailOn == null
+        ? RepoSettings.EMPTY
+        : new RepoSettings(
+            ignoredFiles,
+            pathInstructions,
+            coverageArtifact,
+            checkFailOn,
+            source,
+            language,
+            withheldFiles);
   }
 
   /**
@@ -320,11 +362,13 @@ final class RepoSettingsParser {
   }
 
   /**
-   * Reads {@code review.ignored-files} as a list of globs. A sequence of scalars is the documented
-   * form; a single scalar is also accepted and split on commas, matching how the global key is
-   * written as an environment variable. Anything else is ignored.
+   * Reads {@code review.ignored-files} or {@code review.withheld-files}, the list under {@code
+   * key}, as a list of globs. A sequence of scalars is the documented form; a single scalar is also
+   * accepted and split on commas, matching how the global key is written as an environment
+   * variable. Anything else is ignored.
    */
-  private static List<String> readPatterns(JsonNode node, String source) {
+  private static List<String> readPatterns(JsonNode review, String key, String source) {
+    var node = review.path(key);
     return switch (node.getNodeType()) {
       // path() yields a MissingNode when the key is absent, and `ignored-files:` with no value
       // yields a NullNode. Both mean the repository declared nothing — not a malformed config.
@@ -333,7 +377,7 @@ final class RepoSettingsParser {
       // A lone scalar is split on commas, matching how the global key is written as an env var.
       case STRING -> sanitize(splitPatternList(node.asString()), source);
       default -> {
-        log.warn("Repository config {}: review.ignored-files is not a list; ignoring it", source);
+        log.warn("Repository config {}: review.{} is not a list; ignoring it", source, key);
         yield List.of();
       }
     };

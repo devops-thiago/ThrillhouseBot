@@ -56,6 +56,11 @@ public class ProjectStackResolver {
           "Gemfile",
           "composer.json");
 
+  /** The manifests the stack may be read from, for a caller that must not send one of them. */
+  public static List<String> manifestPaths() {
+    return MANIFEST_PATHS;
+  }
+
   private static final String MAVEN_ARTIFACT_TAG = "<artifactId>";
 
   /** Gradle dependency configurations; a matching line starts with one followed by space or '('. */

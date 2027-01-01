@@ -1541,6 +1541,80 @@ justified with no further check, as a second thread reply is.
 `REVIEW_DECLINE_RECHECK_ENABLED=false` makes the first comment final. The bot
 acknowledges the directive the same way it acknowledges `resolved`.
 
+### Files whose content is withheld
+
+Some files hold credentials as their whole content. For a file on
+`REVIEW_WITHHELD_FILES` the model gets the path, the change type and the line
+counts, with a note that the content was left out. Nothing else of the file is
+sent: not in a review, its verification or its summary, not in `/describe`,
+`/changelog`, `/add-docs`, `/improve`, `/generate-tests` or `/fix`, and not in a
+reply on a thread or to a mention. The file is not read at the head commit for a
+prompt either, also when the pull request does not change it. One thing is still
+used: the names of the configuration keys its added lines assign, never their
+values, to look up the keys' definitions in other files.
+
+The default list is `.env`, `.env.*`, `.npmrc`, `.netrc`, `.pypirc`, `id_rsa`,
+`id_dsa`, `id_ecdsa`, `id_ed25519`, `*.key`, `*.p12`, `*.pfx` and `*.jks`, at any
+depth and in any case (`.ENV`, `server.KEY`). Files named `.env.example`,
+`.env.sample` and `.env.template` are always reviewed. `*.pem` is not on the
+list, because it often holds a public certificate. A renamed file is withheld
+when its old or its new name is on the list, and is then not read under either
+name. Setting `REVIEW_WITHHELD_FILES` replaces the list, an empty value sends
+every file as before, and a repository can add patterns under
+`review.withheld-files` (see
+[Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)).
+
+The bot checks these files itself, with the secret scan on or off:
+
+| Rule | Matches | Risk |
+|---|---|---|
+| Key file added | a file named `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, or ending in `.key`, `.p12`, `.pfx` or `.jks`, that the pull request adds, or renames or copies from a name that is none of these | high |
+| Credential in a settings file | an added line of a withheld file that writes out a credential, read as the review reads one to avoid repeating it (below) | high |
+
+These two rules raise one finding for a file at most. It shows no value, not
+even a redacted one. The key file rule goes by the name alone, so decline its
+finding for a test key or a store of public certificates (`@thrillhousebot
+declined` on the thread). An `.npmrc` that holds only a registry address, a
+`.env` whose values are references such as `${API_TOKEN}`, and a removed file
+raise nothing.
+
+With `REVIEW_SECRET_SCAN_ENABLED` on the scan reads these files too. On a
+withheld file its finding names the rule only (`Security scan: hardcoded GitHub
+token`), with no first characters, length or key name. The fixed rule then stays
+quiet about the lines the scan reports and still reports a credential on a line
+it does not. `thrillhousebot:allow-secret` and
+`REVIEW_SECURITY_SCAN_SKIPPED_FILES` apply as they do to the scan, and a finding
+is followed across rounds, closed and declined like a scan finding.
+
+The summary's scope note names every withheld file, in up to three groups:
+
+- checked by the fixed rules;
+- not checked, because GitHub gave no diff content for it (a binary key store
+  that is changed or copied, a file too large to show). Nothing read such a
+  file, so the review does not approve, as for any file without diff content.
+  GitHub reports a file whose mode alone changed the same way as one whose
+  content changed with no diff, so that holds the approval too, unless the file
+  is empty;
+- not checked, because `REVIEW_SECURITY_SCAN_SKIPPED_FILES` lists it. This does
+  not hold the approval.
+
+A pull request that changes only withheld files is reviewed without any model
+call and is not approved, since no model read anything. What an earlier review
+stored or posted about a withheld file, which may quote it if the file was not
+on the list then, is given to the model as the finding's place and, for a
+finding of these rules or the scan, the rule's name.
+
+When a repository's `.github/thrillhousebot.yml` cannot be read or parsed, or is
+over 1 MB, the `review.withheld-files` list read last for that repository is
+used. With none read since the bot started, the deployment's list alone applies
+and the scope note says so. Only a config file that is really absent ends the
+list.
+
+A reply on a review thread lists the pull request's files first, to know a
+withheld file under a name a rename gave it. When that listing fails the reply
+is written without the thread's code and says so, and `/fix` asks to be run
+again.
+
 ### Security scan
 
 `REVIEW_SECRET_SCAN_ENABLED` and `REVIEW_IAC_SCAN_ENABLED` turn on a scan of the
@@ -2369,6 +2443,11 @@ review:
     - "**/*.snap"
     - "testdata/**"
 
+  # Extra files whose content is never sent to the model, on top of the deployment default.
+  withheld-files:
+    - "config/secrets.yml"
+    - "*.tfvars"
+
   # Review rules for one path only, on top of the prose in .github/thrillhousebot.md
   # (which keeps applying everywhere).
   path-instructions:
@@ -2395,6 +2474,13 @@ matches the deployment's `thrillhousebot.review.ignored-files` or a glob the
 repository declares. A repository can take more files out of review but never
 put back one the deployment excludes. A repository with no config file gets the
 deployment list unchanged.
+
+**Withheld list: deployment list plus repository list.** A file matching
+`REVIEW_WITHHELD_FILES` or a glob under `withheld-files` is still checked, and
+its content is never sent to the model: see
+[Files whose content is withheld](https://github.com/devops-thiago/ThrillhouseBot#files-whose-content-is-withheld).
+A repository can add files and never take one off the deployment's list. A file
+on both lists is ignored.
 
 **Globs are gitignore-style**, with the same meaning as in a root `.gitignore`,
 here and in the deployment setting:
@@ -2834,7 +2920,10 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   the summary's scope note; build manifests (`pom.xml`, `build.gradle`,
   `Cargo.toml`, `package.json`, `build.zig`) are reviewed. See
   `THRILLHOUSEBOT_REVIEW_IGNORED_FILES` and
-  [Repository configuration](#repository-configuration).
+  [Repository configuration](#repository-configuration). Credential files such
+  as `.env` and private keys are checked by fixed rules and their content is not
+  sent to the model: see
+  [Files whose content is withheld](#files-whose-content-is-withheld).
 - **Security scan.** The [security scan](#security-scan) matches a short list of
   patterns on added lines. It does not replace GitHub secret scanning or push
   protection: it reads neither git history nor unchanged lines, and a credential

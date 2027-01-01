@@ -786,4 +786,32 @@ class ReviewLearningsTest {
     assertEquals(
         ReviewLearningService.RetractOutcome.RETRACTED, enabled().forget(SCOPE, 5L, "admin"));
   }
+
+  @Test
+  void aLearningOnAWithheldFileIsShownWithoutAModelsTitle() {
+    // #1959: the title of a declined finding is a model's words about lines it was shown then.
+    var onEnv = declineOn(1, ".env", "Token API_TOKEN=first-value committed", 0);
+    var onSource = declineOn(2, "src/App.java", "Mutable image tag", 0);
+
+    var rendered = ReviewLearnings.render(List.of(onEnv, onSource), ".env"::equals);
+
+    assertFalse(rendered.contains("first-value"), rendered);
+    assertTrue(
+        rendered.contains("Declined finding \"" + WithheldFiles.UNNAMED_FINDING + "\" (medium)"),
+        rendered);
+    assertTrue(rendered.contains("Declined finding \"Mutable image tag\""), rendered);
+  }
+
+  @Test
+  void aRecallForAPullRequestWithAWithheldFileReducesTheSectionAndKeepsTheSelection() {
+    var title = "The debug flag on the first line is left on";
+    when(store.listActive(SCOPE, 100)).thenReturn(List.of(declineOn(7, ".env", title, 0)));
+
+    var recall = enabled().recall(SCOPE, "o/r", List.of(".env"), ".env"::equals);
+
+    assertFalse(recall.section().contains("debug flag"), recall.section());
+    assertTrue(recall.section().contains(WithheldFiles.UNNAMED_FINDING), recall.section());
+    // The decline check reads the learnings as they were stored.
+    assertEquals(title, recall.selected().getFirst().findingTitle());
+  }
 }

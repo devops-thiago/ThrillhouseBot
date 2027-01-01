@@ -146,6 +146,10 @@ public final class DiffLineResolver {
 
   private final Map<String, FileSide> byFile;
   private final Set<String> changedFiles;
+
+  /** The changed files whose patch here holds no text ({@link #withoutTextOf}). */
+  private final Set<String> textless = ConcurrentHashMap.newKeySet();
+
   private final HeadFiles headFiles;
 
   /** The head files the stand-in screen reads, counted apart from presence's (#1631). */
@@ -199,6 +203,24 @@ public final class DiffLineResolver {
     this.index = DiffIndex.ofPatches(patchesByFile);
     this.byFile = new HashMap<>();
     index.files().forEach((file, patch) -> byFile.put(file, FileSide.of(patch)));
+  }
+
+  /**
+   * This resolver, told that the patches of {@code files} hold the hunks and no text, as those of
+   * the files withheld from the model do (#1959). Their lines can be counted and commented on, and
+   * nothing can be read from them, so a check that decides by what a line says leaves a finding on
+   * such a file alone ({@link #isTextWithheld}).
+   */
+  public DiffLineResolver withoutTextOf(Collection<String> files) {
+    textless.addAll(files);
+    return this;
+  }
+
+  /** Whether the lines of {@code file} are known here by their place only, with no text. */
+  public boolean isTextWithheld(String file) {
+    return file != null
+        && (textless.contains(file)
+            || textless.stream().anyMatch(name -> FilePaths.same(name, file)));
   }
 
   /** Every patch of the review, parsed once with both sides. */

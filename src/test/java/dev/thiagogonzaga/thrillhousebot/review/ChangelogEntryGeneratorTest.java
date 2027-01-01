@@ -755,4 +755,19 @@ class ChangelogEntryGeneratorTest {
         +return cache;""")
         .build();
   }
+
+  @Test
+  void theContentOfAWithheldFileIsNotSentToTheAssistant() {
+    // #1959: the call gets the path and a note for each credential file, and the other file whole.
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(foo()));
+    draftReturns("### Added\n- **Thing**: does x (#7)\n");
+    generator = generatorWith(CredentialFiles.formatter());
+
+    generate();
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
+    credentials.assertNoneSentTo(changelogAssistant);
+  }
 }

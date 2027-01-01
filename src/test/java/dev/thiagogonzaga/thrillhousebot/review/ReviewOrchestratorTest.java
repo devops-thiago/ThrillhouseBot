@@ -78,6 +78,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -14586,7 +14587,7 @@ class ReviewOrchestratorTest {
     @Test
     void aPostedReviewHandsItsFinalStatusesToTheLearningsCapture() {
       when(learnings.enabled()).thenReturn(true);
-      when(learnings.recall(any(), anyString(), anyString(), any()))
+      when(learnings.recall(any(), anyString(), anyList(), any()))
           .thenReturn(ReviewLearnings.Recall.EMPTY);
 
       runReview(javaFile());
@@ -14606,8 +14607,35 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void theLearningsAreRecalledWithBothNamesOfARenamedWithheldFileKnown() {
+      // #1959: a learning on a withheld file is shown without a model's title, under either name.
+      when(learnings.enabled()).thenReturn(true);
+      when(learnings.recall(any(), anyString(), anyList(), any()))
+          .thenReturn(ReviewLearnings.Recall.EMPTY);
+      when(repoSettingsResolver.resolve(anyString(), anyString(), any(), anyLong()))
+          .thenReturn(
+              new RepoSettings(List.of(), List.of(), "", null, "x.yml", "", List.of(".env")));
+
+      runReview(
+          javaFile(),
+          GitHubPullRequestClient.FileDiff.builder("settings.conf")
+              .status("renamed")
+              .previousFilename(".env")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1,2 @@\n KEEP=1\n+LOG_LEVEL=debug")
+              .build());
+
+      ArgumentCaptor<Predicate<String>> withheld = ArgumentCaptor.captor();
+      verify(learnings).recall(any(), eq("owner/repo"), anyList(), withheld.capture());
+      assertTrue(withheld.getValue().test(".env"));
+      assertTrue(withheld.getValue().test("settings.conf"));
+      assertFalse(withheld.getValue().test("src/main/java/A.java"));
+    }
+
+    @Test
     void withTheStoreOffNothingIsCaptured() {
-      when(learnings.recall(any(), anyString(), anyString(), any()))
+      when(learnings.recall(any(), anyString(), anyList(), any()))
           .thenReturn(ReviewLearnings.Recall.EMPTY);
 
       runReview(javaFile());

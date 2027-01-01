@@ -139,7 +139,7 @@ same diff.
 | Re-run, once, of the reviews a restart interrupted, and what they had posted (#1879) | `review/InterruptedReviewRerun` (timer), `review/InterruptedReviewCheck` (which ones), `review/InterruptedRounds` (stored result, settled before every review), `review/LeftOverCheckRuns`, over `dashboard/InterruptedSessions` |
 | Tidying after a posted review (`REVIEW_HIDE_OUTDATED_ENABLED`, on by default): minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening there (a constant `NOTICE_OPENINGS` lists, or a function of the bot's name the hider matches under the installation's name and under `ThrillhouseBot`, which every notice carried before), or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
 | Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it as it found it but for the doubts it cast on carried findings, which are written to the entry when cast (`NotGot.doubted`, under "A run whose head moved stands down before its first write" below); do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412), and the session/metric record `superseded` (`FailureCategory.SUPERSEDED`) rather than `failed` (pre-publish label gates record `skipped` via `ReviewOrchestrator.closeStoodDownSession`, #1372); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
-| Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
+| Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context. The content of a file on the withheld list is taken out of the changed files here, before anything else reads them (#1959, under "Untrusted data") | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`, `WithheldFiles`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316), and last the older findings about the PR description, answered on their thread or not, whose quoted claims the PR text no longer holds (#1701); a numbered finding is left out of the answered section (`FollowUpAnalyzer.withoutNumbered`) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/ReviewCiReadings` (the readings a review takes and when), `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a GitHub Actions check run that completed without passing is judged by the newest check run of its name that ran after it, among the other runs of the same workflow, event, head repository and head branch (`review/SupersededCheckRuns`, whose class comment states the rule and whose truth table `SupersededCheckRunsTest.theRuleForOneCheckAndOneLaterStartedRun` pins it, #1575, #1578). The unit that is newer or older is the check run (`started_at`), never the workflow run: after "Re-run failed jobs" a run starts last while the jobs it did not run again keep their first-attempt check runs, which started before the run's reset `run_started_at` and replace nothing. A failed check is replaced only by a namesake that started after it (left out when every such namesake in the deciding run succeeded or failed in its place, pending while one runs, standing when one was skipped, neutral or cancelled). A cancelled check is stamped when it was cancelled, so it is also replaced by a namesake that a later-started run ran in its own attempt (started at or after that run's start); with no namesake that counts it is left out only when no later-started run holds the name at all and those that started last ended in success or failure (a job cancelled before its matrix expanded has no namesake, #1575; do not match names by prefix; a required check dropped this way is re-added as pending by `addMissingRequiredChecks`). A later run still going on without the name, started at or after the newest namesake that counts, makes the check pending. Runs that started together are ordered by `created_at`; a missing or tied time that would decide replaces nothing; a check is never judged by another check of its own run. Accepted limits: a run listed without an event, a head repository (a fork deleted since), a head branch or a start time belongs to no group (`Trigger.known`; the event is the name GitHub sends, read through hub4j's mapping writer in `GitHubTokenReads.eventOf` and never through `getEvent()`, which warns and gives `UNKNOWN` for an event it has no constant for, `pull_request_target` among them, #1766; the rule only compares names, so an event GitHub adds later forms groups like any other), and the listing names no pull request a run was started for (`pull_requests` is empty for forks and lists matching, not triggering, pull requests), so two pull requests from one branch into two bases are one group; the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a GitHub Actions check run completed without passing, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewCiReadings.refreshFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
 | Opt-in static-analysis section (#34): the annotations that completed check runs (a Code Scanning check such as "CodeQL", linters) attached to reviewable changed files, less an Actions job's runner notices, from the same early CI reading (`CiFailures.annotated`); one annotations page for at most `StaticAnalysisConfig.MAX_CHECKS` checks, other apps before GitHub Actions jobs; a failing run is left out only when the CI-failure section reads its annotations (matched by check-run id); review call only, no verifier evidence, so a finding raised from it stands on the diff | `review/CiStatusEvaluator`, `review/StaticAnalysisContextResolver`, `ReviewPromptAssembler.staticAnalysisSection` |
@@ -2603,6 +2603,75 @@ block and does not see its fence, so never bound a block for one budget and then
   test a guess against it (#985), never the line itself. Never log,
   persist or post `SecretScanner.Hit.literal()`, and keep test credentials generated at run time
   (`FakeCredentials`), never as literals.
+- **A reader of changed files or of file content goes through the withheld list** (#1959).
+  The content of a file on `REVIEW_WITHHELD_FILES`, or on a repository's `review.withheld-files`,
+  never reaches a model. The list is matched without regard to case (`WithheldFiles.compiled`
+  lowers the patterns and `Globs.withholds` the path; `ignored-files` keeps its matching). A list
+  of changed files is passed through `WithheldFiles.Globs.screen` where it is loaded and before
+  anything else reads it: `ReviewContextLoader.load` and its base comparison, `SoftLoaders.files`
+  for the commands and `/fix`, `MaintainerReplyService.fetchDiff`. A new load of changed files
+  does the same, and takes its list from `ReviewDiffFormatter.withheld(repoSettings)`. A screened
+  file is marked `FileDiff.withheld()` and its patch holds the hunks and the side of each line
+  with no text, so the line numbers still resolve and nothing can be read;
+  `ReviewDiffFormatter.formatFileSection` writes a note for it. A new reader of a file's content
+  at a commit asks before it reads, by the list and by either name of a withheld file the pull
+  request renames, which a path alone does not show (`WithheldFiles.Screened.refuses`,
+  `WithheldFiles.namesOf`): `HeadFileLines`, `CitedLocationResolver.Round.fetch`,
+  `ConfigKeyContextResolver` (its `skipped` predicate) and `FixService.loadContext` do, also for a
+  file the pull request does not change. The diff hunk GitHub sends with a review comment is
+  content too, and so is what the bot wrote on such a thread before the file was on the list:
+  `MaintainerReplyService.threadFile` decides for a thread, listing the pull request's files for
+  the rename case, and counts a thread whose file is not known as one only while a list is in
+  force. A listing that fails closes: the reply is written without the thread's code and says so
+  (`FILES_NOT_LISTED_NOTE`), a mention's named findings all lose a model's title, and `/fix`
+  makes no model call (`FixService.filesNotListed`, through `SoftLoaders.listedFiles`). The instructions file and the project stack pass through `Globs.instructions` and
+  `Globs.projectStack`. The one thing of such a file that is used for a prompt is the names of
+  the keys its added lines assign, to look their definitions up (`Screened.withKeyNames`, #108).
+  **Stored findings are content.** A round stored before a file was on the list, or before the
+  upgrade, can quote it. Wherever a stored finding or a comment of the bot's is rendered for a
+  model, one on a withheld file goes through `WithheldFiles.forPrompt` or `commentForPrompt`: its
+  place and grade, and its title only as a fixed rule wrote it (a secret rule's without first
+  characters, length and key name), else `UNNAMED_FINDING`. The key printed beside a numbered
+  entry stays the finding's own. Today that is `FollowUpAnalyzer.appendNumberedEntry`,
+  `formatOpenEarlier`, `appendAnsweredEntry` and `appendReplies` (through
+  `ReplyThreads.withheld`), `UnitTestGenerator.priorFindings`, `FixService.findingBody`,
+  `MaintainerReplyService` (the root comment, the bot's replies, `DirectiveFeedback.openNamedIn`),
+  `ReviewLearnings.entry` (the title of a finding declined on such a file), and the review-body
+  fallback, which the loader leaves out beside a withheld changed file. Findings carried from a
+  superseded run are not reduced: they are this process's own, raised under the list in force. A new
+  renderer of stored findings joins this list.
+  **The bot's own checks.** Only they read the files as GitHub gave them
+  (`ReviewContext.scanFiles()`): `SecurityScan` for the scrub, the secret rules and the two
+  `SecurityRule.Category.WITHHELD_FILE` rules, which are always on. No finding on a withheld file
+  holds a value, a redacted form, a key name or an anchor: a secret rule's finding there is
+  titled by the rule alone (`secretFindingOnWithheldFile`), and two of one rule on one file are
+  told apart by line and fingerprint. The fixed rule is quiet only about the lines a secret rule
+  reported, so a file can carry the secret rules' findings and one of the fixed rule's. Never
+  pass `scanFiles()` or `ReviewContext.withheld().originals()` to anything that renders, logs or
+  sends text. A check that decides by what a line says leaves a finding on such a file alone
+  (`DiffLineResolver.isTextWithheld`), as the stand-in screen does.
+  **Coverage.** A pull request whose every reviewable file is withheld makes no model call
+  (`FindingPipeline.checkedWithoutModel`) and is not approved (`ReviewResult.onlyWithheldFiles`,
+  which no CI reading lifts). A withheld file GitHub gave no diff content for, not removed and not
+  reported by the key file rule, was read by nothing: `SecurityScan.withheldCoverage` classes it
+  as unread and `VerdictBuilder.build` adds it to the files without diff content, which hold the
+  approval. GitHub gives a binary file, and a file whose mode alone changed, the shape of an
+  empty one (no patch, no line added or removed) under any name, so such a file is empty and no
+  gap only when its blob is Git's empty one (`SecurityScan.EMPTY_BLOB`); with any other blob
+  name, or none, it is unread. A file on `REVIEW_SECURITY_SCAN_SKIPPED_FILES` is no gap and is named as not checked.
+  **A repository's list survives a failed read.** `RepoSettingsResolver` keeps the list it read
+  last for each repository and gives it when the config cannot be read or parsed, is over 1 MB or
+  has no content (`Fetched.NOT_GIVEN`), or gives `review` as anything but a mapping; only a 404
+  ends it. A later name of the chain read after one that could not be adds its list to the one
+  kept and replaces nothing (`afterAnUnreadName`); the result is cached for the negative TTL
+  when the earlier name was only not given, a lasting state, and not at all after a failed read.
+  With none kept, `RepoSettings.withheldFilesUnread` is set and the scope note says that the
+  repository's own list could not be fully read. Every other repository setting still fails soft, and a caller that
+  catches a failure of the resolver asks `afterFailedRead` (`SoftLoaders.repoSettings`).
+  `WithheldFilesEndToEndTest` reads the requests the packaged application makes to its model,
+  with the scan off and on, and each command's test checks what its assistant is called with
+  (`CredentialFiles`). The note a model reads follows the prompt wording rule: "not included in
+  this review", never "withheld".
 - **The bot's own mention goes into code spans unescaped, and the start-up check is what makes
   that safe.** `@` and `BotIdentity.primaryMention()` are written into code spans without
   `MarkdownSafe` (the clearing instruction, the Agent next steps block, the notes and replies

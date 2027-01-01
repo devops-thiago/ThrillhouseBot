@@ -1375,8 +1375,10 @@ public class ReviewPublisher {
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
     var priorRounds = result.priorRoundsNotice();
+    // So has a round held because the content of every changed file is withheld (#1959).
+    var onlyWithheld = result.onlyWithheldNotice();
     var summary = post.summaryNotUpdated() ? SUMMARY_NOT_UPDATED_NOTICE : "";
-    return ReadBackMarkers.markedAsStatus(truncation + priorRounds + summary);
+    return ReadBackMarkers.markedAsStatus(truncation + priorRounds + onlyWithheld + summary);
   }
 
   /**

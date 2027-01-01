@@ -751,4 +751,27 @@ class CitedLocationResolverTest {
     verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq("one-too-many"), any());
     assertTrue(CitedLocationResolver.disabled().citedFileLines("docs/A.md").isEmpty());
   }
+
+  @Test
+  void aWithheldFileIsNeitherReadForAFindingNorForACitation() {
+    // #1959: neither the file a finding cites nor one the description cites is fetched.
+    givenFile(".env", "API_TOKEN=first-value\n");
+    givenFile("deploy/id_rsa", "key material\n");
+    var round =
+        resolver.forReview(
+            "token",
+            new CitedLocationResolver.Target("o", "r", "headsha"),
+            List.of(changed(".env")),
+            new EvidenceBudget(),
+            CitedLocationResolver.RepositoryListing.NONE,
+            path -> path.equals(".env") || path.endsWith("id_rsa"));
+
+    var note = resolve(round, finding(".env", 1, "API_TOKEN=first-value"));
+
+    assertTrue(note == null || !note.contains("first-value"), note);
+    assertTrue(round.citedFileLines("deploy/id_rsa").isEmpty());
+    verify(prClient, times(0)).getFileContent(any(), any(), any(), any(), eq(".env"), any());
+    verify(prClient, times(0))
+        .getFileContent(any(), any(), any(), any(), eq("deploy/id_rsa"), any());
+  }
 }

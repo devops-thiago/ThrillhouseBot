@@ -309,6 +309,7 @@ class PrImprovementServiceTest {
     // all, which is what makes the count unable to leak in.
     var formatter = mock(ReviewDiffFormatter.class);
     var foo = foo();
+    when(formatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     when(formatter.reviewableFiles(anyList())).thenReturn(List.of(foo));
     when(formatter.patchesByReviewableFiles(anyList())).thenReturn(Map.of("src/Foo.java", PATCH));
     when(formatter.formatFileSection(any(), any())).thenReturn(PATCH);
@@ -571,6 +572,7 @@ class PrImprovementServiceTest {
     // render used to be built here and read only for its emptiness, so a PR with nothing in scope
     // paid for a render (and the PR-details and instructions fetches after it) to learn nothing.
     var nothingReviewable = mock(ReviewDiffFormatter.class);
+    when(nothingReviewable.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     when(nothingReviewable.reviewableFiles(anyList())).thenReturn(List.of());
     prWithFiles(foo());
 
@@ -586,6 +588,7 @@ class PrImprovementServiceTest {
   void toleratesAFormatterThatYieldsNoReviewableFileList() {
     // A null reviewable list is nothing to work from, and must read as that rather than NPE.
     var nullListFormatter = mock(ReviewDiffFormatter.class);
+    when(nullListFormatter.withheld(any())).thenReturn(WithheldFiles.Globs.NONE);
     when(nullListFormatter.reviewableFiles(anyList())).thenReturn(null);
     when(nullListFormatter.patchesByReviewableFiles(anyList())).thenReturn(Map.of());
     prWithFiles(foo());
@@ -1044,5 +1047,19 @@ class PrImprovementServiceTest {
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("partial coverage"), body);
     verifyNoInteractions(improveAssistant);
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNotSentToTheAssistant() {
+    // #1959: the call gets the path and a note for each credential file, and the other file whole.
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(foo()));
+    assistantReturns("{\"improvements\":[]}");
+
+    serviceWith(CredentialFiles.formatter()).handle(task(), AUTH);
+
+    var diff = diffsSentToAssistant().getFirst();
+    assertTrue(diff.contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE), diff);
+    credentials.assertNoneSentTo(improveAssistant);
   }
 }

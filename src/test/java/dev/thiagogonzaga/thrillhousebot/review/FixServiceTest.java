@@ -37,6 +37,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.RefRepo;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResults;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponseParser;
@@ -100,6 +102,7 @@ class FixServiceTest {
   @Mock private GitHubGitDataClient gitDataClient;
   @Mock private InstructionsResolver instructionsResolver;
   @Mock private ProjectStackResolver projectStackResolver;
+  @Mock private RepoSettingsResolver repoSettingsResolver;
   @Mock private FixGenerator fixGenerator;
   @Mock private ThrillhouseConfig config;
   @Mock private ThrillhouseConfig.ReviewConfig reviewConfig;
@@ -109,7 +112,7 @@ class FixServiceTest {
   @Mock private ActiveModelSettings activeModel;
   @Mock private ReviewTokenLedger tokenLedger;
 
-  private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
+  private final ReviewDiffFormatter diffFormatter = CredentialFiles.formatter();
   private final FixResponseParser parser = new FixResponseParser(TestMappers.strict());
 
   private FixService service;
@@ -131,6 +134,10 @@ class FixServiceTest {
   }
 
   private FixService serviceFor(BotIdentity identity) {
+    return serviceWith(diffFormatter, identity);
+  }
+
+  private FixService serviceWith(ReviewDiffFormatter diffFormatter, BotIdentity identity) {
     return new FixService(
         executor,
         authClient,
@@ -139,6 +146,7 @@ class FixServiceTest {
         gitDataClient,
         diffFormatter,
         instructionsResolver,
+        repoSettingsResolver,
         projectStackResolver,
         fixGenerator,
         parser,
@@ -2060,5 +2068,193 @@ class FixServiceTest {
     assertTrue(service.handle(task()));
     verify(executor).execute(any());
     verifyNoInteractions(reviewClient);
+  }
+
+  // ---- Files whose content is withheld (#1959) ----
+
+  /** A pull request that changes Foo and adds the credential files, each readable at the head. */
+  private CredentialFiles prWithCredentialFiles() {
+    var credentials = new CredentialFiles(1959);
+    prWithFiles(credentials.with(modified("src/Foo.java")));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    credentials.contents().forEach(this::stubFileContent);
+    return credentials;
+  }
+
+  @Test
+  void theContentOfAWithheldFileIsNeitherReadNorSentToTheModel() {
+    findingThreadExists();
+    var credentials = prWithCredentialFiles();
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertTrue(generatorArgument(1).contains("int x = 1;"), "the flagged file is still sent");
+    assertTrue(
+        generatorArgument(2).contains("### .env (added, +4 -0)\n" + WithheldFiles.SECTION_NOTE),
+        generatorArgument(2));
+    credentials.assertNoneSentTo(fixGenerator);
+    for (var path : credentials.contents().keySet()) {
+      verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq(path), any());
+    }
+  }
+
+  @Test
+  void aFixAskedForOnAWithheldFileHasNothingToWorkFrom() {
+    var credentials = new CredentialFiles(1959);
+    rootComment(CredentialFiles.ENV, "**🔴 HIGH — credential written out**", "thrillhousebot[bot]");
+    prWithFiles(credentials.added(CredentialFiles.ENV));
+    credentials.contents().forEach(this::stubFileContent);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, CredentialFiles.ENV));
+
+    verifyNoInteractions(fixGenerator);
+    verifyNoGitWrites();
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq(CredentialFiles.ENV), any());
+  }
+
+  @Test
+  void aFileTheRepositoryAddsToTheListIsNotReadEither() {
+    findingThreadExists();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn(
+            new RepoSettings(List.of(), List.of(), "", null, "x.yml", "", List.of("config/**")));
+    prWithFiles(modified("src/Foo.java"), modified("config/secrets.yml"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("config/secrets.yml", "token: first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("config/secrets.yml"), any());
+  }
+
+  @Test
+  void theNewNameOfARenamedWithheldFileIsNotReadEither() {
+    findingThreadExists();
+    var renamed =
+        FileDiff.builder("settings.conf")
+            .status("renamed")
+            .previousFilename(".env")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1,2 @@\n KEEP=1\n+API_TOKEN=first-value")
+            .build();
+    prWithFiles(modified("src/Foo.java"), renamed);
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("settings.conf", "KEEP=1\nAPI_TOKEN=first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("settings.conf"), any());
+  }
+
+  @Test
+  void theFindingOfAThreadOnAWithheldFileIsSentWithoutItsText() {
+    // #1959: a comment posted before the file was on the list can quote its lines.
+    rootComment(
+        ".env",
+        "**🔴 HIGH — Token committed**\n\nThe line `API_TOKEN=first-value` writes out a token.",
+        "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"), CredentialFiles.added(".env", "API_TOKEN=first-value"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, ".env"));
+
+    assertFalse(generatorArgument(0).contains("first-value"), generatorArgument(0));
+    assertTrue(generatorArgument(0).contains("File: .env"), generatorArgument(0));
+    assertTrue(generatorArgument(0).contains(WithheldFiles.UNNAMED_FINDING), generatorArgument(0));
+  }
+
+  @Test
+  void aRepositorysListKeptFromAnEarlierReadStillAppliesWhenItsConfigCannotBeRead() {
+    findingThreadExists();
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenThrow(new IllegalStateException("config down"));
+    when(repoSettingsResolver.afterFailedRead("owner", "repo", 12345L))
+        .thenReturn(RepoSettings.EMPTY.withWithheldFiles(List.of("config/**"), false));
+    prWithFiles(modified("src/Foo.java"), modified("config/secrets.yml"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("config/secrets.yml", "token: first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(task());
+
+    verify(prClient, never())
+        .getFileContent(any(), any(), any(), any(), eq("config/secrets.yml"), any());
+  }
+
+  @Test
+  void aWithheldFileThePullRequestDoesNotChangeIsNotReadForAThreadOnIt() {
+    rootComment(".env", "**🔴 HIGH — Something**\n\nText.", "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent(".env", "API_TOKEN=first-value");
+    gitDataSucceeds();
+    modelReturns(FOO_FIX);
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, ".env"));
+
+    verify(prClient, never()).getFileContent(any(), any(), any(), any(), eq(".env"), any());
+    assertFalse(generatorArgument(1).contains("first-value"), generatorArgument(1));
+  }
+
+  /**
+   * A thread on a file renamed from {@code .env}, on a pull request whose files cannot be listed.
+   */
+  private void threadOnARenamedFileOfAPullRequestThatCannotBeListed() {
+    rootComment(
+        "settings.conf",
+        "**🔴 HIGH — Token committed**\n\n`API_TOKEN=first-value` is a token.",
+        "thrillhousebot[bot]");
+    prWithFiles(modified("src/Foo.java"));
+    when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenThrow(new IllegalStateException("github down"));
+    stubFileContent("settings.conf", "API_TOKEN=first-value");
+  }
+
+  private static FixService.FixTask taskOn(String path) {
+    return new FixService.FixTask(
+        "owner", "repo", 7, "main", 12345L, "alice", ROOT_COMMENT_ID, path);
+  }
+
+  @Test
+  void withAListInForceAFixIsNotDraftedWhenThePullRequestsFilesCannotBeListed() {
+    threadOnARenamedFileOfAPullRequestThatCannotBeListed();
+
+    service.execute(taskOn("settings.conf"));
+
+    assertEquals(FixService.filesNotListed(BOT_NAME), threadReply());
+    verifyNoInteractions(fixGenerator);
+    verify(prClient, never()).getFileContent(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void withNoListAFixGoesOnAsBeforeWhenThePullRequestsFilesCannotBeListed() {
+    threadOnARenamedFileOfAPullRequestThatCannotBeListed();
+    modelReturns("{\"summary\":\"\",\"edits\":[],\"notes\":\"\"}");
+
+    serviceWith(new ReviewDiffFormatter(List.of(), 5000), BotIdentity.of("thrillhousebot[bot]"))
+        .execute(taskOn("settings.conf"));
+
+    assertTrue(generatorArgument(1).contains("first-value"), "the thread's file is read as before");
   }
 }

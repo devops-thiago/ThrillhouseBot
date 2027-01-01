@@ -167,10 +167,11 @@ public abstract class AbstractPrSuggestionGenerator {
    * the operation in logs (e.g. {@code "/describe"}).
    *
    * <p>"Nothing to work from" is an empty reviewable-file list: the files could not be fetched, the
-   * PR changes none, or every changed file is ignored or a pure rename. The last case used to pass
-   * this check — the whole-PR render it read is non-blank whenever the raw list is — and reach the
-   * same outcome one step later, from an empty batch plan, after loading a title, body and
-   * instructions for a call that was never going to be made (#474).
+   * PR changes none, every changed file is ignored or a pure rename, or the content of every other
+   * one is withheld by configuration (#1959). The ignored case used to pass this check — the
+   * whole-PR render it read is non-blank whenever the raw list is — and reach the same outcome one
+   * step later, from an empty batch plan, after loading a title, body and instructions for a call
+   * that was never going to be made (#474).
    */
   protected Inputs loadInputs(
       String owner,
@@ -180,9 +181,11 @@ public abstract class AbstractPrSuggestionGenerator {
       long installationId,
       String auth,
       String command) {
-    var files = SoftLoaders.files(prClient, auth, owner, repo, prNumber, command);
+    var target = new CommandTarget(owner, repo, defaultBranch, installationId);
+    var withheld = withheld(target, command);
+    var files = SoftLoaders.files(prClient, auth, target, prNumber, command, withheld);
     var reviewable = diffFormatter.reviewableFiles(files);
-    if (reviewable == null || reviewable.isEmpty()) {
+    if (reviewable == null || nothingToRead(reviewable)) {
       Log.debugf(
           "No reviewable file for %s on %s/%s #%d — posting nothing",
           command, owner, repo, prNumber);
@@ -193,10 +196,29 @@ public abstract class AbstractPrSuggestionGenerator {
     String body = details != null && details.body() != null ? details.body() : "";
     String headSha = details != null && details.head() != null ? details.head().sha() : null;
     String instructions =
-        SoftLoaders.instructions(
-                instructionsResolver, owner, repo, defaultBranch, installationId, command)
+        withheld
+            .instructions(
+                SoftLoaders.instructions(
+                    instructionsResolver, owner, repo, defaultBranch, installationId, command))
             .content();
     return new Inputs(title, body, instructions, headSha, reviewable);
+  }
+
+  /**
+   * The files whose content is never sent to the model for {@code target}'s repository (#1959). A
+   * command screens its changed files with it where it loads them, and passes the instructions and
+   * the project stack it reads through it.
+   */
+  protected WithheldFiles.Globs withheld(CommandTarget target, String command) {
+    return SoftLoaders.withheld(diffFormatter, repoSettingsResolver, target, command);
+  }
+
+  /**
+   * Whether {@code reviewable} gives a command nothing to work from: no file, or only files whose
+   * content is withheld, of which a call would get the names alone.
+   */
+  protected static boolean nothingToRead(List<GitHubPullRequestClient.FileDiff> reviewable) {
+    return reviewable.stream().allMatch(GitHubPullRequestClient.FileDiff::withheld);
   }
 
   /**

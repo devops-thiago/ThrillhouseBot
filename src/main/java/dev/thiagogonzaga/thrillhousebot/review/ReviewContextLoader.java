@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -180,6 +181,9 @@ public class ReviewContextLoader {
    * @param declinedBefore the keys of the findings whose stored row said a maintainer declined them
    *     when this review started; empty when the rows could not be read. The same decline of the
    *     effective previous round's finding is not this round's own (#1410)
+   * @param withheld the changed files whose content the configuration keeps from the model (#1959):
+   *     {@code files} and {@code reviewableFiles} hold them without it, and this holds them as
+   *     GitHub gave them, with the list that was applied
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -226,7 +230,8 @@ public class ReviewContextLoader {
       List<Instant> priorRoundEnds,
       Map<String, String> firstClosedOn,
       Set<String> openBefore,
-      Set<String> declinedBefore) {
+      Set<String> declinedBefore,
+      WithheldFiles.Screened withheld) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -248,6 +253,25 @@ public class ReviewContextLoader {
       firstClosedOn = Map.copyOf(firstClosedOn);
       openBefore = Set.copyOf(openBefore);
       declinedBefore = Set.copyOf(declinedBefore);
+      withheld = withheld == null ? WithheldFiles.Screened.NONE : withheld;
+    }
+
+    /**
+     * The reviewable files with the content of each withheld one put back, for the bot's own
+     * checks: the security scan, the scrub of what the bot writes and the rule that reports such a
+     * file. Never rendered into a prompt, and not what a finding from a model is anchored on.
+     */
+    List<GitHubPullRequestClient.FileDiff> scanFiles() {
+      return withheld.originals().isEmpty() ? reviewableFiles : withheld.scanFiles();
+    }
+
+    /**
+     * Whether every file the review could have read is one whose content is withheld. No model
+     * reads anything of such a pull request, so the review does not approve it.
+     */
+    public boolean onlyWithheldFiles() {
+      return !reviewableFiles.isEmpty()
+          && reviewableFiles.stream().allMatch(GitHubPullRequestClient.FileDiff::withheld);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -331,7 +355,8 @@ public class ReviewContextLoader {
           .priorRoundEnds(priorRoundEnds)
           .firstClosedOn(firstClosedOn)
           .openBefore(openBefore)
-          .declinedBefore(declinedBefore);
+          .declinedBefore(declinedBefore)
+          .withheld(withheld);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -384,6 +409,7 @@ public class ReviewContextLoader {
       private CitedLocationResolver.RepositoryListing repositoryListing =
           CitedLocationResolver.RepositoryListing.NONE;
       private boolean priorReviewsRead = true;
+      private WithheldFiles.Screened withheld = WithheldFiles.Screened.NONE;
 
       private Builder(
           List<GitHubPullRequestClient.FileDiff> files,
@@ -634,6 +660,12 @@ public class ReviewContextLoader {
         return this;
       }
 
+      /** The withheld files of {@code files}; {@link WithheldFiles.Screened#NONE} by default. */
+      public Builder withheld(WithheldFiles.Screened withheld) {
+        this.withheld = Objects.requireNonNull(withheld, "withheld");
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -680,7 +712,8 @@ public class ReviewContextLoader {
             priorRoundEnds,
             firstClosedOn,
             openBefore,
-            declinedBefore);
+            declinedBefore,
+            withheld);
       }
     }
 
@@ -765,11 +798,16 @@ public class ReviewContextLoader {
    * {@link DiffBudgetPlanner} is authoritative for what the model sees.
    */
   ReviewContext load(String auth, ReviewOrchestrator.ReviewRequest req, ReviewSession session) {
-    var files = fetchPrFiles(auth, req.owner(), req.repo(), req.prNumber());
+    var listedFiles = fetchPrFiles(auth, req.owner(), req.repo(), req.prNumber());
     var prTotals = fetchPrTotalsForReview(auth, req);
     // One read of the repository's own settings for the whole review: the ignore globs below and
     // the path-scoped review rules further down are both derived from it.
     var repoSettings = resolveRepoSettings(req);
+    // #1959: the content of a withheld file is taken out here, before anything reads the list.
+    // Everything below works from the screened list; the files as listed stay in `withheld`.
+    var withheldGlobs = diffFormatter.withheld(repoSettings);
+    var withheld = withheldGlobs.screen(listedFiles);
+    var files = withheld.files();
     // Global ∪ per-repo ignore globs, compiled once so the ignore filter is still walked a single
     // time per review; a repo that declares nothing resolves straight back to the global set.
     var ignoreGlobs = diffFormatter.ignoreGlobs(repoSettings.ignoredFiles());
@@ -804,14 +842,19 @@ public class ReviewContextLoader {
         tokenBudgeted
             ? new ReviewDiffFormatter.FormattedDiff("", 0)
             : buildBaseComparisonWithStats(
-                auth, req.owner(), req.repo(), req.baseSha(), req.commitSha(), true, ignoreGlobs);
+                auth,
+                new Comparison(req.owner(), req.repo(), req.baseSha(), req.commitSha(), true),
+                ignoreGlobs,
+                withheldGlobs);
     var omittedFiles = diffResult.omittedFiles();
     // One DiffLineResolver per review, shared by the finding pipeline / backstop / postReview.
     // Memoized so a no-context path that never touches it (e.g. VerdictBuilder when hasContext is
     // false) does not pay for a full patch parse.
     var patchesByFile = diffFormatter.patchesByReviewableFiles(reviewableFiles);
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
-    var headFiles = new HeadFileLines(prClient, auth, req.owner(), req.repo(), req.commitSha());
+    var headFiles =
+        new HeadFileLines(
+            prClient, auth, req.owner(), req.repo(), req.commitSha(), withheld::refuses);
 
     var listedReviews = fetchPriorReviews(auth, req.owner(), req.repo(), req.prNumber());
     var priorReviews = listedReviews.orElse(List.of());
@@ -850,7 +893,10 @@ public class ReviewContextLoader {
             files,
             RoundFileChanges.of(prClient, auth, req.owner(), req.repo(), req.commitSha(), rounds));
     Supplier<DiffLineResolver> lineResolverSupplier =
-        memoize(() -> new DiffLineResolver(patchesByFile, changedPaths, headFiles, roundChanges));
+        memoize(
+            () ->
+                new DiffLineResolver(patchesByFile, changedPaths, headFiles, roundChanges)
+                    .withoutTextOf(withheld.namesAmong(reviewableFiles)));
     // The round this review reports on is the newest prior round that actually raised findings: a
     // round that legitimately found nothing exposes no ids, and treating it as "the previous round"
     // dropped the still-open finding out of the prompt and out of every id-keyed consumer (#455).
@@ -919,7 +965,7 @@ public class ReviewContextLoader {
               .stream()
               .filter(finding -> !listed.contains(finding))
               .toList();
-      earlierListed = FollowUpAnalyzer.formatEarlierListed(listing);
+      earlierListed = FollowUpAnalyzer.formatEarlierListed(listing, withheld::refuses);
       // A numbered finding is reported on: the answered list must not also say not to report it.
       answeredEarlier = FollowUpAnalyzer.withoutNumbered(answeredEarlier, listing);
     }
@@ -928,8 +974,11 @@ public class ReviewContextLoader {
             ? followUpAnalyzer.buildPreviousFindingsContext(
                     previousFindingsSource,
                     previousResponsePersisted,
-                    priorReviews,
-                    new FollowUpAnalyzer.ReplyThreads(inlineComments, botIdentity, verifiedWriters),
+                    // #1959: a review body names no file for each of its lines, so it is not
+                    // offered in place of stored findings beside a file whose content is withheld.
+                    withheld.originals().isEmpty() ? priorReviews : List.of(),
+                    new FollowUpAnalyzer.ReplyThreads(
+                        inlineComments, botIdentity, verifiedWriters, withheld::refuses),
                     answeredEarlier,
                     settledPreviousIds,
                     openEarlier)
@@ -937,15 +986,23 @@ public class ReviewContextLoader {
             : "";
 
     var instructions =
-        instructionsResolver.resolve(
-            req.owner(), req.repo(), req.defaultBranch(), req.installationId());
+        withheldGlobs.instructions(
+            instructionsResolver.resolve(
+                req.owner(), req.repo(), req.defaultBranch(), req.installationId()));
 
     var repoLabels = labeler.fetchExistingLabels(auth, req.owner(), req.repo());
-    var projectStack = resolveProjectStack(req);
+    var projectStack = withheldGlobs.projectStack(resolveProjectStack(req));
     var linkedIssuesContext =
         bugFixContextResolver.loadLinkedIssueContext(
             auth, req.owner(), req.repo(), req.prDescription());
-    var configKeyContext = resolveConfigKeyContext(auth, req, reviewableFiles, ignoreGlobs);
+    // #108: the keys a withheld settings file names are still looked up, by name only, and no
+    // file on either list is read for their definitions.
+    var configKeyContext =
+        resolveConfigKeyContext(
+            auth,
+            req,
+            withheld.withKeyNames(reviewableFiles),
+            path -> ignoreGlobs.matches(path) || withheld.refuses(path));
     // Reuses the repo settings and the post-ignore file list already computed above: the coverage
     // artifact name comes from the same single read, and an ignored file is never reported as
     // under-tested. The section goes to the prompt; a refusal goes to the summary's scope note.
@@ -1001,6 +1058,7 @@ public class ReviewContextLoader {
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)
+            .withheld(withheld.scanning(reviewableFiles))
             .build());
   }
 
@@ -1147,18 +1205,18 @@ public class ReviewContextLoader {
    * kept (#483). Best-effort enrichment like the project stack: a failure degrades to no extra
    * context, never a failed review.
    *
-   * @param ignoreGlobs the review's effective ignore set, applied to the candidate definition files
-   *     the resolver walks — which come from the repository tree, not the diff — so a config file
-   *     under an ignored path is neither fetched nor rendered (#483)
+   * @param skipped the review's effective ignore set and its withheld files, applied to the
+   *     candidate definition files the resolver walks — which come from the repository tree, not
+   *     the diff — so a config file under an ignored path is neither fetched nor rendered (#483)
    */
   String resolveConfigKeyContext(
       String auth,
       ReviewOrchestrator.ReviewRequest req,
       List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs) {
+      Predicate<String> skipped) {
     try {
       return configKeyContextResolver.resolve(
-          auth, req.owner(), req.repo(), req.commitSha(), reviewableFiles, ignoreGlobs);
+          auth, req.owner(), req.repo(), req.commitSha(), reviewableFiles, skipped);
     } catch (RuntimeException e) {
       Log.warn("Config-key context resolution failed, continuing without it", e);
       return "";
@@ -1312,29 +1370,42 @@ public class ReviewContextLoader {
   ReviewDiffFormatter.FormattedDiff buildBaseComparisonWithStats(
       String auth, String owner, String repo, String base, String head, boolean applyLineBudget) {
     return buildBaseComparisonWithStats(
-        auth, owner, repo, base, head, applyLineBudget, diffFormatter.ignoreGlobs(List.of()));
+        auth,
+        new Comparison(owner, repo, base, head, applyLineBudget),
+        diffFormatter.ignoreGlobs(List.of()),
+        diffFormatter.withheld(RepoSettings.EMPTY));
   }
+
+  /** The two commits a base comparison is made of, and whether its text is cut to the line cap. */
+  record Comparison(String owner, String repo, String base, String head, boolean applyLineBudget) {}
 
   /**
    * @param ignoreGlobs the review's effective ignore set (global ∪ per-repo), so the base
    *     comparison hides exactly what the PR diff hides
+   * @param withheld the review's withheld list, applied to the compared files as to the changed
+   *     ones before they are rendered (#1959)
    */
   ReviewDiffFormatter.FormattedDiff buildBaseComparisonWithStats(
       String auth,
-      String owner,
-      String repo,
-      String base,
-      String head,
-      boolean applyLineBudget,
-      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs) {
+      Comparison compared,
+      ReviewDiffFormatter.IgnoreGlobs ignoreGlobs,
+      WithheldFiles.Globs withheld) {
+    var base = compared.base();
+    var head = compared.head();
     if (base == null || head == null || base.length() < 7 || head.length() < 7) {
       return new ReviewDiffFormatter.FormattedDiff(
           "(regression comparison unavailable — refs too short)", 0);
     }
     try {
-      var comparison = prClient.compareCommits(auth, ACCEPT, owner, repo, base, head);
+      var comparison =
+          prClient.compareCommits(auth, ACCEPT, compared.owner(), compared.repo(), base, head);
+      var screened =
+          new GitHubPullRequestClient.CompareResponse(
+              comparison.totalCommits(),
+              withheld.screen(comparison.files()).files(),
+              comparison.status());
       return diffFormatter.buildBaseComparisonWithStats(
-          comparison, base, head, applyLineBudget, ignoreGlobs);
+          screened, base, head, compared.applyLineBudget(), ignoreGlobs);
     } catch (RuntimeException e) {
       Log.warn("Failed to fetch base comparison, continuing without regression context", e);
       return new ReviewDiffFormatter.FormattedDiff("(regression comparison unavailable)", 0);

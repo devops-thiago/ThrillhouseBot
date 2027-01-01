@@ -1103,6 +1103,8 @@ public class PrSummaryGenerator {
             "No new issues found in the reviewed portion of this PR — but the diff was too large to review in full, so this is a partial review.\n\n");
       } else if (result.priorRoundsUnreadable()) {
         sb.append("No new issues found in this round.\n\n");
+      } else if (result.onlyWithheldFiles()) {
+        sb.append("The fixed rules found no committed key or credential.\n\n");
       } else {
         sb.append(ZERO_ISSUES_MESSAGE).append("\n\n");
         appendWhatWasChecked(sb, result, changedFiles, sources.checked());

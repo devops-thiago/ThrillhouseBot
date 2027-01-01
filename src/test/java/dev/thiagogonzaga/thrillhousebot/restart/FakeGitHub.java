@@ -21,14 +21,18 @@ import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubStub;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubStub.Answer;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubStub.Received;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -90,6 +94,8 @@ final class FakeGitHub implements AutoCloseable {
   private static final Pattern HEAD_CHECK_RUNS =
       Pattern.compile(REPO + "/commits/(\\w+)/check-runs");
   private static final Pattern HEAD_STATUS = Pattern.compile(REPO + "/commits/(\\w+)/status");
+  private static final Pattern CONTENT = Pattern.compile(REPO + "/contents/(.+)");
+  private static final Pattern TREE = Pattern.compile(REPO + "/git/trees/\\w+");
 
   private final ObjectMapper mapper = JsonMappers.create();
   private final GitHubStub stub;
@@ -108,6 +114,19 @@ final class FakeGitHub implements AutoCloseable {
     final List<Map<String, Object>> reviews = new CopyOnWriteArrayList<>();
     final List<Map<String, Object>> inline = new CopyOnWriteArrayList<>();
     final List<Map<String, Object>> checkRuns = new CopyOnWriteArrayList<>();
+
+    /** The files the pull request changes, as GitHub lists them. */
+    volatile List<Map<String, Object>> files = List.of(file());
+
+    /** The text of each of those files at the head, by path, for a read of its content. */
+    final Map<String, String> contents = new ConcurrentHashMap<>(Map.of(FILE, SOURCE));
+
+    /** Makes the pull request add files of {@code texts}, by path, and nothing else. */
+    void adds(Map<String, String> texts) {
+      contents.clear();
+      contents.putAll(texts);
+      files = texts.entrySet().stream().map(e -> added(e.getKey(), e.getValue())).toList();
+    }
 
     /** The threads of each review that is not submitted, which nobody but the bot sees. */
     final Map<Map<String, Object>, List<Map<String, Object>>> pending =
@@ -297,7 +316,7 @@ final class FakeGitHub implements AutoCloseable {
       var pull = pulls.get(Integer.parseInt(pullPath.group(1)));
       return switch (request.method() + " " + pullPath.group(2)) {
         case "GET null" -> ok(details(pull));
-        case "GET /files" -> ok(List.of(file()));
+        case "GET /files" -> ok(pull.files);
         case "GET /reviews" -> ok(pull.reviews);
         case "GET /comments" -> ok(pull.inline);
         case "POST /reviews" -> createReview(pull, write);
@@ -362,7 +381,54 @@ final class FakeGitHub implements AutoCloseable {
     if (HEAD_STATUS.matcher(path).matches()) {
       return ok(Map.of("state", "success", "total_count", 0, "statuses", List.of()));
     }
+    var content = CONTENT.matcher(path);
+    if (content.matches() && "GET".equals(request.method())) {
+      return content(URLDecoder.decode(content.group(1), StandardCharsets.UTF_8));
+    }
+    if (TREE.matcher(path).matches()) {
+      return tree();
+    }
     return notFound();
+  }
+
+  /** A file some pull request holds at its head, as the contents API gives it. */
+  private Answer content(String path) {
+    return pulls.values().stream()
+        .map(pull -> pull.contents.get(path))
+        .filter(Objects::nonNull)
+        .findFirst()
+        .map(
+            text ->
+                ok(
+                    Map.of(
+                        "type", "file",
+                        "name", path.substring(path.lastIndexOf('/') + 1),
+                        "path", path,
+                        "sha", "c".repeat(40),
+                        "size", text.length(),
+                        "encoding", "base64",
+                        "content",
+                            Base64.getEncoder()
+                                .encodeToString(text.getBytes(StandardCharsets.UTF_8)))))
+        .orElseGet(this::notFound);
+  }
+
+  /** Every file the pull requests hold, as one recursive tree listing. */
+  private Answer tree() {
+    var entries =
+        pulls.values().stream()
+            .flatMap(pull -> pull.contents.entrySet().stream())
+            .map(
+                entry ->
+                    Map.of(
+                        "path", entry.getKey(),
+                        "type", "blob",
+                        "mode", "100644",
+                        "size", entry.getValue().length(),
+                        "sha", "c".repeat(40)))
+            .distinct()
+            .toList();
+    return ok(Map.of("sha", "d".repeat(40), "tree", entries, "truncated", false));
   }
 
   private List<Map<String, Object>> all(Function<Pull, List<Map<String, Object>>> of) {
@@ -511,13 +577,18 @@ final class FakeGitHub implements AutoCloseable {
   }
 
   private static Map<String, Object> file() {
-    var added = SOURCE.lines().map("+"::concat).collect(Collectors.joining("\n"));
-    var lines = SOURCE.lines().count();
+    return added(FILE, SOURCE);
+  }
+
+  /** A file of {@code text} as GitHub lists it for a pull request that adds it. */
+  private static Map<String, Object> added(String path, String text) {
+    var added = text.lines().map("+"::concat).collect(Collectors.joining("\n"));
+    var lines = text.lines().count();
     return Map.of(
         "sha",
         "f".repeat(40),
         "filename",
-        FILE,
+        path,
         "status",
         "added",
         "additions",
