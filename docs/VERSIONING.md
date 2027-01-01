@@ -89,6 +89,8 @@ Not part of the contract, and free to change in any release:
 
 - The wording of reviews, summaries, check runs and replies, and which
   findings a review raises. These change with almost every release.
+- The `/fix` command and its `REVIEW_FIX_*` settings. It is experimental: opt-in
+  and off by default.
 - The prompts and the calls made to the model.
 - Log messages.
 - The `/api/*` endpoints behind the dashboard. They serve the bundled

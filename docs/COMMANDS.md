@@ -100,7 +100,7 @@ file is posted as a code block headed by its path. Proposals from different
 batches are merged by path. Turn it off with
 `REVIEW_GENERATE_TESTS_ENABLED=false`.
 
-**`/fix`** is opt-in and off by default. Reply `/fix` on a review finding's
+**`/fix`** is experimental, opt-in and off by default. Reply `/fix` on a review finding's
 thread and the bot drafts the change that resolves that finding, across several
 files when needed. It commits the change to a bot-owned `thrillhousebot/fix-*`
 branch and opens a pull request that targets the reviewed PR's branch, so merging
