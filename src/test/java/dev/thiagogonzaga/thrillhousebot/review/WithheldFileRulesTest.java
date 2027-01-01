@@ -108,17 +108,21 @@ class WithheldFileRulesTest {
     var finding = findings.getFirst();
     assertEquals("Security scan: credential written out in a settings file", finding.title());
     assertEquals("high", finding.risk());
-    // The first line read as writing out a credential: the token under a credential-named key.
-    assertEquals(3, finding.line());
+    // The first line read as writing out a credential: the password in the database URL.
+    assertEquals(2, finding.line());
     credentials.assertNoneIn("the finding", TestMappers.strict().writeValueAsString(finding));
     assertFalse(finding.description().contains("…"), "no redacted form of a value either");
   }
 
   @Test
   void aSettingsFileIsNotReportedTwiceWithTheScanOn() {
-    var findings = raised(true, credentials.added(CredentialFiles.ENV));
+    var env =
+        CredentialFiles.added(
+            ".env", "API_TOKEN=" + fake.githubToken() + "\nPAYMENTS_KEY=" + fake.stripeLiveKey());
 
-    assertFalse(findings.isEmpty());
+    var findings = raised(true, env);
+
+    assertEquals(2, findings.size());
     assertTrue(
         findings.stream()
             .allMatch(
