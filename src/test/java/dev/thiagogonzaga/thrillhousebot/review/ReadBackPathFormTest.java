@@ -32,6 +32,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -173,10 +174,13 @@ class ReadBackPathFormTest {
     var constructors = Locator.class.getDeclaredConstructors();
     assertEquals(1, constructors.length);
     assertTrue(Modifier.isPrivate(constructors[0].getModifiers()));
+    // A list or an optional of one counts too; the name of a type nested in the class does not.
+    var givesALocator = Pattern.compile(Pattern.quote(Locator.class.getName()) + "(?![\\w$])");
     var factories =
         Arrays.stream(Locator.class.getDeclaredMethods())
             .filter(method -> Modifier.isStatic(method.getModifiers()) && !method.isSynthetic())
-            .filter(method -> method.getReturnType() == Locator.class)
+            .filter(
+                method -> givesALocator.matcher(method.getGenericReturnType().getTypeName()).find())
             .toList();
     assertEquals(1, factories.size(), factories.toString());
     assertEquals(

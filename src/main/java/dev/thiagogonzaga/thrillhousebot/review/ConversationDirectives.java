@@ -202,7 +202,7 @@ record ConversationDirectives(List<String> clears, List<Decline> declines) {
   /**
    * Whether {@code body} <em>uses</em> the clearing directive, as opposed to quoting it. Shared
    * with {@link MaintainerReplyService} so the conversational-reply path recognizes exactly the
-   * text this analyzer acts on.
+   * text {@link FollowUpAnalyzer} acts on.
    *
    * <p>The token is looked for in {@link #directiveText}: outside blockquotes, code fences <em>and
    * inline code</em>. Explaining the feature to a colleague — "comment {@code `@thrillhousebot

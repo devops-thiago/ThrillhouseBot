@@ -960,9 +960,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   GitHub for the collaborator permission of each distinct comment author whose
   `author_association` could hold write access, once per review in `ReviewContextLoader.load`
   (where the installation is known), and the answer travels as `ReviewContext.verifiedWriters`.
-  Every reply, clear and decline check in `FollowUpAnalyzer` reads `VerifiedWriters.isWriter`
-  (`hasHumanReply`, `humanReplies`, `threadDeclineSources`, `clearedOnOwnThread`,
-  `isMaintainerConversationComment`); the association alone grants nothing, since a `MEMBER` or
+  Every reply, clear and decline check in `FollowUpAnalyzer` (`hasHumanReply`, `humanReplies`,
+  `clearedOnOwnThread`, `isMaintainerConversationComment`) and
+  `SurvivingDecline.threadDeclineSources` read `VerifiedWriters.isWriter`; the association alone grants nothing, since a `MEMBER` or
   `COLLABORATOR` can hold read or triage access only. A failed or impossible lookup leaves the
   author out, so the finding stays open. A model `justified` with no verified reply on the
   finding's thread goes back to `unresolved` (`withoutUnconfirmedDeclines`, run first in
