@@ -45,7 +45,7 @@ reason in the dashboard summary
    repository, already had a review kept for later, so this one was skipped at
    once. Push again later or comment
    `/review`. See
-   [Limits on automatic reviews](#limits-on-automatic-reviews).
+   [Limits on automatic reviews](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#limits-on-automatic-reviews).
 10. **Closed while a review was kept for later** (`reason=PULL_REQUEST_CLOSED`): the pull
     request was closed or merged before the review a limit had held back for it started. Nothing
     to do.
@@ -55,7 +55,7 @@ reason in the dashboard summary
 12. **Interrupted and not run again** (`reason=INTERRUPTED_NOT_RERUN`): a restart interrupted the
     review, and GitHub could not be read, or refused, when the bot wanted to run it again. Push
     again or comment `/review`. See
-    [Reviews a restart interrupts](#reviews-a-restart-interrupts).
+    [Reviews a restart interrupts](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#reviews-a-restart-interrupts).
 
 A review that seems slow to start may be waiting for one of the repository's
 `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO` slots.

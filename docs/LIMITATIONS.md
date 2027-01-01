@@ -4,8 +4,8 @@
 - **GitHub only.** No GitLab or Bitbucket.
 - **Large diffs.** A review splits a big PR into up to `REVIEW_MAX_AI_CALLS - 1`
   batch calls, keeping one for the summary; files that still do not fit are named,
-  not dropped. See [AI call budget](#ai-call-budget) and **Batching** under
-  Commands.
+  not dropped. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ai-call-budget) and **Batching** under
+  [Commands](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/COMMANDS.md#commands).
 - **Pure renames.** Files GitHub reports as `renamed` with no changes and no
   patch are left out of the review input; the summary lists a short rollup
   (`N pure renames omitted…`). A rename with edits is reviewed.
@@ -41,8 +41,8 @@
   the summary's scope note; build manifests (`pom.xml`, `build.gradle`,
   `Cargo.toml`, `package.json`, `build.zig`) are reviewed. See
   `THRILLHOUSEBOT_REVIEW_IGNORED_FILES` and
-  [Repository configuration](#repository-configuration).
-- **Security scan.** The [security scan](#security-scan) matches a short list of
+  [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#repository-configuration).
+- **Security scan.** The [security scan](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#security-scan) matches a short list of
   patterns on added lines. It does not replace GitHub secret scanning or push
   protection: it reads neither git history nor unchanged lines, and a credential
   in another format is left to the model review. A secret finding has no code

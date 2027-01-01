@@ -28,7 +28,7 @@ npm ci
 npm run dev
 ```
 
-`<!-- include: … -->` markers pull README / `docs/` / `CONTRIBUTING.md` at build time.
+`<!-- include: … -->` markers pull `docs/` and `CONTRIBUTING.md` at build time.
 
 ## Dependency security
 

@@ -1429,7 +1429,7 @@ public class ReviewContextLoader {
    * GitHubCommentClient#MAX_COMMENT_PAGES} pages of {@link GitHubCommentClient#COMMENTS_PER_PAGE}.
    * The walk is deliberately bounded rather than unbounded — a runaway thread must not turn one
    * review into hundreds of API calls — so the bound is named here, disclosed in the log, and
-   * documented in the README next to the directive it limits.
+   * documented in {@code docs/CONFIGURATION_GUIDE.md} next to the directive it limits.
    */
   static final int MAX_CONVERSATION_COMMENTS =
       GitHubCommentClient.COMMENTS_PER_PAGE * GitHubCommentClient.MAX_COMMENT_PAGES;

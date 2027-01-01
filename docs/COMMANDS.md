@@ -24,8 +24,8 @@ command word gets a written answer instead.
 | `/learnings` | List what the bot remembers about this repository, with ids and source links | write |
 | `/remember <text>` | Remember a convention for later reviews of this repository | write |
 | `/forget <id>` | Retract one remembered learning | write |
-| `@thrillhousebot resolved <path>:<line> — <title>` | Close an earlier finding that has no review thread (see **Clearing a finding with no thread** under Configuration), or, replied on a finding's own thread, close that finding and resolve the thread | write |
-| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, or one the review keeps open after a reply on its thread, with the reason on the following lines (see **Declining a finding with no thread** under Configuration) | write |
+| `@thrillhousebot resolved <path>:<line> — <title>` | Close an earlier finding that has no review thread (see [Clearing a finding with no thread](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#clearing-a-finding-with-no-thread)), or, replied on a finding's own thread, close that finding and resolve the thread | write |
+| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, or one the review keeps open after a reply on its thread, with the reason on the following lines (see [Declining a finding with no thread](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#declining-a-finding-with-no-thread)) | write |
 
 **Access.** Every slash command except `/help` needs write access to the
 repository, or a login listed in
@@ -45,8 +45,9 @@ applied by the next review, not straight away. The bot replies at once to say
 what that review will evaluate, and when the comment names no `path:line` it
 says that nothing will be cleared. Replied on a finding's own thread, `resolved`
 resolves the thread at once and needs no `path:line`, and `declined` is weighed
-by the next review as the maintainer's answer (see **Clearing a finding with no
-thread** and **Declining a finding with no thread** under Configuration). A
+by the next review as the maintainer's answer (see [Clearing a finding with no
+thread](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#clearing-a-finding-with-no-thread) and
+[Declining a finding with no thread](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#declining-a-finding-with-no-thread)). A
 trailing question mark (`@thrillhousebot resolved?`) makes it a question, which
 changes nothing. `resolved` is not `/resolve`: `/resolve`
 resolves review threads and closes no finding, so the next review still counts
@@ -63,7 +64,7 @@ answer. A push still dismisses an approval the bot gave an earlier commit.
 does `/fix` posted as a PR comment; a `/fix` replied on a finding thread gets no
 answer. `/help`, `/resolve`, `/resume` and the learnings commands keep working.
 `/pause` also drops a review that was kept for later (see
-[Limits on automatic reviews](https://github.com/devops-thiago/ThrillhouseBot#limits-on-automatic-reviews)) and had not
+[Limits on automatic reviews](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#limits-on-automatic-reviews)) and had not
 started; `/resume` does not bring it back, as it brings back no push that
 arrived during the pause. Comment `/review` after `/resume` to review the
 current commit.

@@ -18,7 +18,7 @@ The bot does not start until `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`,
 `DASHBOARD_SESSION_KEY` too: generate one with `openssl rand -base64 32`, or
 comment those two out to run without dashboard login.
 
-Fill it in from your GitHub App (see [GitHub App setup](#github-app-setup)).
+Fill it in from your GitHub App (see [GitHub App setup](GITHUB_APP_SETUP.md#github-app-setup)).
 `GITHUB_PRIVATE_KEY` must be a real PEM RSA key; placeholder text fails at boot.
 Use the `.pem` GitHub gives you, or generate a throwaway key for local work:
 
@@ -72,7 +72,7 @@ cp -r out/* ../src/main/resources/META-INF/resources/dashboard/
 ./mvnw spotless:check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full workflow.
 
 ## Tech stack
 

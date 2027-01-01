@@ -32,9 +32,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Keeps {@code docs/CONFIGURATION.md} and the guide's most-used settings table equal to what
- * {@link ConfigReference} generates from the config mapping and {@code application.properties}. Run
- * with {@code -Dconfig-reference.write=true} to rewrite both files instead of failing.
+ * Keeps {@code docs/CONFIGURATION.md} and the guide's most-used settings table equal to what {@link
+ * ConfigReference} generates from the config mapping and {@code application.properties}. Run with
+ * {@code -Dconfig-reference.write=true} to rewrite both files instead of failing.
  */
 class ConfigReferenceTest {
 

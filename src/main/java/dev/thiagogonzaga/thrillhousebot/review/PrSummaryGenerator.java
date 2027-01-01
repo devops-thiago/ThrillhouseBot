@@ -1606,7 +1606,8 @@ public class PrSummaryGenerator {
    * length cap, skipped at the token ceiling, failed its retries) or the response-cut coverage note
    * of a salvaged single-call review. So a reader tells the two apart from the rest of the summary
    * rather than from this section: model prose present means the check ran, and no section then
-   * means it matched. The README states that rule once instead of every clean review restating it.
+   * means it matched. The configuration guide states that rule once instead of every clean review
+   * restating it.
    *
    * <p>A PR with an empty body also lands in the omitted state, since the model reports no gaps for
    * a description it never received and the renderer cannot tell the two apart from the response

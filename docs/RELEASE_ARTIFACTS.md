@@ -42,7 +42,7 @@ To deploy exactly what you verified, pull by the digest `cosign verify` prints
 From v0.10.0 on, the release workflow publishes an image only
 when it carries provenance showing that CI built it on `main` from the tagged
 commit, and only for a signed tag on `main`;
-[docs/RELEASING.md](docs/RELEASING.md) describes the checks.
+[docs/RELEASING.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/RELEASING.md) describes the checks.
 
 ## Container images
 

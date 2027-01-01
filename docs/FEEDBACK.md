@@ -9,7 +9,7 @@ feedback is counted and shown on the dashboard. It does not change later
 reviews.
 
 Review learnings ([#38](https://github.com/devops-thiago/ThrillhouseBot/issues/38),
-see "Review learnings" in the README) are a separate, opt-in store. A learning
+see [Review learnings](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#review-learnings)) are a separate, opt-in store. A learning
 comes from a maintainer's decline that gives a reason and survives the decline
 re-check, or from `/remember`. A reaction or a "not useful" reply has no reason,
 so it never becomes a learning.

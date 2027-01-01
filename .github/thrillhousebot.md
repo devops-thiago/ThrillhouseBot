@@ -41,8 +41,9 @@ positives and recurring misses, not to lower the bar.
   be numeric, a duration must parse. A presence-only check that lets a malformed
   value through defeats the project's "fail fast at boot" intent.
 - **New config keys must be documented.** A new environment variable or
-  `thrillhousebot.*` property in a diff should also appear in the README config
-  table **and** `.env.example`. Flag an added key with no documentation entry.
+  `thrillhousebot.*` property in a diff should also appear in the configuration
+  docs (`docs/CONFIGURATION.md`, generated, and `docs/CONFIGURATION_GUIDE.md` when it needs
+  explaining) **and** `.env.example`. Flag an added key with no documentation entry.
 - **Fail-soft boundaries.** Webhook handling and review work run off the 200-ack
   thread and must fail soft (log and continue). A handler that throws out to the
   caller can drop a delivery or leave half-applied state — call that out.

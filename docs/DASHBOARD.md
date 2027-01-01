@@ -10,7 +10,7 @@ skipped. The session list shows the failure category of a failed one and marks a
 degraded one. The session detail lists the degradation reasons and says when a
 restart started the review. On the overview, the Completed card counts degraded
 reviews too and says how many, and the Total card says how many were superseded
-or skipped. The names are those under [Observability](#observability).
+or skipped. The names are those under [Observability](OBSERVABILITY.md#observability).
 
 The dashboard asks GitHub, with your own sign-in, which installations of the
 app you can access and which of their repositories you can read: as a
@@ -39,20 +39,20 @@ A review cut off by a restart or crash would stay marked as running, so on
 startup every session still in progress is marked failed with the reason
 "Review interrupted before it finished (bot restart or crash)". The tokens and
 cost it had already spent stay on the session. The bot then
-[runs the review again](#reviews-a-restart-interrupts), as a session of its own
+[runs the review again](CONFIGURATION_GUIDE.md#reviews-a-restart-interrupts), as a session of its own
 that says a restart started it.
 
 | | |
 |---|---|
-| ![Cost analytics by model](docs/assets/dashboard-costs.png) | ![Token analytics: input vs. output](docs/assets/dashboard-tokens.png) |
-| ![Session history table](docs/assets/dashboard-sessions.png) | ![Session detail with model output and findings](docs/assets/session-detail.png) |
+| ![Cost analytics by model](assets/dashboard-costs.png) | ![Token analytics: input vs. output](assets/dashboard-tokens.png) |
+| ![Session history table](assets/dashboard-sessions.png) | ![Session detail with model output and findings](assets/session-detail.png) |
 
 The Overview's live panel streams the model's output as a review runs. On a
 batched review, per-token streaming is off and the panel shows `review.batch`
 progress (batch X/Y) instead:
 
 <p align="center">
-  <img src="docs/assets/live-streaming.png" alt="Dashboard Overview with summary cards, live model-output panel, and recent activity" width="800" />
+  <img src="assets/live-streaming.png" alt="Dashboard Overview with summary cards, live model-output panel, and recent activity" width="800" />
 </p>
 
 The **Live** page follows one review at a time, from the moment it starts until

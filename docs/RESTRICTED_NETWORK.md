@@ -57,7 +57,7 @@ to leave both out.
 
 ## Installing
 
-The [manifest install](#option-a-manifest-install-recommended) can be served
+The [manifest install](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/GITHUB_APP_SETUP.md#option-a-manifest-install-recommended) can be served
 locally (see **Offline alternative** there). The container images come from
 `ghcr.io`; mirror them into your own registry and set the image in
 `docker-compose.yml` if the host cannot pull from it.

@@ -50,7 +50,7 @@ See [docs/COMMANDS.md](docs/COMMANDS.md).
 
 ## Quick start
 
-See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+See [docs/GITHUB_APP_SETUP.md](docs/GITHUB_APP_SETUP.md).
 
 ## Configuration
 

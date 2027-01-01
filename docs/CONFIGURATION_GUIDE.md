@@ -31,8 +31,8 @@ boot while it is on.
 | `DASHBOARD_SESSION_KEY` | Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set); generate one with `openssl rand -base64 32`. Rotating it signs every user out at their next request. More than one replica is not supported yet; if you run several anyway, rotate it on all of them together, so none is left reading sessions with an old key. | _(none)_ |
 | `DASHBOARD_URL` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | `http://localhost:8080` |
 | `DATABASE_URL` | JDBC URL of the production database (`jdbc:postgresql://db:5432/thrillhouse` in Docker Compose). | `%prod`: `jdbc:postgresql://localhost:5432/thrillhouse` |
-| `REVIEW_CI_GATING` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | `strict` |
-| `REVIEW_BLOCKING_STRICTNESS` | Which findings request changes: `balanced`, `strict` or `lenient`. See [Blocking strictness](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness). | `balanced` |
+| `REVIEW_CI_GATING` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#ci-gating). | `strict` |
+| `REVIEW_BLOCKING_STRICTNESS` | Which findings request changes: `balanced`, `strict` or `lenient`. See [Blocking strictness](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md#blocking-strictness). | `balanced` |
 | `REVIEW_MAX_INPUT_TOKENS` | Input-token budget per call for reviews and the batched commands; larger PRs are split into batches. Capped by the model's `max-input-tokens` (see the per-model settings). `0` disables budgeting. | `48000` |
 | `REVIEW_MAX_AI_CALLS` | Most AI calls per review (batch calls plus the summary call) and per command run (batch calls plus, for `/describe` and `/changelog`, the merge call). At `1`, a review that makes its review call has none left for the summary and posts a counts-only summary that says so. Verifier calls are not counted. | `6` |
 | `WEBHOOK_SKIP_DRAFTS` | Do not auto-review drafts; the PR is reviewed once marked ready (`ready_for_review`). | `false` |
@@ -324,7 +324,7 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
   `max-input-tokens × token-safety-margin − output-buffer-tokens`, and the fixed
   review prompt takes about 13,000 tokens of it before any diff. A 128k model
   with 96,000 tokens reserved for output keeps 19,200, which is too little. See
-  [Startup checks](https://github.com/devops-thiago/ThrillhouseBot#startup-checks)
+  [Startup checks](#startup-checks)
   for the warning.
 - **`context-tokens` is the window.** On a shared window the provider charges
   the prompt and the completion to one context, so boot fails when
@@ -470,7 +470,7 @@ A review with nothing open or unresolved does not fail the check at any setting,
 even when CI gating holds its approval. A repository can
 override this setting in `.github/thrillhousebot.yml` under
 `review.check-fail-on` (see
-[Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)).
+[Repository configuration](#repository-configuration)).
 Because that file is read from the repository's default branch, a pull request
 cannot loosen the threshold for itself.
 
@@ -656,7 +656,7 @@ review body: all three read one list of the open findings. When findings are
 open and none blocks it reads `none blocking`, as the check title does. When a
 critical or high finding does not block, a **Not blocking** line counts those
 findings by what keeps them from blocking, their confidence or the severity the
-[blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
+[blocking mode](#blocking-strictness)
 blocks on, and states that mode's rule; each such row under **Key Findings**
 says the same. A finding raised again by a later round is listed once, at the
 grade of one of its two copies: the one that blocks under the configured mode,

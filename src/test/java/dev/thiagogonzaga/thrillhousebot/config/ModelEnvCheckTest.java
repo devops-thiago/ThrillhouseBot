@@ -78,7 +78,7 @@ class ModelEnvCheckTest {
     UNQUOTED,
     ABSENT;
 
-    /** The empty {@code max-input-tokens} line the README asks for, in this form. */
+    /** The empty {@code max-input-tokens} line the configuration guide asks for, in this form. */
     Map<String, String> stub(String model) {
       return switch (this) {
         case QUOTED -> Map.of(MODELS + "\"" + model + "\".max-input-tokens", "");

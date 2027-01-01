@@ -44,13 +44,13 @@ working, or says at the start of its notes what changed and what to do.
 
 | Part | What it covers |
 |---|---|
-| Settings | The environment variables in the README's [Configuration](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#configuration) section and the `thrillhousebot.*` properties they set: names, meaning and defaults |
+| Settings | The environment variables in the [configuration guide](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION_GUIDE.md) and the [configuration reference](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/CONFIGURATION.md), and the `thrillhousebot.*` properties they set: names, meaning and defaults |
 | Repository files | The keys of `.github/thrillhousebot.yml` (or `.yaml`) and the use of `.github/thrillhousebot.md` as review instructions |
-| Commands | The slash commands and `@thrillhousebot` mentions listed under [Commands](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#commands), and who may run them |
+| Commands | The slash commands and `@thrillhousebot` mentions listed under [Commands](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/COMMANDS.md#commands), and who may run them |
 | GitHub App | The webhook path `/api/webhook`, and the events and permissions in `manifest.json` |
 | Container images | `ghcr.io/devops-thiago/thrillhousebot` with the tags `vX.Y.Z`, `vX.Y.Z-distroless`, `latest` and `latest-distroless`, for `linux/amd64` and `linux/arm64`, listening on port 8080 |
 | Database | The PostgreSQL schema the bot keeps its review sessions, paused pull requests, finding feedback, review learnings, finding state, webhook delivery ids and dashboard sign-ins in |
-| Operations | The health endpoints under `/q/health`, `GET /metrics` when `PROMETHEUS_METRICS_ENABLED` is on, and the metric names in [Observability](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#observability) |
+| Operations | The health endpoints under `/q/health`, `GET /metrics` when `PROMETHEUS_METRICS_ENABLED` is on, and the metric names in [Observability](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/OBSERVABILITY.md#observability) |
 
 Three notes on that table:
 
@@ -63,7 +63,7 @@ Three notes on that table:
   at the v0.8.0 schema. Going back to an older release after its schema was
   migrated is not supported, so back up the database before you upgrade.
 - Quarkus's own `quarkus.*` properties follow Quarkus and can change when the
-  Quarkus version does. Only the ones the README documents are covered.
+  Quarkus version does. Only the ones the documentation names are covered.
 
 ### Database changes in 1.x
 
@@ -120,7 +120,7 @@ No setting, command or image tag has been renamed or removed so far.
 
 To remove or rename one:
 
-1. A minor release marks it as deprecated. Its notes and the README name it,
+1. A minor release marks it as deprecated. Its notes and the configuration reference name it,
    say what replaces it, and say from which release it may be removed.
 2. It keeps working until it is removed. For a renamed setting, both names are
    read until then.
@@ -128,8 +128,8 @@ To remove or rename one:
    release's notes say so at the start.
 
 The bot does not yet warn at startup when it reads a deprecated setting. Until
-it does, the release notes and the README are where a deprecation is
-announced.
+it does, the release notes and the configuration reference are where a deprecation
+is announced.
 
 ## Supported versions
 

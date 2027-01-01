@@ -67,10 +67,10 @@ import javax.tools.ToolProvider;
 
 /**
  * Builds the configuration reference ({@code docs/CONFIGURATION.md}) and the configuration guide's
- * most-used settings table from the two places configuration is declared: the {@link ThrillhouseConfig}
- * mapping, read through SmallRye's own mapping metadata for names, types and defaults, and {@code
- * application.properties}, which gives most keys a short environment alias and may override the
- * mapping default.
+ * most-used settings table from the two places configuration is declared: the {@link
+ * ThrillhouseConfig} mapping, read through SmallRye's own mapping metadata for names, types and
+ * defaults, and {@code application.properties}, which gives most keys a short environment alias and
+ * may override the mapping default.
  *
  * <p>A mapping property's description is the first paragraph of its javadoc (everything before the
  * first {@code <p>}); later paragraphs are notes for maintainers and are not published. A variable
@@ -679,7 +679,7 @@ final class ConfigReference {
         shows the short alias `application.properties` defines for it where there is one; every \
         `thrillhousebot.*` key also accepts its standard Quarkus name (the key in uppercase with \
         each `.` and `-` replaced by `_`), which overrides the alias. What the features do is \
-        described in the README's [Configuration](%s#configuration) section.
+        described in the [configuration guide](%s/blob/main/docs/CONFIGURATION_GUIDE.md).
 
         Durations take Quarkus' format (`10s`, `5m`, `24h`, or an ISO-8601 value such as \
         `PT1M`). A list is comma-separated.

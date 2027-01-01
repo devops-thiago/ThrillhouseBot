@@ -78,7 +78,7 @@ security limits. To report a vulnerability, see
   judged by the clock of the replica that reads the row, so replicas need
   synchronized clocks (NTP): a replica whose clock runs ahead refuses tickets
   minted elsewhere. Some review state still lives in memory in a single process
-  (see Known limitations in the README).
+  (see [Known limitations](LIMITATIONS.md)).
 - The bot's approval of an earlier commit can stay after a push. It stays
   when the bot did not receive the push event (the bot was down, or the
   delivery failed and was not redelivered); when the repository's account was
@@ -329,7 +329,7 @@ lowest threshold, and the SonarCloud quality gate, which requires an A security
 rating on new code.
 
 Release images and binaries are signed with keyless cosign and carry build
-provenance attestations; the README explains how to verify them. The release
+provenance attestations; [Release artifacts](RELEASE_ARTIFACTS.md#verifying-a-release) explains how to verify them. The release
 workflow publishes only a signed tag on `main`, and only images whose provenance
 shows CI built them on `main` from that commit; it scans, tags and signs them by
 digest. [RELEASING.md](RELEASING.md) lists these checks and the repository

@@ -5,7 +5,7 @@
 ### Prerequisites
 
 - [Docker and Docker Compose](https://docs.docker.com/compose/install/)
-- An API key for any [OpenAI-compatible provider](#provider-support)
+- An API key for any [OpenAI-compatible provider](PROVIDERS.md#provider-support)
 
 ### 1. Create the GitHub App
 
@@ -40,7 +40,7 @@ docker compose up -d
 This starts the bot and a PostgreSQL database. The bot listens on
 `http://localhost:8080`; put your reverse proxy in front of it. The Compose
 file sets `ALLOW_PLAIN_HTTP=true` for that layout; without a proxy, give the
-bot a certificate instead (see [TLS](#tls)). Set `DB_USER`
+bot a certificate instead (see [TLS](CONFIGURATION_GUIDE.md#tls)). Set `DB_USER`
 and `DB_PASSWORD` in `.env` before you expose the database, or `DATABASE_URL`
 to use a managed PostgreSQL. The server has to be PostgreSQL 16 or later: the
 bot refuses to start against an older one.

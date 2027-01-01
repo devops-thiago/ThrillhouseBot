@@ -95,7 +95,7 @@ export async function checkTag({ version, eventName, ref, mainRef = 'refs/remote
   const tagRef = `refs/tags/${version}`;
   // A tag push always runs on its own tag. A manual run is accepted from main or from the tag,
   // so the workflow that signs is one that was reviewed, and the signing identity is one of the
-  // two the README tells users to accept.
+  // two docs/RELEASE_ARTIFACTS.md tells users to accept.
   const allowedRefs = eventName === 'push' ? [tagRef] : [tagRef, 'refs/heads/main'];
   if (!allowedRefs.includes(ref)) {
     throw new Error(`The release workflow must run on ${allowedRefs.join(' or ')}, not on '${ref}'`);
