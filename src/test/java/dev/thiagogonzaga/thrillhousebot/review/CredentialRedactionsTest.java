@@ -558,6 +558,8 @@ class CredentialRedactionsTest {
         "postgres://user:password@db/orders",
         "postgres://user:pass@db/orders",
         "postgres://app:changeme@db/orders",
+        "postgres://app:changeit@db/orders",
+        "oci://registry:main/app,https://example.org/x@y",
         "postgres://{user}:{password}@{host}/orders",
         "postgres://%s:%s@%s/orders",
         "postgres://%(user)s:%(password)s@db/orders",
