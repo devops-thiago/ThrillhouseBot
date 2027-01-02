@@ -157,6 +157,15 @@ This release needs no new GitHub App permission or webhook event.
   changed by default: JSON is written with properties in declaration order and read as leniently
   as before, telemetry is still exported over OTLP gRPC, and every review still keeps its trace.
 
+- **A GitHub read that has not changed costs no rate-limit budget** (#68): a GET answered with an
+  `ETag` is kept, up to 128 answers of 256 KiB or less, and repeated with `If-None-Match`, so
+  GitHub's 304 Not Modified is answered from the kept copy, which GitHub does not count against the
+  limit. A copy is keyed by the credential that read it, so one installation's answer is never
+  replayed to another. This covers the reads made through the GitHub App connector (pull request
+  details, files, comparisons, contents, trees, repositories, labels and workflow runs). The kept
+  copies live in each process only, and the reads made through the extension's own clients and the
+  prior review listings still go out in full.
+
 ### Fixed
 
 - **A keep-alive frame from the model provider no longer fails the answer** (#1935): while a model

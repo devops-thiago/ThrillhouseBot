@@ -31,6 +31,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
@@ -53,6 +54,10 @@ import org.kohsuke.github.connector.GitHubConnectorResponse;
  * refusal thrown as the {@link ClientWebApplicationException} a REST client throws (with no part of
  * the body in its message) and a transport failure as a {@link ProcessingException}. Both are
  * unchecked, so hub4j passes them through without retrying.
+ *
+ * <p>A GET answered with an {@code ETag} is kept and revalidated with {@code If-None-Match}, and a
+ * 304 is answered from that copy, so a read whose answer did not change costs no rate-limit budget
+ * (#68, {@link ConditionalReadCache}).
  *
  * <p>It also covers two calls hub4j has no method for, so they do not need a REST client:
  *
@@ -93,16 +98,21 @@ final class GitHubAppConnector implements GitHubConnector {
   private final GitHubErrorLogger errorLogger = new GitHubErrorLogger();
 
   private final OptionalLong userInstallation;
+  private final ConditionalReadCache answers;
 
   GitHubAppConnector(HttpClient httpClient, Duration requestTimeout) {
-    this(httpClient, requestTimeout, OptionalLong.empty());
+    this(httpClient, requestTimeout, OptionalLong.empty(), new ConditionalReadCache());
   }
 
   private GitHubAppConnector(
-      HttpClient httpClient, Duration requestTimeout, OptionalLong userInstallation) {
+      HttpClient httpClient,
+      Duration requestTimeout,
+      OptionalLong userInstallation,
+      ConditionalReadCache answers) {
     this.httpClient = httpClient;
     this.requestTimeout = requestTimeout;
     this.userInstallation = userInstallation;
+    this.answers = answers;
   }
 
   /**
@@ -110,15 +120,35 @@ final class GitHubAppConnector implements GitHubConnector {
    * getInstallation().listRepositories()} lists what that user can read in one installation.
    */
   GitHubAppConnector forUserInstallation(long installationId) {
-    return new GitHubAppConnector(httpClient, requestTimeout, OptionalLong.of(installationId));
+    return new GitHubAppConnector(
+        httpClient, requestTimeout, OptionalLong.of(installationId), answers);
   }
 
+  /**
+   * A GET that the cache holds an answer for goes out with {@code If-None-Match}, and a 304 is
+   * replayed as the 200 it validates (#68). hub4j has no conditional read of its own, and would
+   * read a 304 as an empty answer, so the replay has to happen here.
+   */
   @Override
   public GitHubConnectorResponse send(GitHubConnectorRequest request) throws IOException {
     var target = target(request);
     var download = DOWNLOAD_PATH.matcher(target.getPath()).find();
     var body = download ? REFUSAL_BODY_ONLY : HttpResponse.BodyHandlers.ofByteArray();
-    var answer = new BufferedResponse(request, exchange(httpRequest(request, target), body));
+    var key =
+        download
+            ? Optional.<ConditionalReadCache.Key>empty()
+            : ConditionalReadCache.keyFor(request, target);
+    var kept = key.flatMap(answers::get);
+    var response =
+        exchange(httpRequest(request, target, kept.map(ConditionalReadCache.Answer::etag)), body);
+    if (kept.isPresent() && response.statusCode() == Response.Status.NOT_MODIFIED.getStatusCode()) {
+      return new BufferedResponse(
+          request,
+          Response.Status.OK.getStatusCode(),
+          ConditionalReadCache.replayHeaders(kept.get(), response.headers()),
+          kept.get().body());
+    }
+    var answer = new BufferedResponse(request, response);
     if (answer.statusCode() >= Response.Status.BAD_REQUEST.getStatusCode()) {
       throw refused(answer);
     }
@@ -127,6 +157,10 @@ final class GitHubAppConnector implements GitHubConnector {
       var location = redirected ? answer.header("Location") : null;
       throw new DownloadRedirect(location == null ? null : target.resolve(location));
     }
+    key.ifPresent(
+        known ->
+            ConditionalReadCache.answerOf(response)
+                .ifPresent(stored -> answers.remember(known, stored)));
     return answer;
   }
 
@@ -148,8 +182,17 @@ final class GitHubAppConnector implements GitHubConnector {
 
   /** {@code request} as the JDK client sends it, to {@code target}. */
   static HttpRequest httpRequest(GitHubConnectorRequest request, URI target) throws IOException {
+    return httpRequest(request, target, Optional.empty());
+  }
+
+  /**
+   * The same, asking GitHub to answer 304 when the entity tagged {@code ifNoneMatch} is current.
+   */
+  static HttpRequest httpRequest(
+      GitHubConnectorRequest request, URI target, Optional<String> ifNoneMatch) throws IOException {
     var builder = HttpRequest.newBuilder(target);
     request.allHeaders().forEach((name, values) -> builder.header(name, String.join(",", values)));
+    ifNoneMatch.ifPresent(etag -> builder.header("If-None-Match", etag));
     try (var content = request.body()) {
       var body =
           content == null
@@ -224,8 +267,16 @@ final class GitHubAppConnector implements GitHubConnector {
     private final byte[] body;
 
     BufferedResponse(GitHubConnectorRequest request, HttpResponse<byte[]> response) {
-      super(request, response.statusCode(), response.headers().map());
-      this.body = response.body().clone();
+      this(request, response.statusCode(), response.headers().map(), response.body());
+    }
+
+    BufferedResponse(
+        GitHubConnectorRequest request,
+        int statusCode,
+        Map<String, List<String>> headers,
+        byte[] body) {
+      super(request, statusCode, headers);
+      this.body = body.clone();
     }
 
     @Override
