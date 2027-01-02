@@ -9,7 +9,7 @@ All notable changes to ThrillhouseBot.
 - **The review prompt is about half as long**: most of its rules had been added one at a time to
   stop a specific false finding, and together they also stopped real ones. The long self-check list
   and severity guidance are gone, one line per severity level stays, and the rules for previous
-  findings are sent only when there are some. Expect more findings per review, nearly all of the
+  findings are sent only when there are some. Expect more findings per review, most of the
   extra ones low severity, and fewer tokens per review. Only a review with no findings ends in
   success, so fewer reviews do. The startup warning about a small input budget now starts at a
   smaller budget.
