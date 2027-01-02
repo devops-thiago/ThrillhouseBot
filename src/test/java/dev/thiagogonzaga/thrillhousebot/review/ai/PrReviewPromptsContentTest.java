@@ -54,13 +54,41 @@ class PrReviewPromptsContentTest {
   void eachStatusEchoesTheListedFindingsKey() {
     // #1322: the key beside the id is what lets a swapped id be caught.
     assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
+        PrReviewPrompts.PREVIOUS_FINDINGS_RULES,
         "\"key\": \"<the finding's key>\"",
         "the status shape must carry the echoed key");
     assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
+        PrReviewPrompts.PREVIOUS_FINDINGS_RULES,
         "the key shown in parentheses after that number",
         "the prompt must say where the key is listed");
+  }
+
+  /**
+   * #569, #566: a file left out of the review is named in the diff, and the model read its missing
+   * content as missing work. One sentence on what the note means stays.
+   */
+  @Test
+  void aFileNotIncludedIsNeverReportedAsMissingWork() {
+    String sys = PromptVocabulary.oneLine(PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY);
+    assertContains(
+        sys,
+        "A file listed as not included in this review is still changed by the pull request",
+        "absence from the diff must not read as absence from the pull request (#569)");
+    assertContains(
+        sys,
+        "or anything that depends on it, as missing, undefined or not implemented",
+        "the rule must reach the claims built on the file, not only the one naming it (#566)");
+  }
+
+  /** A first review has nothing to report a status on, so it is not sent the rules for it. */
+  @Test
+  void onlyAReviewWithPreviousFindingsCarriesTheirRules() {
+    assertEquals("", PromptInputs.builder().build().previousFindingsRules());
+    assertEquals("", PromptInputs.builder().previousFindings(null).build().previousFindingsRules());
+    assertEquals(
+        PrReviewPrompts.PREVIOUS_FINDINGS_RULES,
+        PromptInputs.builder().previousFindings("1. [HIGH] x").build().previousFindingsRules());
+    assertFalse(PrReviewPrompts.SYSTEM.contains("PLAINLY CONTRADICTS"));
   }
 
   @Test
@@ -124,19 +152,10 @@ class PrReviewPromptsContentTest {
 
   @Test
   void generatorPromptRecalibratesSeverityBeyondRuntime() {
-    String sys = PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY;
     assertContains(
-        sys,
-        "schema/lint/CI validation",
+        PromptVocabulary.oneLine(PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY),
+        "including a change that fails validation or removes a safety property",
         "severity must let an apply/validation-time failure reach high, not only runtime crashes");
-    assertContains(
-        sys,
-        "not a nitpick",
-        "the low-severity exclusion must carve out genuine config/hardening findings");
-    assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
-        "apply, validation, or CI time",
-        "the runtime-failure self-check must offer a config-aware defence path");
   }
 
   @Test
@@ -150,51 +169,6 @@ class PrReviewPromptsContentTest {
         FindingVerifierPrompts.CORE_TAIL,
         "config/IaC defect whose breakage is visible",
         "verifier severity calibration must let demonstrable config defects stand at high");
-  }
-
-  @Test
-  void generatorPromptForbidsEmittingSelfRetractedEntries() {
-    // #635: a candidate that survives investigation as NOT a defect must be discarded, not
-    // emitted as an entry whose title asserts a defect its body disclaims.
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "survives your investigation as NOT a defect is discarded",
-        "the self-check must state that an investigated non-defect is dropped, never emitted");
-    assertContains(
-        sys,
-        "then retracts is invalid",
-        "the self-check must invalidate entries whose body retracts the title's claim");
-  }
-
-  @Test
-  void generatorPromptKeepsTheCrossLocationConsistencyGuard() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "A claim that two places are inconsistent",
-        "the cross-location-inconsistency guard must remain a complete, headed bullet");
-    assertContains(
-        sys,
-        "both places verbatim from the reviewed code",
-        "the guard's body must stay attached to its header, not dangle as a fragment");
-  }
-
-  @Test
-  void generatorPromptRequiresPassingTestToExerciseClaimedPathBeforeInvalidating() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "asserts on the path's output",
-        "a green in-diff test may invalidate a finding only when it asserts on the claimed path");
-    assertContains(
-        sys,
-        "unmocked so a default return bypasses it",
-        "an unmocked collaborator that returns a path-skipping default must not count as exercise");
-    assertContains(
-        sys,
-        "may not exercise this path",
-        "when exercise cannot be shown, lower confidence instead of discarding the finding");
   }
 
   @Test
@@ -233,27 +207,6 @@ class PrReviewPromptsContentTest {
   }
 
   @Test
-  void generatorPromptCapsExactArithmeticAndTestFailureClaims() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "a claim that a test FAILS",
-        "generator must carry the symmetric guard for the test-failure direction");
-    assertContains(
-        sys,
-        "line-count, array-length, or index arithmetic",
-        "generator must name exact-arithmetic claims as the capped category");
-    assertContains(
-        sys,
-        "never as settled fact",
-        "an arithmetic/test-failure claim must be phrased as a verification request");
-    assertContains(
-        sys,
-        "re-reading the same diff cannot check it",
-        "generator must say why a second reading cannot validate counting");
-  }
-
-  @Test
   void generatorUserPromptHedgesClaimsThatAnInDiffTestItselfFails() {
     String user = PrReviewPrompts.USER;
     assertContains(
@@ -289,27 +242,6 @@ class PrReviewPromptsContentTest {
         FindingVerifierPrompts.CORE_TAIL,
         "exact-arithmetic or test-failure claim is demonstrable only when",
         "verifier severity calibration must cap arithmetic claims without an execution signal");
-  }
-
-  @Test
-  void generatorPromptCapsParameterNullabilityWithoutCaller() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "method parameter may be null",
-        "generator must cap parameter-nullability / precondition claims when the caller is unseen");
-    assertContains(
-        sys,
-        "calling code is present in\n  the reviewed code",
-        "generator must require the calling code before treating a null parameter path as established");
-    assertContains(
-        sys,
-        "declares a nullable contract",
-        "generator must still allow null-at-entry when the changed signature declares nullability");
-    assertContains(
-        sys,
-        "Inventing a null",
-        "generator must reject inventing a null argument when the caller is outside the diff");
   }
 
   @Test
@@ -461,7 +393,7 @@ class PrReviewPromptsContentTest {
    */
   @Test
   void followUpRulesProbeAFixAndReportTheGapItLeaves() {
-    String rules = PrReviewPrompts.CORE_SELF_CHECK;
+    String rules = PrReviewPrompts.PREVIOUS_FINDINGS_RULES;
     assertContains(
         rules,
         "for the same defect class with inputs the finding did not use",
@@ -589,27 +521,6 @@ class PrReviewPromptsContentTest {
         sys,
         "say nothing rather than narrating the data flow",
         "an ordinary local change must not be turned into a data-flow essay");
-    assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
-        "producer→consumer contract claim must quote BOTH ends",
-        "the self-check must require both ends quoted before a contract claim is emitted");
-    assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
-        "not for every local variable that crosses a hunk",
-        "the self-check must scope the claim to the structure the change is about");
-  }
-
-  @Test
-  void generatorSelfCheckCarvesDimension9OutOfTheSameEnclosingUnitRequirement() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "does not apply to a producer→consumer contract claim, whose",
-        "the same-enclosing-unit self-check must exempt a dimension-9 claim (audit F4)");
-    assertContains(
-        sys,
-        "two ends are in different units by construction",
-        "the exemption must say why a producer→consumer claim spans two units (audit F4)");
   }
 
   @Test
@@ -651,42 +562,11 @@ class PrReviewPromptsContentTest {
   }
 
   @Test
-  void lowSeverityOmitClauseExceptsConfigKeyDocGapsUnderDimension10() {
-    String sys = PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY;
-    assertContains(
-        sys,
-        "ask for that level of detail, or it is a config-key documentation gap.",
-        "the 'prefer omitting' low-severity clause must except a dimension-10 doc gap (audit F5)");
-  }
-
-  @Test
-  void generatorPromptCarvesConfigDocGapsOutOfThePhrasingNitpickExclusion() {
-    String sys = PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY;
-    assertContains(
-        sys,
-        "So is a config-key documentation gap:",
-        "the low-severity nitpick exclusion must carve out config-key documentation gaps (#109)");
-    assertContains(
-        sys,
-        "Prose style, tone and ordering remain nitpicks",
-        "the carve-out must leave ordinary documentation prose excluded");
-  }
-
-  @Test
   void generatorPromptKeepsTheConfigDocClaimNarrowAndEvidenced() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
     assertContains(
         PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION,
         "wording, tone, ordering, table formatting",
         "the dimension must exclude prose-style omissions from the carve-out");
-    assertContains(
-        sys,
-        "config-key documentation-completeness claim must quote",
-        "a self-check must require both the documented line and the definition to be quoted");
-    assertContains(
-        sys,
-        "fact is missing (type, separator, units, allowed values, default)",
-        "the self-check must enumerate the format-critical facts the claim may rest on");
   }
 
   @Test
@@ -1175,11 +1055,6 @@ class PrReviewPromptsContentTest {
         sys,
         "are style observations — raise them only when",
         "missing/obvious comments and TODOs must stay the weak half of dimension 4 (#537)");
-    // The nitpick exclusion must not swallow the claim class it sits next to.
-    assertContains(
-        PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
-        "that is a false statement, not a wording preference",
-        "the phrasing-nitpick exclusion must carve out dimension 4 (#537)");
   }
 
   @Test
@@ -1201,11 +1076,6 @@ class PrReviewPromptsContentTest {
         sys,
         "duplicates is the canonical case: it is O(n^2), and a set or map makes it O(n)",
         "the O(n^2) dedupe the corpus planted must be named outright (#537)");
-    // The severity rule is the other half of the brake and has to agree.
-    assertContains(
-        PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
-        "quadratic shape over a collection the diff does not bound IS that evidence",
-        "the medium-severity rule must stop demanding separate evidence of scale (#537)");
     assertContains(
         sys,
         "NOT a finding when the diff itself shows the bound is",
@@ -1242,118 +1112,6 @@ class PrReviewPromptsContentTest {
         sys,
         "Being the idiomatic spelling is not a bound",
         "familiarity with the one-line dedupe must not excuse it (#537)");
-    // The self-check has to accept the evidence those shapes can actually produce.
-    assertContains(
-        PrReviewPrompts.CORE_SELF_CHECK,
-        "The two quoted lines do NOT have to sit in the same function",
-        "the quote-both-levels check must admit a helper and its call site (#537)");
-  }
-
-  /**
-   * #537 round 3 — the failure shape was NOT inattention: in all three misses the review examined
-   * the exact function, reported a different real defect in it, and never mentioned complexity. A
-   * threshold nudge cannot reach that, and neither can the promotion sweep below it, which only
-   * rescues defects already written down somewhere. This is the trigger that fires while the
-   * function is still in hand.
-   */
-  @Test
-  void aFindingOnAnotherDimensionMustNotEndTheExaminationOfTheFunction() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "Finding a defect in a function does not finish that function",
-        "one filed defect must not close the function to a second one (#537)");
-    assertContains(
-        sys,
-        "rarely missed for want of looking",
-        "the miss must be framed as a wrong-dimension failure, not a did-not-look one (#537)");
-    assertContains(
-        sys,
-        "anchor a finding in, whatever dimension that finding is on, answer one more question",
-        "anchoring any finding must trigger the cost question for that function (#537)");
-    assertContains(
-        sys,
-        "the bug you already found is not a reason",
-        "a different real defect must not stand in for the complexity classification (#537)");
-    assertContains(
-        sys,
-        "deduplicating accumulator — a seen list, a visited array, a pending queue",
-        "discussing a dedupe accumulator must trigger naming its lookup cost (#537)");
-    assertContains(
-        sys,
-        "are two different defects on two different dimensions",
-        "unbounded growth and a linear per-item lookup must not collapse into one (#537)");
-  }
-
-  /**
-   * #638 rounds 4/5 — the same shape as #537 above, on two more dimensions: config-key
-   * documentation and config/IaC correctness, numbered 10 and 7 in this prompt. Issue #638 and the
-   * corpus briefs call the same two 9 and 6, numbering the corpus's own dimensions rather than the
-   * prompt's, so the tests below name each dimension and give both numbers where it matters — a
-   * bare "dimension 9" in this file already means the producer→consumer contract dimension.
-   *
-   * <p>In go #40 the review read {@code WEBHOOKRELAY_ALLOWED_TOPICS}, filed a better bug (parsed
-   * but never applied) and never returned to the documentation question; in node #41 and java #43
-   * it filed the deliberate unpinned-base-image bait on the Dockerfile and not the planted defect
-   * on the same file. Every miss was clean, so this is displacement while the artifact is in hand,
-   * not suppression.
-   */
-  @Test
-  void aFindingOnAConfigKeyOrDeclarativeFileMustNotEndTheExaminationOfIt() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "Finding a defect on a config key or a declarative file does not finish that key or",
-        "one filed defect must not close a config key or an IaC file to a second one (#638)");
-    assertContains(
-        sys,
-        "finding you already have is precisely what makes the artifact feel read",
-        "the miss must be framed as displacement by a real finding, not inattention (#638)");
-    assertContains(
-        sys,
-        "question open: does the documentation this diff changes state its type, list",
-        "a code-level finding on a key must still trigger the documentation question (#638)");
-    assertContains(
-        sys,
-        "parsed and never applied",
-        "the go #40 shape — a better bug on the same key — must be named (#638)");
-    assertContains(
-        sys,
-        "unpinned base image, a missing lockfile, a broad permission",
-        "the near-miss findings that displaced the planted IaC defect must be named (#638)");
-    assertContains(
-        sys,
-        "does every path, filename and artifact it",
-        "a filed IaC finding must still trigger the reference-resolution question (#638)");
-    assertContains(
-        sys,
-        "a USER directive in a Dockerfile, runAsNonRoot in a",
-        "a filed IaC finding must still trigger the drop-privilege question (#638)");
-    assertContains(
-        sys,
-        "not alternatives to each other",
-        "the hardening nit must sit beside the planted defect, not replace it (#638)");
-  }
-
-  /**
-   * The recall trigger above must not become a licence to report every key and file it looks at:
-   * round 5 produced only four false positives across twelve languages.
-   */
-  @Test
-  void theConfigAndIacTriggerDoesNotLowerEitherDimensionsEvidenceBar() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "NOT lower either dimension's evidence bar",
-        "asking the dimension's question must not relax its evidence requirement (#638)");
-    assertContains(
-        sys,
-        "neither does a file whose references all resolve",
-        "a complete doc entry or a resolving reference must produce nothing (#638)");
-    assertContains(
-        sys,
-        "Say nothing rather than file a weaker finding to satisfy the check",
-        "the trigger must not manufacture a finding to answer itself (#638)");
   }
 
   /**
@@ -1492,27 +1250,6 @@ class PrReviewPromptsContentTest {
     // #587: six of eight languages analysed the mock-fidelity defect correctly and filed none of
     // them — the reasoning landed inside another finding's body, a walkthrough row or a
     // description_gaps entry, surfaces that carry no severity, no anchor line and no thread.
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "EVERY defect gets its OWN finding, on the dimension it belongs to",
-        "a defect on another dimension must be filed, not cited as evidence (#587)");
-    assertContains(
-        sys,
-        "or in a previous_findings_status note, is NOT reporting it",
-        "stating a defect on a non-finding surface must not count as reporting it (#587, #664)");
-    assertContains(
-        sys,
-        "this one forbids burying a SECOND defect inside the",
-        "the no-burying rule must be disambiguated from the report-once rule (#587)");
-    assertContains(
-        sys,
-        "promote each one into its own finding",
-        "the response must be swept for defects no finding covers (#587)");
-    assertContains(
-        sys,
-        "this is a promotion step, not new analysis",
-        "the sweep must be framed as promotion of material already written (#587)");
     assertContains(
         PrReviewPrompts.DIMENSION_MOCK_FIDELITY,
         "Emit the mock-fidelity finding anyway",
@@ -1521,49 +1258,6 @@ class PrReviewPromptsContentTest {
         PrReviewPrompts.MOCK_FIDELITY_REQUEST,
         "File it as its own finding",
         "the injected mock-fidelity block must carry the same promotion rule (#587)");
-  }
-
-  @Test
-  void confidenceCapsGovernWordingRatherThanWhetherToReport() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "Severity is not confidence, and neither one is a reason to stay silent",
-        "the omission guidance must stop absorbing demonstrable low-confidence findings (#537)");
-    assertContains(
-        sys,
-        "\"Omit rather than guess\" applies when you are unsure the issue is REAL",
-        "the omit rule must be scoped to doubt about the defect, not about its impact (#537)");
-    assertContains(
-        sys,
-        "When you have those two lines, report it",
-        "the three under-reported classes must be named with their evidence bar (#537)");
-  }
-
-  @Test
-  void rebalancedDimensionsKeepTheirOwnEvidenceRequirements() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    // Precision came in at zero false positives; each widened class carries its own self-check.
-    assertContains(
-        sys,
-        "A comment-contradiction claim must quote the comment and the code line",
-        "a comment-contradiction claim must quote both halves (#537)");
-    assertContains(
-        sys,
-        "or about a neighbouring concern is not a contradiction",
-        "a terse or unshown comment must not become a contradiction claim (#537)");
-    assertContains(
-        sys,
-        "An algorithmic-complexity claim must quote both levels from the diff",
-        "a complexity claim must quote the outer loop and the inner scan (#537)");
-    assertContains(
-        sys,
-        "name the ONE input whose size drives both",
-        "a complexity claim must trace one n through both levels (#537)");
-    assertContains(
-        sys,
-        "the finding is invalid. A single pass, or a lookup that is already",
-        "a bounded level, or an already-hashed lookup, must invalidate the claim (#537)");
   }
 
   /**
@@ -1665,84 +1359,6 @@ class PrReviewPromptsContentTest {
         "the map form fails schema mapping and costs the whole summary (#536)");
   }
 
-  @Test
-  void inDiffTestSelfCheckDoesNotSuppressAClaimAboutAnUncoveredLine() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "INAPPLICABLE to a line a provided patch-coverage section lists as",
-        "the in-diff-test gate must switch off for a measured-uncovered line (#115)");
-    assertContains(
-        sys,
-        "neither drops nor loses confidence on this ground",
-        "an uncovered-line finding must survive the self-check at its own confidence (#115)");
-  }
-
-  /**
-   * #569 — the review's own material discloses what was withheld from it (a pure rename, an
-   * ignore-listed or over-budget path), and the model reported that withheld work as missing in
-   * description_gaps: one posted comment named the rename and then told the maintainer to go and do
-   * it. The rule that reads the disclosure has to survive any rewording of these prompts.
-   */
-  @Test
-  void withheldMaterialIsNeverReportedAsMissingWork() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "A file NOT INCLUDED in this review is not a file ABSENT from the pull request",
-        "the prompt must separate absence from the material from absence from the PR (#569)");
-    assertContains(
-        sys,
-        "Changed files omitted from AI review",
-        "the rule must name the disclosure block the review call is given (#569)");
-    assertContains(
-        sys,
-        "missing, unimplemented, not done, or contradicting the\n  description",
-        "a withheld path's work must not be reportable as missing (#569)");
-    assertContains(
-        sys,
-        "claim is unverifiable",
-        "a claim whose only evidence is withheld must be dropped, not contradicted (#569)");
-    assertContains(
-        sys,
-        "Those notes are written for you, not by the pull request",
-        "a withheld path's note must not be quoted as the PR's own text (#975)");
-  }
-
-  /**
-   * #566 — the production instance on this repo's own PR #564. {@code **}{@code /pom.xml} is on the
-   * shipped default ignore list, so the review was handed the README and application.properties
-   * comments describing a dependency-scope change but not the pom hunk performing it. It said the
-   * diff contained no pom.xml change, and then — building on that — that the documentation it COULD
-   * see claimed something nothing in the diff implemented. One withheld file, two false statements,
-   * covering the pull request's entire substantive change. Refusing only the first sentence leaves
-   * the second, so the rule has to reach every claim derived from the withheld path.
-   */
-  @Test
-  void aClaimBuiltOnAWithheldPathIsRefusedAlongWithTheClaimThatNamesIt() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "The same rule governs every claim BUILT on a file not included in this review",
-        "the withheld-material rule must extend past the sentence that names the path (#566)");
-    assertContains(
-        sys,
-        "is not unbacked, unverified,\n  unimplemented, aspirational, premature",
-        "visible documentation must not be called unsupported when its code was withheld (#566)");
-    assertContains(
-        sys,
-        "build.gradle, package.json,\n  go.mod, Cargo.toml, requirements.txt",
-        "the manifests ignore lists withhold most often must be named outright (#566)");
-    assertContains(
-        sys,
-        "read the list of files not included in this review for a path that would\n  carry",
-        "the check must fire before an absence is asserted, not after (#566)");
-    assertContains(
-        sys,
-        "there is no finding and no gap — write nothing",
-        "an unverifiable-because-withheld claim must be dropped, not hedged (#566)");
-  }
-
   /**
    * #570 — the round-2 corpus planted the same stored-XSS defect in Angular ({@code
    * bypassSecurityTrustHtml}) and React ({@code dangerouslySetInnerHTML}) and got HIGH inline for
@@ -1774,38 +1390,6 @@ class PrReviewPromptsContentTest {
         sys,
         "whatever framework or language it appears in",
         "the same defect class must score the same across frameworks (#570)");
-  }
-
-  /**
-   * The corpus's React finding published LOW while its own body said the severity was "deliberately
-   * capped at medium"; a LOW lands in the collapsed section with no inline thread, so the
-   * contradiction is what hid it. The confidence rules that produced this round's precision are
-   * untouched — the hedge moves to confidence, it does not disappear.
-   */
-  @Test
-  void publishedRiskMustMatchTheReasoningTheFindingStates() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "The risk you publish must be the one your own description defends",
-        "a finding must not publish a risk its own body argues against (#570)");
-    assertContains(
-        sys,
-        "Equivalent defects get equivalent severity",
-        "severity must be compared across frameworks before it is settled (#570)");
-    assertContains(
-        sys,
-        "it belongs in confidence — pin the risk to the class and lower the confidence",
-        "uncertainty must be routed to confidence rather than to severity (#570)");
-    // The unshown-artifact cap stays; it just cannot be stretched over a defect that IS shown.
-    assertContains(
-        sys,
-        "they are never \"critical\" or \"high\"",
-        "the unshown-artifact severity cap must survive (#570)");
-    assertContains(
-        sys,
-        "not about an unshown MITIGATION for a defect that is",
-        "the artifact cap must not apply to an unshown mitigation for a shown defect (#570)");
   }
 
   /**
@@ -1853,35 +1437,9 @@ class PrReviewPromptsContentTest {
   }
 
   /**
-   * The harder half of #773: the same defect class in the two halves of one paired-language change
-   * drew a confident inline finding in one and a low-confidence collapsed item in the other, on
-   * evidence that was equally provable from the diff in both.
-   */
-  @Test
-  void confidenceMustNotDependOnWhichLanguageTheShapeIsWrittenIn() {
-    String sys = PrReviewPrompts.CORE_SELF_CHECK;
-    assertContains(
-        sys,
-        "Equivalent evidence gets equivalent confidence",
-        "confidence must be compared across the halves of a change (#773)");
-    assertContains(
-        sys,
-        "cannot depend on which language the same\n  shape is",
-        "an idiom's familiarity must not move confidence (#773)");
-    assertContains(
-        sys,
-        "name in its description the fact you could not",
-        "an unequal confidence must name what could not be checked (#773)");
-    assertContains(
-        sys,
-        "between reporting a defect and burying it",
-        "the prompt must say what the collapsed surface costs (#773)");
-  }
-
-  /**
    * The guard on the one surface that emits {@code description_gaps} since #664 — the summary call.
    * The review call's copy of it went with the field; its findings keep the withheld-material
-   * self-check pinned in {@link #withheldMaterialIsNeverReportedAsMissingWork}.
+   * self-check pinned in {@link #aFileNotIncludedIsNeverReportedAsMissingWork}.
    */
   @Test
   void summaryPromptKeepsWithheldPathsOutOfDescriptionGaps() {
@@ -2145,17 +1703,6 @@ class PrReviewPromptsContentTest {
         PromptVocabulary.oneLine(PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION),
         "AND the diff or the config-key definitions section establishes that key's DEFINITION",
         "the dimension's entry names both sources");
-    var check = PromptVocabulary.oneLine(PrReviewPrompts.CORE_SELF_CHECK);
-    assertContains(
-        check,
-        "the definition line — from the diff or from the config-key definitions section — that"
-            + " establishes the omitted fact",
-        "the self-check names both sources for the quote");
-    assertContains(
-        check,
-        "one about a key whose definition is in neither the diff nor the config-key definitions"
-            + " section, is invalid",
-        "the self-check's last clause must not contradict its first");
   }
 
   /**

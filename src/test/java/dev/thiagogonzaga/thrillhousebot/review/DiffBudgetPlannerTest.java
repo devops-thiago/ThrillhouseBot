@@ -1399,6 +1399,7 @@ class DiffBudgetPlannerTest {
             PrReviewPrompts.SYSTEM
                 + PrReviewPrompts.USER
                 + PromptTemplateEscaper.fenceForBudgeting()
+                + PrReviewPrompts.PREVIOUS_FINDINGS_RULES
                 + String.join(
                     "", sections.stream().map(DiffBudgetPlannerTest::widestFenced).toList()));
     // Room for both sections less 30 tokens: sized from five live draws, the overhead came out

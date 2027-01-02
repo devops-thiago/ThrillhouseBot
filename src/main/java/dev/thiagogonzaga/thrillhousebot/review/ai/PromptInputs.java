@@ -69,6 +69,16 @@ public record PromptInputs(
   }
 
   /**
+   * The rules for reporting on the previous findings, or {@code ""} when there are none. Read by
+   * {@link PrReviewPrompts#USER} beside the findings themselves.
+   */
+  public String previousFindingsRules() {
+    return previousFindings == null || previousFindings.isBlank()
+        ? ""
+        : PrReviewPrompts.PREVIOUS_FINDINGS_RULES;
+  }
+
+  /**
    * Starts inputs with every section empty and the monolithic system prompt, every dimension
    * included: no linked-issue section, and no summary-call guidance, so no label section, diagram
    * request or repository instructions reach the summary call, and no linked issue known. There are

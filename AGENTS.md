@@ -2097,7 +2097,7 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   statuses, criterion verdicts, risk and confidence levels, the gap label prefix and the field
   names from the code and fails when a prompt lists anything else.
 - `PrReviewPrompts.SYSTEM` is the core (`CORE_IDENTITY`, `CORE_FINDING_FIELDS_AND_SEVERITY`,
-  `CORE_SELF_CHECK`, `FINDINGS_RESPONSE_CONTRACT`) plus ten `DIMENSION_*` blocks. Correctness,
+  `FINDINGS_RESPONSE_CONTRACT`) plus ten `DIMENSION_*` blocks. Correctness,
   security and regressions are always on (`ReviewDimension.alwaysOn`).
 - `ReviewDimensionRouter` picks each call's blocks when `REVIEW_DIMENSION_ROUTING_ENABLED` is on
   (off by default, and then every call sends `SYSTEM` byte for byte). The routed prompt comes from
@@ -2112,6 +2112,11 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   (`@SystemMessage("{{inputs.reviewSystemPrompt}}")`, null reads as `SYSTEM`). The assembler sets
   the whole PR's prompt, the planner sizes the overhead from it, and the pipeline narrows it per
   batch. A batch's prompt is never larger than the PR's.
+- The core stays short. A long self-check list and severity calibration used to follow the finding
+  fields; measured on public pull requests, they cost real findings, and no single rule was to blame.
+  A rule added to the core needs an eval case that fails without it. The rules for
+  `previous_findings_status` are `PREVIOUS_FINDINGS_RULES`, which `PrReviewPrompts.USER` carries
+  only when there are previous findings (`PromptInputs.previousFindingsRules`).
 - A new dimension needs a block, a `ReviewDimension` constant, a router rule and a must-find eval
   case: `EvalCorpusTest.everyRoutedDimensionHasAMustFindCase` fails without one.
 

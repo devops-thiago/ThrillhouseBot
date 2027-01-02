@@ -534,6 +534,7 @@ public class DiffBudgetPlanner {
         + PromptTemplateEscaper.forBudgeting(inputs.projectStack())
         + PromptTemplateEscaper.forBudgeting(inputs.relatedTests())
         + PromptTemplateEscaper.forBudgeting(inputs.previousFindings())
+        + inputs.previousFindingsRules()
         + PromptTemplateEscaper.forBudgeting(inputs.repoInstructions());
   }
 
@@ -547,13 +548,16 @@ public class DiffBudgetPlanner {
 
   /**
    * The tokens of one call to set aside for the text a pull request brings along. For its previous
-   * findings that is their limit ({@link #PREVIOUS_FINDINGS_BUDGET_SHARE}). For its title and
-   * description it is an allowance, not a limit: {@link PrContextBudget} bounds them to that share
-   * on the verifier and summary calls, while the review call carries them whole.
+   * findings that is their limit ({@link #PREVIOUS_FINDINGS_BUDGET_SHARE}) and the rules sent with
+   * them. For its title and description it is an allowance, not a limit: {@link PrContextBudget}
+   * bounds them to that share on the verifier and summary calls, while the review call carries them
+   * whole.
    */
   int pullRequestTextAllowance() {
     var budget = perCallInputBudget();
-    return previousFindingsCap(budget) + PrContextBudget.cap(budget);
+    return previousFindingsCap(budget)
+        + tokenCounter.estimateTokens(PrReviewPrompts.PREVIOUS_FINDINGS_RULES)
+        + PrContextBudget.cap(budget);
   }
 
   private static int previousFindingsCap(int perCallInputBudget) {

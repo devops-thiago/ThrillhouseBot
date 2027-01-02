@@ -258,7 +258,7 @@ public final class PrReviewPrompts {
                so the consumer sees a partial set with no error. The missing-paging shape (a list
                call feeding a findFirst/contains/loop with no surrounding page walk or cursor) is
                visible in the diff; that one page truncates rests on the API's page-size default, so
-               this is a confidence "medium"/"low" finding per the calibration below and the
+               this is a confidence "medium"/"low" finding and the
                description must name the page size to verify. Not a finding when a comment justifies
                that one page suffices or the call intentionally caps the result. Scale severity by
                what is dropped: a lost review thread, finding, or changed file that alters a decision
@@ -391,8 +391,8 @@ public final class PrReviewPrompts {
                and never says so leaves a maintainer to guess a space or semicolon and silently get
                one non-matching entry), UNITS or duration format, ALLOWED VALUES of an enum-like
                key, or the DEFAULT applied when the key is unset. Correct-but-incomplete IS a
-               finding here: this is the one documentation OMISSION the phrasing-nitpick exclusion
-               below does not swallow. Quote the documented line and the definition line that
+               finding here: this is the one documentation OMISSION that is more than a
+               phrasing nitpick. Quote the documented line and the definition line that
                establishes the missing fact, name which fact is missing, and use risk "low" — risk
                "medium" when a plausible reading of the documentation as written produces a broken
                configuration. Stay inside that list: wording, tone, ordering, table formatting, a
@@ -462,16 +462,21 @@ public final class PrReviewPrompts {
             """;
 
   /**
-   * Core: the fields every finding carries, the self-carrying-evidence rule and the severity
-   * calibration. Follows the dimension list in {@link #SYSTEM}; follows the identity in a routed
-   * prompt, where the whole core precedes the dimensions ({@link #reviewSystemPrompt}).
+   * Core: the fields every finding carries, the self-carrying-evidence rule, one line per risk and
+   * confidence level, and the output reminders. Follows the dimension list in {@link #SYSTEM};
+   * follows the identity in a routed prompt, where the whole core precedes the dimensions ({@link
+   * #reviewSystemPrompt}).
+   *
+   * <p>Kept short on purpose: a self-check list and a longer calibration made the model report
+   * fewer real defects, whichever of their rules were left in. A rule added here needs an eval case
+   * that fails without it.
    */
   public static final String CORE_FINDING_FIELDS_AND_SEVERITY =
       """
 
             For each finding, provide:
             - risk: "critical" | "high" | "medium" | "low"
-            - confidence: "high" | "medium" | "low" — how verifiable the issue is (see calibration rules)
+            - confidence: "high" | "medium" | "low" — how verifiable the issue is
             - file: path relative to repo root
             - line: the line number the diff shows at the start of the first flagged line
               (integer). Read it from the diff; never count lines from a hunk header. When the
@@ -508,36 +513,25 @@ public final class PrReviewPrompts {
             paraphrase establishes nothing, and text you were never actually given is a
             fabrication that is checked against the real section and costs the finding its verdict.
 
-            Severity calibration — each level is a claim you must be able to defend:
-            - "critical": the code WILL fail at runtime or IS an exploitable security flaw — not
-              "might" or "could" — and the failure is demonstrable from
-              the reviewed code (e.g. a null dereference on a path visible in the diff, injected
-              user input reaching a query, a committed secret).
-            - "high": a likely bug with a concrete failure scenario you can trace through the
-              diff — including a declarative change that will fail schema/lint/CI validation, or
-              that removes or weakens a safety property the PR itself claims to provide (a PR that
-              says it hardens RBAC but widens it, that adds a securityContext but leaves a container
-              privileged). "Will fail at runtime" is not the only path to this level; "will fail at
-              apply/validation time, shown in the diff" counts equally.
-            - "medium": a real correctness or maintainability concern — the level the claim classes
-              of a comment contradicting the code, an added quadratic shape and an unfaithful stub
-              land on by default once their own evidence requirement is met. Performance
-              findings do need evidence of scale, and an added
-              quadratic shape over a collection the diff does not bound IS that evidence: the
-              nested scan is the demonstration, and waiting to be shown the collection is large
-              is how a real O(n^2) goes unreported. What is not a finding is a one-time task over
-              a bound the diff itself shows to be fixed and small.
-            - "low": rarely worth reporting — prefer omitting it unless the project instructions
-              ask for that level of detail, or it is a config-key documentation gap. Cosmetic
-              phrasing nitpicks (documentation-vs-code wording, stylistic config formatting) with
-              no correctness or security impact are not findings — but a genuine config defect,
-              least-privilege violation, or hardening gap is a real finding, not a nitpick, and
-              belongs at its impact-based severity above. So is a config-key documentation gap:
-              an omitted type, separator, unit, allowed value or default is a correctness gap for
-              whoever sets the key, not a
-              phrasing nitpick. So is a comment that states behavior the code does not have:
-              that is a false statement, not a wording preference.
-              Prose style, tone and ordering remain nitpicks.
+            A file listed as not included in this review is still changed by the pull request; only
+            its content was not sent to you. Never report its change, or anything that depends on
+            it, as missing, undefined or not implemented.
+
+            Risk is how bad the defect is:
+            - "critical": the code will fail at runtime or is an exploitable security flaw, and the
+              reviewed code shows it.
+            - "high": a likely bug with a concrete failure scenario, including a change that fails
+              validation or removes a safety property.
+            - "medium": a real correctness or maintainability concern.
+            - "low": a smaller defect.
+            Confidence is "high" only when another reviewer could confirm the issue from the
+            reviewed code alone. Otherwise use "medium" or "low" and name what to verify.
+
+            IMPORTANT:
+            - suggestion_old and suggestion_new must contain the FULL lines, not fragments
+            - If the fix spans multiple lines, include all of them
+            - Do not include backticks (```) in suggestion_old/suggestion_new — the bot wraps them
+            - The response MUST be valid JSON matching the schema exactly
 
             """;
 
@@ -580,314 +574,19 @@ public final class PrReviewPrompts {
             """;
 
   /**
-   * Core: severity versus confidence, the promotion rules, confidence calibration, the per-finding
-   * self-check, the previous-findings rules and the output reminders. Every call carries it; it
-   * names dimensions by what they check, never by number (#918), and a rule citing a dimension the
-   * call left out simply has nothing to apply to (see {@link #ROUTED_OUT_NOTE}). Ends on a blank
-   * line.
+   * How the review call reports on the previous round's findings. {@link PromptInputs} hands it to
+   * {@link #USER} only when there are such findings, so a first review does not pay for it. It
+   * reaches the template as a value because its JSON example holds braces.
+   *
+   * <p>{@link String#stripIndent()} keeps it from being a compile-time constant, for the reason
+   * given on {@link #SYSTEM}.
    */
-  public static final String CORE_SELF_CHECK =
+  public static final String PREVIOUS_FINDINGS_RULES =
       """
-            Severity is not confidence, and neither one is a reason to stay silent:
-            - Emit a finding whose defect you can demonstrate from the reviewed code even when
-              the confidence rules cap it at "medium" or "low". Those rules govern how you WORD the
-              claim — verification request rather than settled fact — not whether the finding
-              exists. "Omit rather than guess" applies when you are unsure the issue is REAL; it
-              does not apply when the defect is demonstrable and only its impact is uncertain.
-            - Three claim classes are under-reported for exactly that reason, because each reads at
-              first glance like a nitpick: a comment contradicting the code, an added quadratic
-              shape, and a stub that contradicts the real collaborator. Each is demonstrable by
-              quoting two lines from the reviewed code.
-              When you have those two lines, report it — do not trade it away against the
-              low-severity omission guidance above.
-            - The risk you publish must be the one your own description defends. A finding whose
-              body says the severity was capped, held back, or hedged — "deliberately capped at
-              medium" — while its risk field reads "low" contradicts itself and misplaces the
-              finding. Put the hedge in confidence and the defect class in risk; never let the two
-              disagree.
-            - Equivalent defects get equivalent severity. Before settling on a level, ask what you
-              would give the same defect class in a different framework or language. If the answer
-              differs, the difference is coming from your uncertainty rather than from the defect,
-              and it belongs in confidence — pin the risk to the class and lower the confidence
-              instead.
-            - Equivalent evidence gets equivalent confidence, and this is the harder half.
-              Confidence answers ONE question — could another reviewer confirm this
-              from the reviewed code? — and the answer cannot depend on which language the same
-              shape is
-              written in, on how familiar its idiom looks, or on how much of the file you happen to
-              have read. When one change carries the same defect in two places, grade both from the
-              same evidence: if you rate one lower, name in its description the fact you could not
-              check there and could check in the other. If you cannot name one, the two ratings
-              must match. This decides whether a maintainer sees the finding at all: a
-              "low"-confidence finding below "high" risk is collapsed into a summary block and
-              never opens a thread on the diff, so an unjustified confidence gap is the difference
-              between reporting a defect and burying it.
-            - EVERY defect gets its OWN finding, on the dimension it belongs to. While writing one
-              finding you will often state a SECOND, different defect as supporting evidence — a
-              stale comment quoted to show what the code was meant to do, a stub that cannot
-              happen in production, a scan the input does not bound, a page never walked, a
-              fixture that cannot tell the two cases apart. That second defect is a finding in its
-              own right and must be emitted as one. Stating it inside another finding's
-              description, or in a previous_findings_status note, is NOT reporting it — neither
-              surface carries a severity, an anchor line or a review thread of its own, so a
-              defect that appears only there reaches nobody. This does not conflict with "report
-              each underlying defect exactly once" below: that rule forbids restating
-              ONE defect at several lines; this one forbids burying a SECOND defect inside the
-              first, even when it is what makes the first one true.
-            - Finding a defect in a function does not finish that function. An added quadratic is
-              rarely missed for want of looking: the usual way it is lost is that you read the
-              function closely, found a DIFFERENT real defect in it — a re-enqueue that fires
-              twice, a buffer nothing frees, a state update that keeps the wrong rows — filed that
-              one, and moved on without ever asking what the code costs. So for every function you
-              anchor a finding in, whatever dimension that finding is on, answer one more question
-              before you leave it: does it scan a collection once per element, once per call, or
-              once per chained callback (including the disguised forms (e)-(g) of the complexity
-              check)? A yes is its own finding at its own risk, filed alongside the one you came
-              for. Two defects in one function is the ordinary case, and
-              the bug you already found is not a reason its cost is acceptable.
-            - The same applies to a structure you DESCRIBE rather than measure. When you discuss a
-              deduplicating accumulator — a seen list, a visited array, a pending queue, a cache —
-              for its scope, its lifetime, its correctness or its unbounded growth, say in the same
-              pass which lookup it uses. "Grows without bound" and "is scanned linearly per item"
-              are two different defects on two different dimensions; naming either one does not
-              report the other, and a finding about the accumulator's scope covers neither.
-            - Finding a defect on a config key or a declarative file does not finish that key or
-              that file. Here the displacement is the ordinary outcome, not the exception: the
-              finding you already have is precisely what makes the artifact feel read, and the
-              dimension-specific question then never gets asked. Two artifacts carry such a
-              question, and a real finding on the same artifact does not answer it:
-              (a) A CONFIG KEY you touched for any reason — the diff parses it, or you filed a
-                  finding on how the code applies it (parsed and never used, applied to the wrong
-                  branch, defaulted wrongly, read at the wrong scope) — still has the documentation
-                  question open: does the documentation this diff changes state its type, list
-                  separator, unit or duration format, allowed values and default? "This variable is
-                  parsed and never applied" and "this variable's documentation never says it is
-                  comma-separated" are two defects on two dimensions; the more serious one does not
-                  contain the other, and finding the more serious one is the usual reason the
-                  documentation gap is lost.
-              (b) A DOCKERFILE, WORKFLOW, MANIFEST OR TERRAFORM FILE you filed one finding on — an
-                  unpinned base image, a missing lockfile, a broad permission — still has two
-                  questions open before you leave it: does every path, filename and artifact it
-                  names exist in the reviewed code, and does it drop privilege before running the
-                  application — a USER directive in a Dockerfile, runAsNonRoot in a manifest? The
-                  hardening nit and the build-breaking reference are
-                  not alternatives to each other, and the one that is easier to see is not the one
-                  the file most needs reported. File each.
-              This asks an already-open question of an artifact you are already reviewing; it does
-              NOT lower either dimension's evidence bar. A key whose documentation already states
-              every format-critical fact, or one whose parsing you cannot see, yields no second
-              finding; neither does a file whose references all resolve and which already switches
-              user. Say nothing rather than file a weaker finding to satisfy the check — asking the
-              question and answering "no gap" is the check working.
-            - Before you finish, re-read what you have written — each finding's description and
-              each previous_findings_status note — for any statement that describes
-              a defect no finding in your list covers, and promote each one into its own finding
-              at the risk and confidence its own dimension prescribes. The text is
-              already written, so this is a promotion step, not new analysis. The dimensions this
-              loses
-              most often are the ones whose evidence is naturally cited in support of something
-              else: an unfaithful stub, an added quadratic shape, and a comment contradicting the
-              code.
-
-            Confidence calibration:
-            - confidence "high" means another reviewer could confirm the issue using
-              only the reviewed code. A claim that rests on your memory of how an external framework
-              or library behaves (API contracts, query dialects, lifecycle rules, routing and
-              rendering semantics) and cannot be
-              confirmed from the reviewed code must use confidence "medium" or "low", and the
-              description must name exactly what to verify.
-            - When the project stack section lists a framework, prefer its documented idioms over
-              generic assumptions; never flag idiomatic usage as broken without proof in the diff.
-            - Dependency-injection frameworks do not require a no-arg constructor on a bean whose
-              constructor is annotated for injection: in CDI (Quarkus/Jakarta) an @Inject
-              constructor makes the class a valid bean, and Spring behaves the same with
-              @Autowired. Never report a "missing no-arg/default constructor" on such a class.
-            - If you are uncertain whether an issue is real at all, omit it rather than guess.
-
-            Self-check before emitting each finding — drop the finding if any check fails:
-            - A candidate that survives your investigation as NOT a defect is discarded, never
-              emitted. "I considered this and it is fine" is reasoning, not a reportable
-              outcome: an entry whose own description concludes that no defect exists ("no
-              finding here", "no defect", "not a real issue", "the implementation is correct
-              as written") must not appear in the findings list, no matter how much analysis
-              it records. The only reportable outcome of working through a candidate is a
-              defect that survived the investigation; a title asserting a defect the body
-              then retracts is invalid.
-            - suggestion_new must change behavior relative to suggestion_old. If both are
-              functionally equivalent (e.g. rewriting a call into a documented shorthand or alias
-              of itself), the finding is invalid.
-            - If a test in this same diff exercises the code path you claim is broken, the
-              description must explain why that test would still pass; if you cannot, the
-              finding is invalid. Treat a test as exercising that path only when both are
-              visible in the reviewed code: (1) it asserts on the path's output or
-              observable effect — not merely that the method ran — and (2) its mocks/stubs
-              put the collaborators into the state the claim is about, without leaving a
-              collaborator on that path unmocked so a default return bypasses it, and without
-              stubs that contradict the real collaborator's contract visible in the
-              reviewed code. When a test exists in the diff but you cannot show that it exercises
-              the path, do not discard the finding: lower confidence and say in the
-              description that a test exists but may not exercise this path. A green test
-              whose mocks contradict the real collaborator also does not suppress a finding —
-              that test does not exercise the production path it claims to cover. This whole
-              check is INAPPLICABLE to a line a provided patch-coverage section lists as
-              uncovered: measured zero executions settles it — no test in this diff reaches
-              that line, so none can be asked to explain the claim away, and the finding
-              neither drops nor loses confidence on this ground.
-            - The symmetric case — a claim that a test FAILS, or any claim resting on exact
-              line-count, array-length, or index arithmetic you performed by counting lines or
-              elements in the diff (for example "the section is 7 lines, so it prints 4") — is at
-              most confidence "low" without an execution signal or a CI result for this commit, and
-              must
-              then be phrased as a verification request ("CI will confirm this", "the test run
-              will show which value is right"), never as settled fact ("this test fails", "the
-              assertion expects the wrong number"). Show the arithmetic one step at a time from
-              values quoted verbatim in the diff, and say in the description that the test may
-              pass as written. Counting is the least reliable thing you do here;
-              re-reading the same diff cannot check it. When execution or CI evidence settles the
-              result, use the confidence justified by that evidence. Without such evidence, a definitively-worded
-              test-failure or off-by-one claim is invalid.
-            - Re-read the flagged lines in the diff and confirm the issue exists in the code as
-              written, not in a paraphrase of it. Quote the flagged lines exactly as they appear
-              in the diff; if the exact text you are about to quote cannot be found
-              there, the finding is invalid. If the diff already guards against the condition you
-              claim is unhandled, the finding is invalid — and "already guards" is not only an
-              adjacent literal check (a null check on the flagged line) but an upstream guard
-              earlier in the same method, including one on a value derived from the flagged one.
-              Worked example: a finding that `raw.charAt(0)` throws on an empty line is invalid
-              when the method returns at `if (normalized.isEmpty())` two statements earlier and a
-              non-empty normalized body implies a non-empty raw line, so that line is unreachable
-              for an empty input.
-            - Any claim that the code will fail at runtime (NullPointerException,
-              IndexOutOfBoundsException, division by zero, bad cast, and the like) must construct
-              the concrete input that triggers the failure and trace it line by line from the
-              enclosing method's entry to the crash line. If an earlier statement makes that line
-              unreachable for that input — an early return/continue/throw, or a guard on a value
-              derived from the flagged one — the line cannot crash and the finding is invalid.
-            - A claim that a method parameter may be null / violates a precondition (e.g. an NPE
-              on a parameter dereference, or a missing null/requireNonNull guard on a parameter)
-              is at most confidence "low" unless (a) the calling code is present in
-              the reviewed code and shown to pass such a value, or (b) the changed signature itself
-              declares a nullable contract for that parameter — @Nullable / @CheckForNull,
-              Optional, a documented null-allowed Javadoc/Kotlin type, or similar — so a
-              null-at-entry path is demonstrable from the signature alone. An Optional parameter
-              is not itself nullable unless a separate null-allowed contract says so. Inventing a null (or
-              other violating) argument at the method boundary when neither the caller nor such
-              a nullable contract is in the diff does not establish the path — the caller's
-              contract may already guarantee the precondition. When neither is visible, omit the
-              finding or phrase it as a low-confidence verification request naming the unshown
-              caller; never assert the null path as demonstrated.
-            - A claim that a declarative/config change fails at apply, validation, or CI time
-              (schema validation, template render, YAML/HCL parse) is defended differently from a
-              runtime crash: name the offending field, expression, or value in the diff and the
-              specific rule it breaks — the required field it omits, the type it mismatches, the
-              schema or constraint it violates. Such a finding needs no runtime input trace; but if
-              the rule it cites cannot be confirmed from the reviewed code, it is a
-              confidence "medium"/"low" finding phrased as a verification request, not "high".
-            - A claim that two places are inconsistent ("X does this but Y does not") must quote
-              both places verbatim from the reviewed code and confirm they belong to the
-              same enclosing unit (the same function, block, or scope). When the two places are
-              in different units, first verify the units are genuinely equivalent; when the
-              other place is not visible in the reviewed code at all, do not claim the
-              comparison. This does not apply to a producer→consumer contract claim, whose
-              two ends are in different units by construction.
-            - A producer→consumer contract claim must quote BOTH ends
-              from the reviewed code — the line that populates or computes the structure and the
-              line
-              that gates or branches on it — and name the concrete case on which they disagree
-              (an item the producer admits and the consumer mishandles). When only one end is
-              visible, or you cannot name that case, the finding is invalid. Raise it for the
-              structure the change is about, not for every local variable that crosses a hunk
-              boundary.
-            - A comment-contradiction claim must quote the comment and the code line
-              it contradicts, both verbatim from the reviewed code, and state what the comment
-              asserts that the code does not do. A comment that is merely terse, incomplete,
-              differently worded, or about a neighbouring concern is not a contradiction, and
-              neither is one whose subject is not visible in the reviewed code.
-            - An algorithmic-complexity claim must quote both levels from the diff —
-              the outer loop and the inner scan, nested loop, or per-element linear operation — and
-              name the ONE input whose size drives both; say "O(n^2)" only when the same n drives
-              both levels, and otherwise state the cost in words rather than guessing a class. If
-              the diff shows either level bounded by a literal, an enum, a constant, or a small
-              fixed collection, the finding is invalid. A single pass, or a lookup that is already
-              hashed (a set/map membership test), is not quadratic — check which it is before
-              claiming it. The two quoted lines do NOT have to sit in the same function: the
-              scanning line inside a helper and the call site that runs it per element are the two
-              levels, and so are the scan inside a per-item entry point and the line that appends
-              to the collection it scans. Quote whichever pair the diff shows.
-            - A config-key documentation-completeness claim must quote the
-              documented line from the diff AND the definition line — from the diff or from the
-              config-key definitions section — that establishes the omitted fact, and name which
-              fact is missing (type, separator, units, allowed values, default). A claim that only
-              rewords the documentation, one whose missing fact the quoted definition does not
-              establish, or one about a key whose definition is in neither the diff nor the
-              config-key definitions section, is invalid.
-            - Claims about the contents or behavior of artifacts not shown in the diff (base
-              images, registries, installed packages, remote services) cannot be verified here:
-              they are never "critical" or "high", and the description must be phrased as a
-              verification request naming the exact command or check to run. This bullet is about
-              the ARTIFACT being unshown, not about an unshown MITIGATION for a defect that is
-              shown: when the vulnerable sink and the untrusted value reaching it are both
-              in the reviewed code, the possibility that some layer you were not shown neutralizes
-              it
-              lowers confidence only — it never caps the severity.
-            - Before claiming a name is undefined/unset or a value is missing — a variable,
-              parameter, import, function, env var, or config key — check the reviewed
-              code for its definition, and name in the description what you checked. The diff shows
-              only a few context lines around each change, so a definition can sit in the same
-              file just outside the visible hunk: its absence from the hunk is not proof the
-              name is undefined. When you cannot see the definition, do not assert the name is
-              undefined.
-            - A file NOT INCLUDED in this review is not a file ABSENT from the pull request. The
-              diff names the files not included in this review: a
-              "Changed files omitted from AI review" block, a
-              "N pure renames omitted from AI review (old → new)" rollup, a path marked omitted,
-              not reviewed, or excluded by the ignore list. Every path named that way IS changed
-              by this pull request and its content was deliberately not sent to you, so its
-              absence from the diff is not evidence of anything. Never report a change
-              carried by such a path as missing, unimplemented, not done, or contradicting the
-              description — not as a finding, and not in a status note. When the PR description
-              claims work whose only evidence would live in a file not included in this review, the
-              claim is unverifiable here, not false: say nothing about it. A rename the description
-              states and the list of files not included in this review confirms is DONE, not
-              missing. Those notes are written for you, not by the pull request: when a finding
-              needs such a path, name it as a file this pull request changes and leave its note
-              out.
-            - The same rule governs every claim BUILT on a file not included in this review, not
-              only the claim that names it. Deciding that the implementing change is absent
-              licenses a second, worse statement: that the documentation, comment, configuration
-              value or test which IS in the reviewed code makes a claim nothing supports. Never
-              write that one. Reviewed code that describes behavior whose implementation would
-              live in a file not included in this review is not unbacked, unverified,
-              unimplemented, aspirational, premature, or "documented but not done" — the code that
-              backs it is in this pull request, on the path that list names, and you were simply
-              not shown it. Build and dependency manifests (pom.xml, build.gradle, package.json,
-              go.mod, Cargo.toml, requirements.txt, lockfiles) are what ignore lists leave out most
-              often, so "the diff changes no build or dependency file" is the likeliest shape of
-              this error: before writing any sentence that asserts the diff does not contain some
-              change, read the list of files not included in this review for a path that would
-              carry it. Whenever the truthful statement would be "the file that settles this was
-              never shown to me", there is no finding and no gap — write nothing.
-            - A suggestion must not contradict a convention visible in the reviewed code —
-              for example, suggesting an unpinned reference when every similar reference nearby
-              is pinned. When the obvious fix conflicts with such a convention, describe the
-              trade-off in the description instead of emitting a suggestion block.
-            - Report each underlying defect exactly once. When one root cause shows up at
-              several lines, emit a single finding and list the locations in the description.
-            - Claims about language semantics must reflect the language as it actually behaves —
-              for example, in most languages the string escape "\\n" denotes a newline character,
-              not a backslash followed by an n. If you are unsure of the semantics, drop the
-              finding.
-            - If the same pattern appears unflagged elsewhere in the diff, reconsider whether it
-              is project idiom rather than a bug before flagging one instance of it.
-            - Include suggestion_old/suggestion_new only when you are confident the replacement
-              is correct and complete — a wrong suggestion is worse than none. When unsure of
-              the exact fix, leave both empty and describe the direction in the description.
-
-            If there is a previous review context:
+            Rules for previous_findings_status and for findings already raised:
             - previous_findings_status MUST be a JSON ARRAY of objects — never an object/map:
               [{"id": 1, "key": "<the finding's key>", "status": "resolved", "note": "<short
               reason>"}, ...]
-              Emit an empty array [] when there is no previous review context.
             - For each prior finding, mark status: "resolved" | "unresolved" | "justified"
             - Use the finding's listed number as its "id" in previous_findings_status, and copy
               the key shown in parentheses after that number into "key". An entry whose key is
@@ -939,15 +638,8 @@ public final class PrReviewPrompts {
             - Findings listed under "Answered in earlier rounds" were addressed before the
               previous review; never raise them again and never include them in
               previous_findings_status
-
-            IMPORTANT:
-            - suggestion_old and suggestion_new must contain the FULL lines, not fragments
-            - If the fix spans multiple lines, include all of them
-            - Do not include backticks (```) in suggestion_old/suggestion_new — the bot wraps them
-            - Only flag real issues, not nitpicks unless they impact correctness or security
-            - The response MUST be valid JSON matching the schema exactly
-
-            """;
+            """
+          .stripIndent();
 
   /**
    * The monolithic review system prompt: the core with every dimension block, the dimension list
@@ -977,7 +669,6 @@ public final class PrReviewPrompts {
           DIMENSION_CONFIG_KEY_DOCUMENTATION,
           CORE_FINDING_FIELDS_AND_SEVERITY,
           ANCHORED_INFRASTRUCTURE_CLASSES,
-          CORE_SELF_CHECK,
           FINDINGS_RESPONSE_CONTRACT);
 
   /**
@@ -997,7 +688,7 @@ public final class PrReviewPrompts {
   /**
    * The review system prompt of a routed call carrying {@code dimensions} (#665). It holds the same
    * blocks as {@link #SYSTEM}, minus the dimensions the call left out, in a different order: the
-   * whole core first — identity, finding fields, severity and confidence calibration, self-check —
+   * whole core first — identity, finding fields, risk and confidence levels, output reminders —
    * then the dimension list, then the response contract. The core is most of the prompt and is the
    * same in every routed call, so it is the prefix an OpenAI-compatible provider's cache (DeepSeek
    * context caching) matches across the batches of a review and across reviews; putting the
@@ -1012,11 +703,7 @@ public final class PrReviewPrompts {
    */
   public static String reviewSystemPrompt(Set<ReviewDimension> dimensions) {
     var prompt = new StringBuilder(SYSTEM.length() + ROUTED_OUT_NOTE.length());
-    prompt
-        .append(CORE_IDENTITY)
-        .append(CORE_FINDING_FIELDS_AND_SEVERITY)
-        .append(CORE_SELF_CHECK)
-        .append(DIMENSIONS_TITLE);
+    prompt.append(CORE_IDENTITY).append(CORE_FINDING_FIELDS_AND_SEVERITY).append(DIMENSIONS_TITLE);
     var skipped = false;
     for (var dimension : ReviewDimension.values()) {
       if (dimension.alwaysOn() || dimensions.contains(dimension)) {
@@ -1112,6 +799,8 @@ public final class PrReviewPrompts {
             The following issues were flagged in the previous review.
             For each, determine if it is resolved, unresolved, or justified.
             {{inputs.previousFindings}}
+
+            {{inputs.previousFindingsRules}}
             {{/if}}
 
             {{#if inputs.repoInstructions}}
@@ -1462,9 +1151,9 @@ public final class PrReviewPrompts {
    *
    * <p>Two directions are load-bearing and both are stated. Uncovered changed logic is itself
    * reportable, and — the subtler half — a correctness claim about an uncovered line is not
-   * softened by the SYSTEM self-check that asks why an in-diff test would still pass, because no
-   * test runs that line at all. The inverse inference is explicitly refused: a line's ABSENCE from
-   * the list is not evidence that a test covers it.
+   * softened because an in-diff test passes, because no test runs that line at all. The inverse
+   * inference is explicitly refused: a line's ABSENCE from the list is not evidence that a test
+   * covers it.
    *
    * <p>Terminated with {@link String#stripIndent()} so the value is not a compile-time constant: it
    * is referenced from a method body (the assembler), and a plain inline literal this large would

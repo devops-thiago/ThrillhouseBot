@@ -180,7 +180,7 @@ class PromptContractValuesTest {
 
   @Test
   void theReviewPromptListsTheStatusesTheAnalysisKeeps() {
-    var listed = alternativesAfter(PrReviewPrompts.CORE_SELF_CHECK, "mark status:");
+    var listed = alternativesAfter(PrReviewPrompts.PREVIOUS_FINDINGS_RULES, "mark status:");
     assertEquals(3, listed.size(), listed.toString());
     assertEquals(listed, keptStatuses(listed), "a listed status the analysis drops");
     // The verdict reads a model's status as given only when it is one of these: the bot's own
@@ -197,7 +197,7 @@ class PromptContractValuesTest {
         listed,
         alternativesAfter(ResponseRepairPrompts.REVIEW_CONTRACT, "\"status\":"),
         "the repair contract lists the same statuses");
-    var example = between(PrReviewPrompts.CORE_SELF_CHECK, "[{\"id\": 1", "}, ...]");
+    var example = between(PrReviewPrompts.PREVIOUS_FINDINGS_RULES, "[{\"id\": 1", "}, ...]");
     assertTrue(listed.contains(matchesOne(example, "\"status\": \"([a-z]+)\"")), example);
   }
 
@@ -290,7 +290,7 @@ class PromptContractValuesTest {
     assertTrue(oneMore.contains("lineEnd"), oneMore.toString());
 
     var statusFields = jsonNames(ReviewResponse.PreviousFindingStatus.class);
-    var example = between(PrReviewPrompts.CORE_SELF_CHECK, "[{\"id\": 1", "}, ...]");
+    var example = between(PrReviewPrompts.PREVIOUS_FINDINGS_RULES, "[{\"id\": 1", "}, ...]");
     assertEquals(statusFields, matches(JSON_KEY, example));
     var oneMoreKey = matches(JSON_KEY, example + ", \"fixedIn2\": \"sha\"");
     assertNotEquals(statusFields, oneMoreKey);
@@ -320,7 +320,8 @@ class PromptContractValuesTest {
     var statusFields = jsonNames(ReviewResponse.PreviousFindingStatus.class);
     assertEquals(
         statusFields,
-        matches(JSON_KEY, between(PrReviewPrompts.CORE_SELF_CHECK, "[{\"id\": 1", "}, ...]")));
+        matches(
+            JSON_KEY, between(PrReviewPrompts.PREVIOUS_FINDINGS_RULES, "[{\"id\": 1", "}, ...]")));
     assertEquals(
         statusFields,
         matches(

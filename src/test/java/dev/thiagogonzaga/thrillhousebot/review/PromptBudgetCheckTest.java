@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import io.quarkus.runtime.StartupEvent;
 import io.smallrye.config.EnvConfigSource;
@@ -69,6 +70,10 @@ class PromptBudgetCheckTest {
   /** 5200 tokens left for input, far below any review prompt this bot has had. */
   private static final Map<String, String> TOO_SMALL =
       Map.of("REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "110000");
+
+  /** What the rules sent with previous findings add to their share. */
+  private static final int PREVIOUS_FINDINGS_RULES_TOKENS =
+      new TokenCounter().estimateTokens(PrReviewPrompts.PREVIOUS_FINDINGS_RULES);
 
   private static final Pattern PROMPT_TOKENS = Pattern.compile("takes about (\\d+) tokens");
 
@@ -195,32 +200,35 @@ class PromptBudgetCheckTest {
   }
 
   @Test
-  void aModelWith128kOfInputAnd96000ReservedIsWarnedAboutOnce() {
+  void aModelWith128kOfInputAnd105000ReservedIsWarnedAboutOnce() {
     var warnings =
         Boot.with(
-                Map.of("REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "96000"))
+                Map.of(
+                    "REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "105000"))
             .warnings();
 
     assertEquals(
         1,
         warnings.size(),
-        "the configuration of #1852 no longer warns: the fixed review prompt got shorter, so"
-            + " 19200 tokens may now hold it with its shares. If that is meant, change this case"
+        "this configuration no longer warns: the fixed review prompt got shorter, so"
+            + " 10200 tokens may now hold it with its shares. If that is meant, change this case"
             + " and the example in README.md. Warnings: "
             + warnings);
     var warning = warnings.getFirst();
     assertTrue(warning.contains("'" + MODEL + "'"), warning);
-    assertTrue(warning.contains("19200 tokens are left for input"), warning);
+    assertTrue(warning.contains("10200 tokens are left for input"), warning);
     assertTrue(number(PROMPT_TOKENS, warning) > 0, warning);
     assertTrue(
-        warning.contains("6720 more are set aside for previous findings and the description"),
+        warning.contains(
+            (3570 + PREVIOUS_FINDINGS_RULES_TOKENS)
+                + " more are set aside for previous findings and the description"),
         warning);
     assertTrue(
         warning.contains(
             "The budget comes from REVIEW_MAX_INPUT_TOKENS=128000 and "
                 + MODEL_SETTINGS
                 + "max-input-tokens=128000 (the smaller applies), REVIEW_TOKEN_SAFETY_MARGIN=0.9"
-                + " and REVIEW_OUTPUT_BUFFER_TOKENS=96000."),
+                + " and REVIEW_OUTPUT_BUFFER_TOKENS=105000."),
         warning);
     assertTrue(warning.contains("More than one may need to change."), warning);
     assertTrue(
@@ -285,10 +293,16 @@ class PromptBudgetCheckTest {
     return boot.planner().pullRequestTextAllowance();
   }
 
-  /** The smallest budget that leaves {@code tokens} beside the prompt, a quarter and a tenth. */
+  /**
+   * The smallest budget that leaves {@code tokens} beside the prompt, the rules, a quarter and a
+   * tenth.
+   */
   private static int budgetLeaving(int tokens, int prompt) {
     return IntStream.iterate(prompt, budget -> budget + 1)
-        .filter(budget -> budget - (int) (budget * 0.25) - (int) (budget * 0.10) == prompt + tokens)
+        .filter(
+            budget ->
+                budget - (int) (budget * 0.25) - (int) (budget * 0.10)
+                    == prompt + PREVIOUS_FINDINGS_RULES_TOKENS + tokens)
         .findFirst()
         .orElseThrow();
   }
