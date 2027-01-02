@@ -89,7 +89,8 @@ final class PurposeLead {
    * heading, a quote or a table row.
    */
   private static final Pattern BLOCK_START =
-      Pattern.compile("(?:```|~~~|[-*+] |\\d{1,9}[.)] |#{1,6} |>|\\|)");
+      Pattern.compile(
+          "(?:```|~~~|[-*+][\\t\\p{Zs}]|\\d{1,9}[.)][\\t\\p{Zs}]|#{1,6}[\\t\\p{Zs}]|>|\\|)");
 
   private PurposeLead() {}
 
@@ -246,11 +247,16 @@ final class PurposeLead {
     return paths.stream().allMatch(PurposeLead::isBlank) ? "" : computedFromPaths(paths);
   }
 
+  /** Whether {@code text} opens with a Markdown block ({@link #BLOCK_START}). */
+  static boolean startsBlock(String text) {
+    return BLOCK_START.matcher(text).lookingAt();
+  }
+
   /** {@code summary} with its purpose opened by {@code lead}; what is left of it as it stands. */
   private static ReviewResponse.Summary withLead(ReviewResponse.Summary summary, String lead) {
     var rest = summary.prPurpose().strip();
     // A block that opened the paragraph must still open a line, or it renders as text.
-    var gap = BLOCK_START.matcher(rest).lookingAt() ? "\n\n" : " ";
+    var gap = startsBlock(rest) ? "\n\n" : " ";
     return withPurpose(summary, lead + gap + rest);
   }
 

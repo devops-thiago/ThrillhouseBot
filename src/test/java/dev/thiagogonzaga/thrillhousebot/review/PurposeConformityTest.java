@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -1927,6 +1928,1060 @@ class PurposeConformityTest {
                 true,
                 PATHS)
             .prPurpose());
+  }
+
+  private static final String COMPUTED_LEAD =
+      "This pull request changes files under src/main/ and src/test/.";
+
+  /**
+   * Cutting a whole numbered item drops its list number too, in English and in pt-BR (#1886): a
+   * purpose that would leave only a list number comes back blank so the section gets the computed
+   * description (#1844).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|2. It implements what the issue asks.",
+        "en|10. It implements what the issue asks.",
+        "en|2. implements what the issue asks.",
+        "en|2) It implements what the issue asks.",
+        "en|2. It implements what the issue asks. It delivers everything the issue requires.",
+        "en|2. `Foo` implements what the issue asks.",
+        "en|* It implements what the issue asks.",
+        "en|> 2. It implements what the issue asks.",
+        "en|>2. It implements what the issue asks.",
+        "en|> > 2. It implements what the issue asks.",
+        "en|> 2) It implements what the issue asks.",
+        "en|> 2. implements what the issue asks.",
+        "pt-BR|2. Implementa o que a issue pede.",
+        "pt-BR|2. Implementa como a issue pede.",
+        "pt-BR|2) Implementa o que a issue pede.",
+        "pt-BR|> 2. Implementa o que a issue pede."
+      })
+  void aCutNumberedItemLeavesNoBareListNumber(String language, String purpose) {
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  /**
+   * Multi-line, tab/NBSP-spaced, blockquoted and decomposed-accent numbered items cut whole leave
+   * no bare list number either (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("multiLineAndSpecialSpaceCutWholeItems")
+  void multiLineAndSpecialSpaceNumberedItemsCutWholeLeaveBlank(String language, String purpose) {
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> multiLineAndSpecialSpaceCutWholeItems() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2. It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.
+            2. It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2.
+            3. It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1)
+            2) It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1.
+            > 2. It implements what the issue asks."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1.
+            2. Implementa o que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2.
+            3. Implementa tudo o que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It implements what the issue asks.
+               It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It implements what the issue asks.
+            > 2. It delivers everything the issue requires."""),
+        Arguments.of(ReviewLanguage.ENGLISH, "  2. It implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2.\tIt implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2)\tIt implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2.\u00A0It implements what the issue asks."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa tudo o que a descrição do PR afirma.
+            2. Implementa todas as alterações que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR, "2. Implementa o que a descric\u0327a\u0303o do PR afirma."));
+  }
+
+  /** An item with text left keeps its list number and any blockquote prefix (#1886). */
+  @ParameterizedTest
+  @MethodSource("numberedItemsKeepingTheirNumber")
+  void aNumberedItemWithTextLeftKeepsItsNumber(String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> numberedItemsKeepingTheirNumber() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It implements what the issue asks. It adds the tests.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. implements what the issue asks. It adds the tests.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            "2. Implementa o que a issue pede. Adiciona os testes.",
+            "2. Adiciona os testes."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store. It implements what the issue asks.",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store. It implements what the issue asks. It adds the tests.",
+            "2. It adds the store. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store, as the issue asks.",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            "2. Adiciona o cache, como a issue pede.",
+            "2. Adiciona o cache."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2) It implements what the issue asks. It adds the tests.",
+            "2) It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2)\tIt implements what the issue asks. It adds the tests.",
+            "2)\tIt adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2) It adds the store, as the issue asks.",
+            "2) It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It implements what the issue asks. It adds the tests. It delivers everything the"
+                + " issue requires.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> 2. It implements what the issue asks. It adds the tests.",
+            "> 2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> > 2. It implements what the issue asks. It adds the tests.",
+            "> > 2. It adds the tests."));
+  }
+
+  /**
+   * Items around a cut item keep their numbers, clean line breaks and indentation stay, and a lead
+   * before a surviving block opens its own paragraph (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("numberedListsWithCutItems")
+  void aNumberedListDropsOnlyTheNumberOfAnItemCutWhole(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> numberedListsWithCutItems() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+            3. It adds the tests.""",
+            """
+            1. It adds the store.
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Adiciona o cache.
+            2. Implementa o que a issue pede.
+            3. Adiciona os testes.""",
+            """
+            1. Adiciona o cache.
+            3. Adiciona os testes."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "1. It adds the store. 2. It implements what the issue asks. 3. It adds the tests.",
+            "1. It adds the store. 3. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.""",
+            "1. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+              2. It implements what the issue asks.
+              3. It adds the tests.""",
+            """
+            1. It adds the store.
+              3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+
+            2. It implements what the issue asks.
+
+            3. It adds the tests.""",
+            """
+            1. It adds the store.
+
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            withBlockLead("2. It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.\tIt implements what the issue asks.
+            2.\tIt adds the tests.""",
+            withBlockLead("2.\tIt adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2. Adiciona os testes.""",
+            withBlockLead("2. Adiciona os testes.")),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2.\tAdiciona os testes.""",
+            withBlockLead("2.\tAdiciona os testes.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+            3. It delivers everything the issue requires.
+            4. It adds the tests.""",
+            """
+            1. It adds the store.
+            4. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It adds the store.
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            It adds the store.
+
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks
+            2. Adds the tests""",
+            withBlockLead("2. Adds the tests")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) It adds the store.
+            2) It implements what the issue asks.
+            3) It adds the tests.""",
+            """
+            1) It adds the store.
+            3) It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               It adds the tests.
+            3. It updates docs.""",
+            """
+            1. It adds the store.
+            2. It adds the tests.
+            3. It updates docs."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It implements what the issue asks.
+
+            It adds the tests.""",
+            COMPUTED_LEAD + " It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            It adds the tests.""",
+            COMPUTED_LEAD + " It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            - It adds the tests.""",
+            withBlockLead("- It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               - It adds the tests.""",
+            """
+            1. It adds the store.
+               - It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               -\tIt adds the tests.""",
+            """
+            1. It adds the store.
+               -\tIt adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               -\u00A0It adds the tests.""",
+            """
+            1. It adds the store.
+               -\u00A0It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2.\u00A0It adds the tests.""",
+            withBlockLead("2.\u00A0It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2)\u00A0It adds the tests.""",
+            withBlockLead("2)\u00A0It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:\u00A0
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. Adds the store
+            2. It implements what the issue asks.
+            3. Adds the tests""",
+            """
+            1. Adds the store
+            3. Adds the tests"""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            - It implements what the issue asks.
+            - It adds the tests.""",
+            """
+            - It adds the store.
+            - It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.
+            2. It implements what the issue asks.
+
+            3. It adds the tests.""",
+            """
+            1.
+
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.
+            2. It implements what the issue asks.
+            3. It adds the tests.""",
+            """
+            1.
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) >
+            2) It implements what the issue asks.""",
+            "1) >"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) >
+            >
+            2) It implements what the issue asks.""",
+            "1) >"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1) >
+            > 2) It implements what the issue asks.""",
+            "> 1) >"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It implements the fee `A
+            2. B` — the features the PR description states.""",
+            """
+            It implements the fee `A
+            2. B`."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It implements the fee `A
+            > 2. B` — the features the PR description states.""",
+            """
+            It implements the fee `A
+            > 2. B`."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            > 2. It implements what the issue asks.
+            > 3. It adds the tests.""",
+            """
+            > 1. It adds the store.
+            > 3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It implements what the issue asks.
+            > 2. It adds the tests.""",
+            withBlockLead("> 2. It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            > 2. It implements what the issue asks.
+            >    It adds the tests.
+            > 3. It updates docs.""",
+            """
+            > 1. It adds the store.
+            >    It adds the tests.
+            > 3. It updates docs."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            > 1. It implements what the issue asks.
+            > 2. It adds the tests.""",
+            """
+            Changes:
+            > 2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> Some quote. It implements what the issue asks.",
+            "> Some quote."));
+  }
+
+  /** CRLF line endings stay intact when a numbered list item is cut (#1886). */
+  @Test
+  void aCrlfNumberedListPreservesLineEndingsWhenAnItemIsCut() {
+    var purpose =
+        "1. It adds the store.\r\n2. It implements what the issue asks.\r\n3. It adds the tests.";
+
+    assertEquals(
+        "1. It adds the store.\r\n3. It adds the tests.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /** Ordinary numbers, versions and dates in prose are not list numbers and stay intact (#1886). */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Adds step 2. It implements what the issue asks.|Adds step 2.",
+        "Adds x > 2. It implements what the issue asks.|Adds x > 2.",
+        "> 2.5 is the default. It implements what the issue asks.|> 2.5 is the default.",
+        "Ships v2. It implements what the issue asks.|Ships v2.",
+        "Updates HTTP/2. It implements what the issue asks.|Updates HTTP/2.",
+        "Supports Python 3.12. It implements what the issue asks.|Supports Python 3.12.",
+        "2.5 is the default. It implements what the issue asks.|2.5 is the default.",
+        "Updated on 2026-12-23. It implements what the issue asks.|Updated on 2026-12-23.",
+        "Fixes issue #1886. It implements what the issue asks.|Fixes issue #1886."
+      })
+  void ordinaryNumbersInProseAreNotTreatedAsListNumbers(String purpose, String kept) {
+    assertEquals(kept, PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /**
+   * Under CommonMark, only a non-empty list item starting with 1 can interrupt a paragraph: a
+   * wrapped numeral (such as "25.", "2026.", "2)", or an empty "1.") inside a paragraph — including
+   * inside a blockquote or indented inside a list item's own paragraph — stays prose (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("wrappedNumeralsInsideParagraph")
+  void wrappedNumeralsInsideAParagraphAreNotTreatedAsListMarkers(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> wrappedNumeralsInsideParagraph() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Updated for
+            2026. It implements what the issue asks.""",
+            """
+            Updated for
+            2026."""),
+        // Without a period after "2)", OverviewScreen.sentences keeps the paragraph as one
+        // sentence; matching main, a closing free-relative claim cuts the whole sentence, while a
+        // clause-level cut preserves "(step\n2)".
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses step
+            2) It implements what the issue asks.""",
+            ""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses (step
+            2) — the features the PR description states.""",
+            """
+            It uses (step
+            2)."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "It moves the build to Java\r\n25. It implements what the issue asks.",
+            "It moves the build to Java\r\n25."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            Atualiza o build para Java
+            25. Implementa o que a issue pede.""",
+            """
+            Atualiza o build para Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > It moves the build to Java
+            > 25. It implements what the issue asks.""",
+            """
+            > It moves the build to Java
+            > 25."""),
+        // Two wrapped numerals in one paragraph both stay prose (matching main).
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It implements what the issue asks.
+            26. It delivers everything the issue requires.""",
+            """
+            It moves the build to Java
+            25.
+            26."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It upgrades the runtime to
+            26. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            25. It upgrades the runtime to
+            26."""),
+        // A blank line ends the preceding list and starts a fresh paragraph, so "25." stays prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+
+            It moves the build to Java
+            25."""),
+        // Indented inside a bullet or numbered item's own paragraph, "25." stays prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+              25. It implements what the issue asks.""",
+            """
+            - It moves the build to Java
+              25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It moves the build to Java
+               25. It implements what the issue asks.""",
+            """
+            1. It moves the build to Java
+               25."""),
+        // An empty "1." cannot interrupt a paragraph in CommonMark, so "1." and "2." stay prose.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            1.
+            2. It implements what the issue asks.""",
+            """
+            It moves the build to Java
+            1.
+            2."""),
+        // When a list follows a wrapped numeral, binary search walks before the accepted line.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It adds the store.
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            It moves the build to Java
+            25. It adds the store.
+
+            2. It adds the tests."""),
+        // A wrapped numeral is prose, so EnglishStubs drops a bare stub sentence after it.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            It moves the build to Java
+            25."""),
+        // Decreasing blockquote depth demotes an inner list to a paragraph rather than leaking it.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > > 1. It adds the store.
+            > It moves the build to Java
+            > 25. It implements what the issue asks.""",
+            """
+            > > 1. It adds the store.
+            > It moves the build to Java
+            > 25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            25. It implements what the issue asks.""",
+            """
+            > 1. It adds the store.
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            > 1. It adds the store.
+            It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            > It moves the build to Java
+            25."""),
+        // CommonMark: an ordered marker != 1 cannot continue a bullet list or a different
+        // delimiter.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            - It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            2. It implements what the issue asks.""",
+            """
+            - It adds the store.
+            2."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) It moves the build to Java
+            25. It implements what the issue asks.""",
+            """
+            1) It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It moves the build to Java
+            25. It explains as the issue describes.""",
+            """
+            - It moves the build to Java
+            25."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. Outer:
+               - Inner bullet
+               It moves to Java
+               25. It implements what the issue asks.""",
+            """
+            1. Outer:
+               - Inner bullet
+               It moves to Java
+               25."""),
+        // An inline triple-backtick code span is not a fenced code block.
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It uses
+            ```foo```
+            25. It implements what the issue asks.""",
+            """
+            It uses
+            ```foo```
+            25."""));
+  }
+
+  /**
+   * Lists starting with 1 interrupting a paragraph, lists starting after a blank line (or blank
+   * blockquote line), multi-line list continuations (indented or lazy), and lists after headings or
+   * bullets still drop cut item numbers cleanly (#1886).
+   */
+  @ParameterizedTest
+  @MethodSource("paragraphInterruptionAndBlockBoundaryLists")
+  void listsInterruptedByOneOrBlockBoundariesDropCutItemNumbers(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> paragraphInterruptionAndBlockBoundaryLists() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It adds the store.
+            2. It implements what the issue asks.""",
+            """
+            Changes:
+            1. It adds the store."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1) It adds the store.
+            2) It implements what the issue asks.""",
+            """
+            Changes:
+            1) It adds the store."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+
+            2. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It adds the store.
+            3. It implements what the issue asks.""",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > Changes:
+            >
+            > 2. It implements what the issue asks.""",
+            "> Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > > Changes:
+            > >
+            > > 2. It implements what the issue asks.""",
+            "> > Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > Changes:
+            >
+            > 2. It implements what the issue asks.
+            >
+            > 3. It adds the tests.""",
+            """
+            > Changes:
+            >
+            > 3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+               Wrapped detail for item one.
+            2. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+               Wrapped detail for item one."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            More detail for item one.
+            2. It implements what the issue asks.""",
+            """
+            1. It adds the store.
+            More detail for item one."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It adds the store.
+               Wrapped detail.
+            3. It implements what the issue asks.""",
+            """
+            2. It adds the store.
+               Wrapped detail."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+
+            2. It implements what the issue asks.""",
+            "- It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            1. It implements what the issue asks.""",
+            "- It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            - It adds the store.
+            1. It implements what the issue asks.""",
+            """
+            Changes:
+            - It adds the store."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            ## Changes
+            2. It implements what the issue asks.""",
+            "## Changes"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > ## Heading
+            2. It implements what the issue asks.""",
+            "> ## Heading"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            ```java
+            int a = 1;
+            ```
+            2. It implements what the issue asks.""",
+            """
+            ```java
+            int a = 1;
+            ```"""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            > 2. It implements what the issue asks.""",
+            "Changes:"),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - Changes:
+              1. It adds the store.
+              2. It implements what the issue asks.""",
+            """
+            - Changes:
+              1. It adds the store."""));
+  }
+
+  /**
+   * A list or quote with no cut claim, a bare number with nothing cut, or a stub right after a
+   * numbered marker is returned unchanged (#1886).
+   */
+  @Test
+  void aNumberedListWithNothingCutIsReturnedUnchanged() {
+    assertKept("2.");
+    assertKept("> 2.");
+    assertKept("> Some quote.");
+    assertKept("2) It explains as the issue describes.");
+    assertKept("> 2. It explains as the issue describes.");
+    assertKept(
+        """
+        Changes:
+        1. It explains as the issue describes.""");
+    assertKept(
+        """
+        It moves the build to Java
+        25. It explains the change.""");
+    assertKept(
+        """
+        1. It adds the store.
+        2. It adds the tests.""");
+  }
+
+  /**
+   * Unicode line breaks ({@code U+0085} NEL, {@code U+2028} LS, {@code U+2029} PS) before a
+   * numbered list item terminate cleanly (#1886).
+   */
+  @Test
+  void unicodeLineBreaksBeforeNumberedListItemsTerminateCleanly() {
+    var plain = "Changes:\u0085\u00851. It implements what the issue asks.";
+    var quoted = "> Changes:\u0085>\u0085> 2. It implements what the issue asks.";
+    var leadingBlankQuote = "> \u0085> 2. It implements what the issue asks.";
+    var lineSeparator = "1.\u2028\u20282. It implements what the issue asks.";
+    var paragraphSeparator = "1.\u2029\u20292. It implements what the issue asks.";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> {
+          assertEquals(
+              "Changes:", PurposeConformity.screen(answer(plain), true, PATHS).prPurpose());
+          assertEquals(
+              "> Changes:", PurposeConformity.screen(answer(quoted), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(leadingBlankQuote), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(lineSeparator), true, PATHS).prPurpose());
+          assertEquals(
+              "", PurposeConformity.screen(answer(paragraphSeparator), true, PATHS).prPurpose());
+        });
+  }
+
+  /** Thousands of blank lines, blockquotes or list items are screened in linear time (#1886). */
+  @Test
+  void aLongNumberedListIsScreenedInLinearTime() {
+    var spaced = "Changes:\n" + "   \n".repeat(5_000) + "2. It implements what the issue asks.";
+    var items = "1. It adds the store.\n".repeat(1_000) + "2. It implements what the issue asks.";
+    var quotedItem = "> ".repeat(5_000) + "2. It implements what the issue asks.";
+    var quotedText = "> ".repeat(5_000) + "Some quote.";
+    var wrapped =
+        String.join(
+            "\n",
+            "It moves the build to Java",
+            String.join("\n", Collections.nCopies(2_000, "25. It adds a helper.")),
+            "26. It implements what the issue asks.");
+    var blankQuoted =
+        String.join(
+            "\n",
+            "> Changes:",
+            String.join("\n", Collections.nCopies(5_000, ">")),
+            "> 2. It implements what the issue asks.");
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10),
+        () -> {
+          assertEquals(
+              "Changes:", PurposeConformity.screen(answer(spaced), true, PATHS).prPurpose());
+          assertFalse(
+              PurposeConformity.screen(answer(items), true, PATHS).prPurpose().endsWith("2."));
+          assertEquals("", PurposeConformity.screen(answer(quotedItem), true, PATHS).prPurpose());
+          assertKept(quotedText);
+          assertTrue(
+              PurposeConformity.screen(answer(wrapped), true, PATHS).prPurpose().endsWith("26."));
+          assertEquals(
+              "> Changes:", PurposeConformity.screen(answer(blankQuoted), true, PATHS).prPurpose());
+        });
+  }
+
+  private static String withBlockLead(String rest) {
+    return COMPUTED_LEAD + "\n\n" + rest;
   }
 
   /** Every cut is logged with what it took and the sentence's place, never the sentence itself. */
