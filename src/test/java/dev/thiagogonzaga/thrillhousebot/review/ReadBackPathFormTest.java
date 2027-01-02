@@ -150,6 +150,9 @@ class ReadBackPathFormTest {
     assertTrue(
         ReviewPublisher.listingKeys(finding).stream().anyMatch(read(posted)::contains),
         ReviewPublisher.listingKeys(finding).toString());
+
+    var nested = read(NestedFindingDetails.renderFinding(finding, ""));
+    assertTrue(ReviewPublisher.listingKeys(finding).stream().anyMatch(nested::contains), nested);
   }
 
   /**

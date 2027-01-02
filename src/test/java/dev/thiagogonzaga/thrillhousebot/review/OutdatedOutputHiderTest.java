@@ -224,6 +224,21 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("OLDER", "NAMES"), hidden());
   }
 
+  /** A body whose list folds each finding describes it in full as a flat bullet does (#1455). */
+  @ParameterizedTest
+  @ValueSource(strings = {"A.java", "a|b.java"})
+  void keepsTheNewestBodyThatDescribesAStillOpenFindingInABlockOfItsOwn(String path) {
+    var open =
+        new Finding(RiskLevel.HIGH, Confidence.HIGH, path, 3, "Null | `check`", "why", null, null);
+    var listed = "1 issue(s):\n\n" + NestedFindingDetails.renderFinding(open, "");
+    stillOpen.add(open);
+    reviews.add(review("OLDER", listed, "COMMENTED", 1));
+    reviews.add(review("HOLDS", listed, "COMMENTED", 2));
+    reviews.add(review("LAST", "latest", "COMMENTED", 3));
+
+    assertEquals(List.of("OLDER"), hidden());
+  }
+
   // A review body is read back with its runs of combining marks cut, and the finding's path is
   // held as written: the body that lists the finding is still found by its path.
   @Test

@@ -73,6 +73,7 @@ class SummaryLayoutTest {
     when(config.openSections())
         .thenReturn(Optional.of(List.of("changes-overview", "what-checked")));
     when(config.walkthroughMaxFiles()).thenReturn(25);
+    when(config.nestedFindingDetailsEnabled()).thenReturn(true);
 
     var layout = SummaryLayout.from(config);
 
@@ -81,6 +82,7 @@ class SummaryLayoutTest {
     assertTrue(layout.isOpen(SummaryLayout.Section.WHAT_CHECKED));
     assertFalse(layout.isOpen(SummaryLayout.Section.CHANGED_FILES));
     assertEquals(25, layout.walkthroughMaxFiles());
+    assertTrue(layout.nestedFindingDetails());
   }
 
   @Test

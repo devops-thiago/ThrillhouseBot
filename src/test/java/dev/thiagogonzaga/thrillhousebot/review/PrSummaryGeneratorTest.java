@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -2799,6 +2801,161 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Changed Files\n| File | Change | Summary |"), summary);
     assertTrue(summary.contains("### Risk Assessment\n| Risk | Count |"), summary);
     assertTrue(summary.contains("### Previous Findings Status\n| Status | Count |"), summary);
+  }
+
+  @Test
+  void nestedFindingDetailsRendersPerFindingDetailsInDoubleCheckWhileKeepingKeyFindingsOneLine() {
+    var inline =
+        new Finding(
+            RiskLevel.HIGH,
+            Confidence.HIGH,
+            "src/A.java",
+            1,
+            "Real bug",
+            "Inline description should not appear in Key Findings",
+            null,
+            null);
+    var lowConfidence =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "src/B.java",
+            22,
+            "Possible NPE",
+            "Guard `input` before calling `trim()`.\n</details> @bob",
+            null,
+            null);
+    var result =
+        ReviewResult.builder(
+                List.of(inline, lowConfidence), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
+    var nested =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 0, true));
+
+    var summary = nested.generate(2, 10, 2, List.of(), null, result);
+
+    int keyIdx = summary.indexOf("### Key Findings");
+    int doubleCheckIdx = summary.indexOf("### Things to double-check");
+    assertTrue(keyIdx >= 0 && doubleCheckIdx > keyIdx);
+    String keySection = summary.substring(keyIdx, doubleCheckIdx);
+    assertTrue(keySection.contains("- **HIGH:** Real bug (`src/A.java:1`)"), keySection);
+    assertFalse(
+        keySection.contains("Inline description should not appear in Key Findings"), keySection);
+
+    String doubleCheck = summary.substring(doubleCheckIdx);
+    assertTrue(
+        doubleCheck.contains(
+            "<summary><strong>MEDIUM:</strong> Possible NPE</summary>\n\n`src/B.java:22`\n\n"),
+        doubleCheck);
+    assertTrue(
+        doubleCheck.contains("Guard `input` before calling `trim()`.\n&lt;/details> @&#8203;bob"),
+        doubleCheck);
+    assertTrue(doubleCheck.contains("_(low confidence — verify before acting)_"), doubleCheck);
+    // The nested disclosure changes the markup only: the item still has no thread, so the reader
+    // is still told how to clear it.
+    assertTrue(doubleCheck.contains("To clear an item that has no review thread"), doubleCheck);
+    assertEquals(
+        countOccurrences(doubleCheck, "<details>"),
+        countOccurrences(doubleCheck, "</details>"),
+        doubleCheck);
+  }
+
+  /** The list's room is what the summary assembled before it leaves, not a whole comment. */
+  @Test
+  void theNestedDoubleCheckListIsSizedAgainstTheSummaryAboveIt() {
+    var files =
+        IntStream.range(0, 400)
+            .mapToObj(i -> new PrSummaryGenerator.ChangedFile("src/File" + i + ".java", "modified"))
+            .toList();
+    var findings =
+        IntStream.range(0, 60)
+            .mapToObj(
+                i ->
+                    new Finding(
+                        RiskLevel.MEDIUM,
+                        Confidence.LOW,
+                        "src/B.java",
+                        i + 1,
+                        "Possible NPE " + i,
+                        "why ".repeat(300),
+                        null,
+                        null))
+            .toList();
+    var result =
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(60)
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
+    var nested =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 0, true));
+
+    var summary = nested.generate(400, 10, 2, files, null, result);
+
+    var note = " (omitted to fit GitHub's comment size limit)._\n";
+    var end = summary.indexOf(note) + note.length();
+    var limit = CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE;
+    assertTrue(summary.indexOf("### Things to double-check") > 1_500, summary);
+    assertTrue(end > note.length() && end <= limit, "the list ends at " + end + " of " + limit);
+    assertTrue(end > limit - 1_500, "the list uses the room it has, up to " + end);
+    assertTrue(summary.length() <= CommentBodyLimit.MAX_LENGTH, "length: " + summary.length());
+    assertEquals(
+        countOccurrences(summary, "<details>"), countOccurrences(summary, "</details>"), summary);
+  }
+
+  @Test
+  void injectConstructorWiresNestedFindingDetailsEnabledFromConfig() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(collapse.enabled()).thenReturn(true);
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(true);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(review.reviewConfidence()).thenReturn(confidence);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+
+    var fromConfig = new PrSummaryGenerator(config);
+    var lowConfidence =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "src/B.java",
+            22,
+            "Possible NPE",
+            "Details",
+            null,
+            null);
+    var result =
+        ReviewResult.builder(List.of(lowConfidence), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
+
+    var summary = fromConfig.generate(1, 5, 0, List.of(), null, result);
+
+    assertTrue(
+        summary.contains(
+            "<summary><strong>MEDIUM:</strong> Possible NPE</summary>\n\n`src/B.java:22`\n\n"),
+        summary);
+    assertTrue(summary.contains("Details"), summary);
   }
 
   @Test

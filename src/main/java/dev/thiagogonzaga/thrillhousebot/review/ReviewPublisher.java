@@ -41,6 +41,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -421,6 +422,12 @@ public class ReviewPublisher {
     return review != null
         && review.summaryClosedList() != null
         && review.summaryClosedList().enabled();
+  }
+
+  /** Partial config mocks in unit tests leave the setting unset, which reads as off. */
+  private boolean nestedFindingDetailsEnabled() {
+    var collapse = config.review().summaryCollapse();
+    return collapse != null && collapse.nestedFindingDetailsEnabled();
   }
 
   /**
@@ -1185,7 +1192,8 @@ public class ReviewPublisher {
 
     var bodyParts = new ArrayList<String>();
     bodyParts.add(findingsOpening(result, post, inline.threaded()));
-    addUnderClearingInstruction(bodyParts, skippedFindingsBodyParts(inline, result, post));
+    addUnderClearingInstruction(
+        bodyParts, skippedFindingsBodyParts(inline, result, post, joined(bodyParts)));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(bodyParts, result, post);
@@ -1241,9 +1249,10 @@ public class ReviewPublisher {
     parts.add(findingsOpening(result, post, List.of()));
     var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
-      listings.add(unpublishedFindingsBody(unpublished));
+      listings.add(unpublishedFindingsBody(unpublished, joined(parts)));
     }
-    listings.addAll(skippedFindingsBodyParts(inline, result, post));
+    listings.addAll(
+        skippedFindingsBodyParts(inline, result, post, joined(parts) + joined(listings)));
     addUnderClearingInstruction(parts, listings);
     appendPreviousOutcome(parts, result, post);
     parts.addAll(reopenedDeclineNotes(result));
@@ -1255,7 +1264,8 @@ public class ReviewPublisher {
   /**
    * Adds {@code listings}, the sections naming findings this review opened no thread for, under the
    * sentence on clearing such a finding (#548), unless the body's opening has given it. The
-   * sentence comes first, where GitHub's length limit cannot cut it: the listings have no bound.
+   * sentence comes first, where GitHub's length limit cannot cut it. With nested finding details
+   * on, each listing is sized against the room the body leaves it; the flat listing is not bounded.
    */
   private void addUnderClearingInstruction(List<String> bodyParts, List<String> listings) {
     if (!listings.isEmpty() && !instructed(bodyParts)) {
@@ -1398,25 +1408,33 @@ public class ReviewPublisher {
 
   /**
    * Review-body sections for findings not posted inline — un-anchored, cap-skipped, and/or
-   * confidence-routed to the summary's "Things to double-check" section.
+   * confidence-routed to the summary's "Things to double-check" section. Each list is sized against
+   * the body assembled so far ({@code used}) plus the sections built before it, so the assembled
+   * review body stays under GitHub's comment cap instead of being cut inside an open tag.
    */
-  private List<String> skippedFindingsBodyParts(
+  List<String> skippedFindingsBodyParts(
       InlineFindingThreads.InlineCommentResult inline,
       ReviewResult result,
-      PostReviewRequest post) {
+      PostReviewRequest post,
+      int used) {
     var parts = new ArrayList<String>();
     if (!inline.unanchored().isEmpty()) {
-      parts.add(skippedSection(unanchoredFindingsBody(inline), inline.unanchored(), result));
+      parts.add(
+          skippedSection(
+              unanchoredFindingsBody(inline, used + joined(parts)), inline.unanchored(), result));
     }
     if (!inline.capSkipped().isEmpty()) {
       parts.add(
-          skippedSection(capSkippedFindingsBody(inline.capSkipped()), inline.capSkipped(), result));
+          skippedSection(
+              capSkippedFindingsBody(inline.capSkipped(), used + joined(parts)),
+              inline.capSkipped(),
+              result));
     }
     if (!inline.confidenceSkipped().isEmpty()) {
       parts.add(
           skippedSection(
               confidenceSkippedFindingsBody(
-                  inline.confidenceSkipped(), post.summaryListsDoubleCheck()),
+                  inline.confidenceSkipped(), post.summaryListsDoubleCheck(), used + joined(parts)),
               inline.confidenceSkipped(),
               result));
     }
@@ -1520,7 +1538,7 @@ public class ReviewPublisher {
    * <p>A finding that names a file the pull request does not change, with no changed file its path
    * could be mapped to, was never offered to GitHub, and the section says so (#925).
    */
-  private String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
+  private String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline, int used) {
     var findings = inline.unanchored();
     var throttled = inline.throttled();
     var sb = new StringBuilder();
@@ -1542,7 +1560,7 @@ public class ReviewPublisher {
                             + " a finding refused after that was not retried, so re-running"
                             + " `/review` may post it"));
     sb.append(":\n\n");
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, listBudget(used));
     if (throttled > 0) {
       sb.append("\n_")
           .append(throttled == findings.size() ? "All of these" : throttled + " of these")
@@ -1580,10 +1598,27 @@ public class ReviewPublisher {
   }
 
   /**
+   * The length a skipped-finding list may reach once the body already holds {@code used}
+   * characters. Each list is its own builder, so it is sized against the body assembled so far
+   * rather than against itself: two lists in one review then cannot stack past GitHub's cap and be
+   * cut inside an open {@code <details>} (#1455).
+   */
+  private static int listBudget(int used) {
+    return CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE - used;
+  }
+
+  /**
+   * What {@code parts} add to a body joined by a blank line, and the blank line the next part adds.
+   */
+  private static int joined(List<String> parts) {
+    return parts.isEmpty() ? 0 : String.join("\n\n", parts).length() + 2;
+  }
+
+  /**
    * The findings whose threads sat on a batched review GitHub did not submit (#1434): the pending
    * review was discarded with them, so they are listed here rather than lost.
    */
-  private String unpublishedFindingsBody(List<Finding> findings) {
+  private String unpublishedFindingsBody(List<Finding> findings, int used) {
     var sb = new StringBuilder();
     sb.append(BrandChrome.proseName(botIdentity))
         .append(FOUND)
@@ -1594,11 +1629,11 @@ public class ReviewPublisher {
             the review that held them:
 
             """);
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, listBudget(used));
     return sb.toString();
   }
 
-  private String capSkippedFindingsBody(List<Finding> findings) {
+  private String capSkippedFindingsBody(List<Finding> findings, int used) {
     var sb = new StringBuilder();
     sb.append(BrandChrome.proseName(botIdentity))
         .append(FOUND)
@@ -1609,7 +1644,7 @@ public class ReviewPublisher {
             `/review` or raise the comment cap:
 
             """);
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, listBudget(used));
     return sb.toString();
   }
 
@@ -1621,7 +1656,8 @@ public class ReviewPublisher {
    * beside its name read as that section's total and disagreed with it (ThrillhouseBot-test#298: 1
    * here, 3 there).
    */
-  private String confidenceSkippedFindingsBody(List<Finding> findings, boolean summaryListsThem) {
+  private String confidenceSkippedFindingsBody(
+      List<Finding> findings, boolean summaryListsThem, int used) {
     var sb = new StringBuilder();
     sb.append(BrandChrome.proseName(botIdentity))
         .append(" noted ")
@@ -1633,15 +1669,27 @@ public class ReviewPublisher {
                     + " posted as inline threads)"
                 : ", listed here and not posted as inline threads")
         .append(":\n\n");
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, listBudget(used));
     return sb.toString();
   }
 
   /**
-   * One bullet per finding, with the title and path neutralised as the summary does them, the
-   * confidence disclaimer, and the description nested under the bullet.
+   * One bullet per finding (or a per-finding {@code <details>} block when nested finding details
+   * are on), with the title and path neutralised as the summary does them, the confidence
+   * disclaimer, and the description nested under the item.
+   *
+   * @param maxTotalLength the length this list's own builder may reach before the nested blocks
+   *     stop and the count note takes over
    */
-  private static void appendFindingList(StringBuilder sb, List<Finding> findings) {
+  private void appendFindingList(StringBuilder sb, List<Finding> findings, int maxTotalLength) {
+    if (nestedFindingDetailsEnabled()) {
+      NestedFindingDetails.appendAll(
+          sb,
+          findings,
+          f -> SuggestionFormatter.confidenceDisclaimer(f.confidence()),
+          maxTotalLength);
+      return;
+    }
     for (Finding f : findings) {
       sb.append("- **")
           .append(f.risk().name())
@@ -1675,15 +1723,19 @@ public class ReviewPublisher {
   }
 
   /**
-   * {@link #listingKey} and, for a path holding a {@code |}, the key such a bullet had while its
-   * path was written between backticks: a body posted then is still the finding's.
+   * Every form a listing that describes {@code f} can have in a body read back: the bullet's {@link
+   * #listingKey}, the {@link NestedFindingDetails#listingKey} of a per-finding {@code <details>}
+   * block (#1455), and, for a path holding a {@code |}, the key a bullet had while its path was
+   * written between backticks. All are looked for whatever the setting is now, since a body posted
+   * under the other one is still the finding's.
    */
   static List<String> listingKeys(Finding f) {
     var earlier =
         ReadBack.of(
             ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f)));
-    var key = listingKey(f);
-    return key.equals(earlier) ? List.of(key) : List.of(key, earlier);
+    return Stream.of(listingKey(f), NestedFindingDetails.listingKey(f, location(f)), earlier)
+        .distinct()
+        .toList();
   }
 
   /** The finding's file and the colon its line follows; a finding without a file has the colon. */

@@ -2391,7 +2391,10 @@ block and does not see its fence, so never bound a block for one budget and then
   U+2800) included, reads `(unnamed)`. The unthreaded-findings bullet
   (`ReviewPublisher.appendFindingList`) posts its path the same way; `listingKey` is the start
   of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
-  between backticks, which `OutdatedOutputHider` still accepts. The Agent next steps block
+  between backticks, which `OutdatedOutputHider` still accepts, and the one of the per-finding
+  `<details>` form (`NestedFindingDetails`, #1455). GitHub reads that block's `<summary>` line as
+  HTML, so the title there goes through `MarkdownSafe.htmlLine` and the path is on a markdown line
+  under it; a change to either form changes its key. The Agent next steps block
   (`AgentNextSteps`) posts each finding's `path:line`, in its row and its `resolved` command, the
   Basis block (`FindingBasis`) a rule's glob and the rules source, and the merge risk section
   (`MergeRiskSection`) each area name the same way (#1665), as does

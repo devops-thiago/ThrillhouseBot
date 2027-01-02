@@ -1348,27 +1348,37 @@ public class PrSummaryGenerator {
         .append(" lower-confidence finding")
         .append(findings.size() == 1 ? "" : "s")
         .append("</summary>\n\n");
-    for (Finding f : findings) {
-      // By construction these findings are confidence LOW, so the disclaimer is always present.
-      // Model-supplied title/path is flattened and its break-outs neutralized so an embedded
-      // newline, "```", or "</details>" cannot escape this bullet or the enclosing <details>.
-      sb.append("- **")
-          .append(f.risk().name())
-          .append(":** ")
-          .append(MarkdownSafe.inline(f.title()))
-          .append(" (")
-          .append(ClosedFindingNames.locator(f.file(), f.line()))
-          .append(") ")
-          .append(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
-      if (carried.contains(f)) {
-        sb.append(" ").append(CARRIED_NOTE);
+    if (layout.nestedFindingDetails()) {
+      NestedFindingDetails.appendAll(sb, findings, f -> doubleCheckNotes(f, carried, inline));
+    } else {
+      for (Finding f : findings) {
+        // By construction these findings are confidence LOW, so the disclaimer is always present.
+        // Model-supplied title/path is flattened and its break-outs neutralized so an embedded
+        // newline, "```", or "</details>" cannot escape this bullet or the enclosing <details>.
+        sb.append("- **")
+            .append(f.risk().name())
+            .append(":** ")
+            .append(MarkdownSafe.inline(f.title()))
+            .append(" (")
+            .append(ClosedFindingNames.locator(f.file(), f.line()))
+            .append(") ")
+            .append(doubleCheckNotes(f, carried, inline));
+        sb.append("\n");
       }
-      SummarySurfaceDeduplicator.restatedBy(f, inline)
-          .ifPresent(published -> sb.append(" ").append(sameIssueNote(published)));
-      sb.append("\n");
     }
     sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
     sb.append("\n</details>\n\n");
+  }
+
+  /** The disclaimer of a double-check item, and what ties it to an earlier or inline finding. */
+  private static String doubleCheckNotes(Finding f, Set<Finding> carried, List<Finding> inline) {
+    var notes = new StringBuilder(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
+    if (carried.contains(f)) {
+      notes.append(" ").append(CARRIED_NOTE);
+    }
+    SummarySurfaceDeduplicator.restatedBy(f, inline)
+        .ifPresent(published -> notes.append(" ").append(sameIssueNote(published)));
+    return notes.toString();
   }
 
   /** Opening of the cross-reference appended to a double-check bullet that restates a finding. */

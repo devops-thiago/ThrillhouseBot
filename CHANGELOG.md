@@ -148,6 +148,13 @@ This release needs no new GitHub App permission or webhook event.
   aside for previous findings and the description, leaves nothing for the diff. The warning names
   the model, both sizes and the settings the budget comes from. It never stops the start.
 
+- **Findings without an inline thread fold one by one** (#1455): each finding under **Things to
+  double-check** and in the review body's lists is a `<details>` block of its own that shows the
+  risk and the title, with the location, the confidence note and the description inside. The
+  description is cut at 1,500 characters, and what does not fit GitHub's comment size limit is
+  counted at the end of the list. **Key Findings** stays one line per finding. On by default;
+  `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` keeps the flat bullets.
+
 ### Changed
 
 - **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40.1.2 to 4.0.2.1, with Quarkus

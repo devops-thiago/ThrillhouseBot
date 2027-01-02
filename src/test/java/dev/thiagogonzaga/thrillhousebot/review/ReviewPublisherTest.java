@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
@@ -2113,6 +2114,134 @@ class ReviewPublisherTest {
         ReadBackMarkers.markedAsStatus(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE.strip()), body);
     // The bot's own sentence about its verdict is never offered back to the model as a finding.
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  @Test
+  void unanchoredListIsFlatWhenNestedDetailsAreOffAndNestedWhenOn() {
+    var finding =
+        new Finding(
+            RiskLevel.HIGH,
+            Confidence.MEDIUM,
+            "src/Service.java",
+            18,
+            "Unchecked return",
+            "Check return value before dereferencing.",
+            null,
+            null);
+    var result =
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
+    when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(false);
+    when(reviewConfig.maxReviewComments()).thenReturn(10);
+    when(reviewConfig.blockingStrictness()).thenReturn("balanced");
+    when(reviewClient.createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(10L)
+                .body("")
+                .state("CHANGES_REQUESTED")
+                .commitId("sha1")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                .build());
+
+    post("sha1", result, List.of());
+    var unsetPosted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), unsetPosted.capture());
+    String unsetBody = unsetPosted.getValue().body();
+    assertTrue(
+        unsetBody.contains(
+            "- **HIGH:** Unchecked return (`src/Service.java:18`) _(medium confidence — verify before acting)_"),
+        unsetBody);
+    assertFalse(unsetBody.contains("<summary><strong>HIGH:"), unsetBody);
+
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(reviewConfig.summaryCollapse()).thenReturn(collapse);
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(false);
+
+    post("sha1", result, List.of());
+    var disabledPosted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient, times(2))
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), disabledPosted.capture());
+    assertFalse(disabledPosted.getValue().body().contains("<summary><strong>HIGH:"));
+
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(true);
+
+    post("sha1", result, List.of());
+    var nestedPosted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient, times(3))
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), nestedPosted.capture());
+    String nestedBody = nestedPosted.getValue().body();
+    assertTrue(
+        nestedBody.contains(
+            "<details>\n<summary><strong>HIGH:</strong> Unchecked return</summary>\n\n`src/Service.java:18`\n\n"),
+        nestedBody);
+    assertTrue(nestedBody.contains("Check return value before dereferencing."), nestedBody);
+    assertTrue(nestedBody.contains("_(medium confidence — verify before acting)_"), nestedBody);
+    assertTrue(nestedBody.contains("\n</details>"), nestedBody);
+  }
+
+  @Test
+  void everySkippedListIsSizedAgainstTheBodyAlreadyAssembled() {
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(reviewConfig.summaryCollapse()).thenReturn(collapse);
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(true);
+
+    var inline =
+        new InlineFindingThreads.InlineCommentResult(
+            List.of(),
+            longFindings("Unanchored", 40),
+            longFindings("Cap skipped", 40),
+            List.of(),
+            0,
+            Map.of(),
+            0,
+            List.of());
+    var result =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .summaryMarkdown("summary")
+            .build();
+    var post =
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .build();
+
+    var used = 30_000;
+    var body = String.join("\n\n", publisher.skippedFindingsBodyParts(inline, result, post, used));
+
+    assertTrue(
+        body.length() <= CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE - used,
+        "body length: " + body.length());
+    assertEquals(occurrences(body, "<details>"), occurrences(body, "</details>"));
+    assertTrue(body.contains("omitted to fit GitHub's comment size limit"), body);
+  }
+
+  private static List<Finding> longFindings(String prefix, int count) {
+    var findings = new ArrayList<Finding>();
+    for (var i = 0; i < count; i++) {
+      findings.add(
+          new Finding(
+              RiskLevel.HIGH,
+              Confidence.MEDIUM,
+              "src/Service.java",
+              18 + i,
+              prefix + " " + i,
+              "x".repeat(1_500),
+              null,
+              null));
+    }
+    return findings;
+  }
+
+  private static long occurrences(String text, String needle) {
+    return Pattern.compile(Pattern.quote(needle)).matcher(text).results().count();
   }
 
   /** A hold that only a push ends says so, and sends no one to a thread that is not there. */

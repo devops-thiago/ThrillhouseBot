@@ -78,12 +78,18 @@ public final class MarkdownSafe {
    * open a fenced block. Text with none of these is returned flattened and otherwise unchanged.
    */
   public static String inline(String value) {
-    var escaped =
-        MarkdownProse.mentions(oneLine(value))
-            .replace("<", "&lt;")
-            .replace("`", "&#96;")
-            .replace("|", "\\|");
+    var escaped = htmlLine(value).replace("|", "\\|");
     return TILDE_FENCE.matcher(escaped).replaceAll(run -> "\\\\~".repeat(run.end() - run.start()));
+  }
+
+  /**
+   * A model string made safe to splice into a line GitHub reads as HTML, such as a {@code
+   * <summary>}: flattened to one line, with mentions guarded and {@code <} and backticks written as
+   * character references. It is {@link #inline} without the backslash escapes, which GitHub would
+   * show there as they are.
+   */
+  static String htmlLine(String value) {
+    return MarkdownProse.mentions(oneLine(value)).replace("<", "&lt;").replace("`", "&#96;");
   }
 
   /**

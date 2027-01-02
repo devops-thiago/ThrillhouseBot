@@ -1051,6 +1051,11 @@ that should start expanded (`<details open>`: `changes-overview`,
 `what-checked`), or `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES` to omit the
 **Changed Files** table with a one-line note when the pull request's changed
 files (the total in **Changes Overview**, reviewed or not) exceed that limit.
+Each finding in the lists without inline threads (**Things to double-check** and
+the lists in the review body) shows its risk and title, and folds its location
+and description behind a `<details>` block of its own; **Key Findings** stays one
+line per finding. Set `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` to
+keep flat bullets.
 
 A ribbon under the title answers the first questions without scrolling: what the
 review posts (**Approve**, **Comment** or **Request changes**), how many open
